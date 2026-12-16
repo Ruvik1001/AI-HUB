@@ -1,0 +1,80 @@
+[project]
+name = "ai-hub-factory"
+version = "0.1.0"
+description = "Self-hosted AI Hub Factory for small teams"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = [
+  "ai-hub-core",
+  "ai-hub-llm",
+  "ai-hub-memory",
+  "ai-hub-mcp-manager",
+  "ai-hub-skills",
+  "ai-hub-agents",
+  "ai-hub-projects",
+  "ai-hub-tasks",
+  "ai-hub-channels",
+  "ai-hub-privacy",
+  "ai-hub-api",
+  "ai-hub-worker",
+  "ai-hub-bot",
+  "ai-hub-local-bridge",
+]
+
+[dependency-groups]
+dev = [
+  "pytest>=8.0",
+  "pytest-asyncio>=0.24",
+  "httpx>=0.27",
+  "ruff>=0.8",
+  "aiosqlite>=0.20",
+]
+
+[tool.uv.workspace]
+members = [
+  "apps/api",
+  "apps/worker",
+  "apps/bot",
+  "apps/local-bridge",
+  "packages/core",
+  "packages/llm",
+  "packages/memory",
+  "packages/mcp_manager",
+  "packages/skills",
+  "packages/agents",
+  "packages/projects",
+  "packages/tasks",
+  "packages/channels",
+  "packages/privacy",
+]
+
+[tool.uv.sources]
+ai-hub-core = { workspace = true }
+ai-hub-llm = { workspace = true }
+ai-hub-memory = { workspace = true }
+ai-hub-mcp-manager = { workspace = true }
+ai-hub-skills = { workspace = true }
+ai-hub-agents = { workspace = true }
+ai-hub-projects = { workspace = true }
+ai-hub-tasks = { workspace = true }
+ai-hub-channels = { workspace = true }
+ai-hub-privacy = { workspace = true }
+ai-hub-api = { workspace = true }
+ai-hub-worker = { workspace = true }
+ai-hub-bot = { workspace = true }
+ai-hub-local-bridge = { workspace = true }
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+pythonpath = ["."]
