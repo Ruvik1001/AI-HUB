@@ -1,0 +1,59 @@
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+
+from ai_hub_core.auth import decode_token
+from ai_hub_core.config import Settings, get_settings
+from ai_hub_core.db import get_session
+from ai_hub_core.models import Role, User
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+bearer = HTTPBearer(auto_error=False)
+
+
+@dataclass
+class AuthContext:
+    user: User
+    hub_id: str
+    role: Role
+
+
+async def get_db(session: AsyncSession = Depends(get_session)) -> AsyncSession:
+    return session
+
+
+async def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+    settings: Settings = Depends(get_settings),
+    session: AsyncSession = Depends(get_db),
+) -> AuthContext:
+    if credentials is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
+    try:
+        payload = decode_token(settings, credentials.credentials)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
+    if payload.get("type") != "access":
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token type")
+    user_id = uuid.UUID(payload["sub"])
+    hub_id = payload["hub_id"]
+    result = await session.execute(
+        select(User).where(User.id == user_id, User.hub_id == hub_id, User.is_active.is_(True))
+    )
+    user = result.scalar_one_or_none()
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+    return AuthContext(user=user, hub_id=hub_id, role=user.role)
+
+
+def require_roles(*roles: Role):
+    async def _inner(ctx: AuthContext = Depends(get_current_user)) -> AuthContext:
+        if ctx.role not in roles:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient role")
+        return ctx
+
+    return _inner

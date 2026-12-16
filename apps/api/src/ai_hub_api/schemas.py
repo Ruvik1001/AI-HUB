@@ -1,0 +1,146 @@
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel, EmailStr, Field
+
+
+class RegisterRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=8)
+    display_name: str = ""
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: str = "bearer"
+    hub_id: str
+    role: str
+
+
+class UserOut(BaseModel):
+    id: uuid.UUID
+    email: str
+    display_name: str
+    role: str
+    default_session_mode: str
+    operator_mode_enabled: bool
+
+
+class ConversationCreate(BaseModel):
+    title: str = "New chat"
+    session_mode: str = "ask"
+    agent_id: str | None = None
+    model_tier: str | None = None
+
+
+class ConversationOut(BaseModel):
+    id: uuid.UUID
+    title: str
+    session_mode: str
+    agent_id: str | None
+    model_tier: str
+    channel: str
+    created_at: datetime | None = None
+
+
+class ChatRequest(BaseModel):
+    conversation_id: uuid.UUID | None = None
+    message: str
+    session_mode: str | None = None
+    agent_id: str | None = None
+    model_tier: str | None = None
+    boost: bool = False
+    channel: str = "web"
+    auto_route: bool = True
+
+
+class ChatResponse(BaseModel):
+    conversation_id: uuid.UUID
+    reply: str
+    agent_id: str | None
+    session_mode: str
+    model: str
+    tier: str
+    cost_usd: float
+    mocked: bool = False
+
+
+class MemoryUpsert(BaseModel):
+    scope: str
+    content: str
+    key: str = ""
+    project_id: uuid.UUID | None = None
+
+
+class ProfileUpdate(BaseModel):
+    communication_style: str | None = None
+    code_preferences: str | None = None
+    review_preferences: str | None = None
+    forbidden: list[str] | None = None
+    favorite_stack: list[str] | None = None
+    tasking_style: str | None = None
+    confirmation_style: str | None = None
+    default_session_mode: str | None = None
+    notes: str | None = None
+
+
+class ProjectCreate(BaseModel):
+    name: str
+    mode: str  # remote|local
+    git_url: str | None = None
+    local_alias: str | None = None
+    upload_mode: str = "snippets"
+
+
+class TaskCreate(BaseModel):
+    title: str
+    agent_id: str | None = None
+    conversation_id: uuid.UUID | None = None
+    needs_confirmation: bool = False
+
+
+class McpRegister(BaseModel):
+    name: str
+    transport: str = "stdio"
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
+class McpGrantIn(BaseModel):
+    server_id: uuid.UUID
+    role: str | None = None
+    tool_allow: list[str] = Field(default_factory=lambda: ["*"])
+    tool_deny: list[str] = Field(default_factory=list)
+
+
+class McpInvokeIn(BaseModel):
+    server_id: uuid.UUID
+    tool: str
+    arguments: dict[str, Any] = Field(default_factory=dict)
+
+
+class OperatorEnable(BaseModel):
+    password: str
+    ttl_minutes: int = 60
+
+
+class SecretCardTest(BaseModel):
+    provider: str
+    value: str
+
+
+class DeviceSessionCreate(BaseModel):
+    device_name: str = "vscode"
+
+
+class BridgeContextPreview(BaseModel):
+    snippets: list[dict[str, Any]]
+    allow_roots: list[str] = Field(default_factory=list)
