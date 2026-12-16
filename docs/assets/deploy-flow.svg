@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="700" height="160" viewBox="0 0 700 160">
+  <rect width="700" height="160" fill="#0f172a"/>
+  <text x="24" y="32" fill="#e2e8f0" font-family="Segoe UI,sans-serif" font-size="16" font-weight="600">Deploy flow</text>
+  <rect x="20" y="60" width="110" height="56" rx="8" fill="#1e293b" stroke="#38bdf8"/><text x="36" y="94" fill="#e2e8f0" font-size="12" font-family="Segoe UI,sans-serif">template</text>
+  <rect x="150" y="60" width="110" height="56" rx="8" fill="#1e293b" stroke="#38bdf8"/><text x="168" y="94" fill="#e2e8f0" font-size="12" font-family="Segoe UI,sans-serif">hub.yaml</text>
+  <rect x="280" y="60" width="110" height="56" rx="8" fill="#1e293b" stroke="#fbbf24"/><text x="292" y="94" fill="#e2e8f0" font-size="12" font-family="Segoe UI,sans-serif">secrets</text>
+  <rect x="410" y="60" width="110" height="56" rx="8" fill="#1e293b" stroke="#34d399"/><text x="424" y="94" fill="#e2e8f0" font-size="12" font-family="Segoe UI,sans-serif">install.sh</text>
+  <rect x="540" y="60" width="130" height="56" rx="8" fill="#1e293b" stroke="#a78bfa"/><text x="556" y="94" fill="#e2e8f0" font-size="12" font-family="Segoe UI,sans-serif">health ✓</text>
+  <path d="M130 88 H150 M260 88 H280 M390 88 H410 M520 88 H540" stroke="#94a3b8" stroke-width="2"/>
+</svg>
