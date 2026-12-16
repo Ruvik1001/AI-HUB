@@ -963,6 +963,83 @@ async def _user_by_telegram(session: AsyncSession, hub_id: str, tg_id: str) -> U
     return user
 
 
+@app.post("/api/v1/channels/telegram/control")
+async def telegram_control(
+    body: dict,
+    session: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    x_bot_secret: str | None = Header(default=None),
+) -> dict:
+    """Telegram /mode /operator /whoami without JWT (bot secret + tg user id)."""
+    _require_bot(x_bot_secret)
+    user = await _user_by_telegram(session, settings.hub_id, str(body.get("telegram_user_id")))
+    action = str(body.get("action") or "").lower()
+    hub = settings.load_hub_config()
+
+    if action == "whoami":
+        return {
+            "email": user.email,
+            "role": user.role.value,
+            "mode": user.default_session_mode,
+            "operator": bool(
+                user.operator_mode_enabled
+                and user.operator_mode_until
+                and user.operator_mode_until > datetime.now(UTC)
+            ),
+            "operator_until": user.operator_mode_until.isoformat() if user.operator_mode_until else None,
+        }
+
+    if action == "mode":
+        mode = str(body.get("mode") or "").lower()
+        if mode not in {"ask", "plan", "agent", "debug", "multitask"}:
+            raise HTTPException(400, "mode must be ask|plan|agent|debug|multitask")
+        user.default_session_mode = mode
+        conv_svc = ConversationService(session, settings.hub_id, user.id)
+        conv = await conv_svc.active_for_user()
+        if conv:
+            conv.session_mode = mode
+        await session.commit()
+        return {"ok": True, "mode": mode}
+
+    if action == "operator_on":
+        if not can_enable_operator_mode(
+            role=user.role.value,
+            hub_mode=hub.mode,
+            allowed_roles=hub.operator_roles,
+        ):
+            raise HTTPException(403, "Operator Mode not allowed for your role")
+        password = str(body.get("password") or "")
+        if not verify_password(password, user.password_hash):
+            raise HTTPException(401, "Bad password")
+        ttl = int(body.get("ttl_minutes") or 60)
+        user.operator_mode_enabled = True
+        user.operator_mode_until = datetime.now(UTC) + timedelta(minutes=ttl)
+        await write_audit(
+            session,
+            hub_id=settings.hub_id,
+            user_id=user.id,
+            action="operator.enable",
+            details={"ttl_minutes": ttl, "channel": "telegram"},
+        )
+        await session.commit()
+        return {"ok": True, "operator": True, "until": user.operator_mode_until.isoformat()}
+
+    if action == "operator_off":
+        user.operator_mode_enabled = False
+        user.operator_mode_until = None
+        await write_audit(
+            session,
+            hub_id=settings.hub_id,
+            user_id=user.id,
+            action="operator.disable",
+            details={"channel": "telegram"},
+        )
+        await session.commit()
+        return {"ok": True, "operator": False}
+
+    raise HTTPException(400, "Unknown action")
+
+
 @app.post("/api/v1/channels/telegram/message")
 async def telegram_message(
     body: dict,
@@ -974,11 +1051,15 @@ async def telegram_message(
     _require_bot(x_bot_secret)
     user = await _user_by_telegram(session, settings.hub_id, str(body.get("telegram_user_id")))
     text = str(body.get("text") or "")
-    # Delegate to the same /chat pipeline via in-process call
     from ai_hub_api.schemas import ChatRequest
 
     ctx = AuthContext(user=user, hub_id=settings.hub_id, role=user.role)
-    mode = "agent" if user.operator_mode_enabled else (user.default_session_mode or "ask")
+    op_on = bool(
+        user.operator_mode_enabled
+        and user.operator_mode_until
+        and user.operator_mode_until > datetime.now(UTC)
+    )
+    mode = "agent" if op_on else (user.default_session_mode or "ask")
     resp = await chat(
         ChatRequest(
             message=text,
@@ -990,7 +1071,7 @@ async def telegram_message(
         session=session,
         settings=settings,
     )
-    return {"reply": resp.reply, "conversation_id": str(resp.conversation_id)}
+    return {"reply": resp.reply, "conversation_id": str(resp.conversation_id), "mode": mode, "operator": op_on}
 
 
 @app.post("/api/v1/channels/telegram/voice")

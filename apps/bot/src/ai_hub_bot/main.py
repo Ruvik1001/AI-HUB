@@ -25,6 +25,9 @@ BOT_COMMANDS = [
     BotCommand(command="start", description="Старт и справка"),
     BotCommand(command="help", description="Список команд"),
     BotCommand(command="link", description="Привязать аккаунт: /link КОД"),
+    BotCommand(command="mode", description="Режим: /mode ask|plan|agent|debug|multitask"),
+    BotCommand(command="operator", description="Опасный режим: /operator on ПАРОЛЬ | off"),
+    BotCommand(command="whoami", description="Текущий режим и Operator"),
     BotCommand(command="balance", description="Баланс RouterAI / QCode"),
     BotCommand(command="status", description="Статус Hub API"),
 ]
@@ -33,10 +36,16 @@ HELP_TEXT = (
     "Команды AI Hub:\n"
     "/start — приветствие\n"
     "/help — этот список\n"
-    "/link <код> — привязка к Web (код в сайдбаре Telegram)\n"
+    "/link <код> — привязка к Web\n"
+    "/mode <ask|plan|agent|debug|multitask> — режим сессии\n"
+    "/operator on <пароль_Hub> — включить опасный режим (TTL 60м)\n"
+    "/operator off — выключить\n"
+    "/whoami — кто я / режим / operator\n"
     "/balance — остатки провайдеров\n"
     "/status — health API\n\n"
-    "После /link просто пишите текстом или голосом — это тот же чат, что в Web."
+    "Сложные задачи: включите /mode agent (или Operator), опишите цель. "
+    "Долгие multitask — /mode multitask. "
+    "SSH/docker — только после /operator on (без паролей серверов в чате)."
 )
 
 dp = Dispatcher()
@@ -51,6 +60,10 @@ class AllowedUsersFilter(BaseFilter):
         if not ok:
             logger.warning("Blocked telegram user %s", uid)
         return ok
+
+
+def _tg_id(message: Message) -> str:
+    return str(message.from_user.id if message.from_user else "")
 
 
 async def api_post(path: str, json: dict) -> dict:
@@ -74,13 +87,14 @@ async def api_get(path: str) -> dict:
         return resp.json()
 
 
+async def control(message: Message, action: str, **extra) -> dict:
+    payload = {"action": action, "telegram_user_id": _tg_id(message), **extra}
+    return await api_post("/api/v1/channels/telegram/control", payload)
+
+
 @dp.message(AllowedUsersFilter(), CommandStart())
 async def cmd_start(message: Message) -> None:
-    await message.answer(
-        "AI Hub Factory bot.\n"
-        "Только allowlist-пользователи.\n\n"
-        f"{HELP_TEXT}"
-    )
+    await message.answer("AI Hub Factory bot.\n\n" + HELP_TEXT)
 
 
 @dp.message(AllowedUsersFilter(), Command("help"))
@@ -92,24 +106,78 @@ async def cmd_help(message: Message) -> None:
 async def cmd_link(message: Message) -> None:
     parts = (message.text or "").split(maxsplit=1)
     if len(parts) < 2:
-        await message.answer(
-            "Нужен код из Web → панель Telegram → «Получить код привязки».\n"
-            "Пример: /link a1b2c3d4"
-        )
+        await message.answer("Нужен код из Web → Telegram → «Получить код».\nПример: /link a1b2c3d4")
         return
-    code = parts[1].strip()
     try:
         data = await api_post(
             "/api/v1/channels/telegram/link",
-            {
-                "code": code,
-                "telegram_user_id": str(message.from_user.id if message.from_user else ""),
-            },
+            {"code": parts[1].strip(), "telegram_user_id": _tg_id(message)},
         )
-        await message.answer(f"Привязано как {data.get('email', 'user')}. Можно писать.")
+        await message.answer(f"Привязано как {data.get('email', 'user')}.")
     except Exception as exc:
         logger.exception("link failed")
         await message.answer(f"Link failed: {exc}")
+
+
+@dp.message(AllowedUsersFilter(), Command("mode"))
+async def cmd_mode(message: Message) -> None:
+    parts = (message.text or "").split()
+    if len(parts) < 2:
+        await message.answer("Использование: /mode ask|plan|agent|debug|multitask")
+        return
+    try:
+        data = await control(message, "mode", mode=parts[1].lower())
+        await message.answer(f"Режим: <b>{data.get('mode')}</b>", parse_mode="HTML")
+    except Exception as exc:
+        await message.answer(f"Не удалось сменить режим: {exc}")
+
+
+@dp.message(AllowedUsersFilter(), Command("operator"))
+async def cmd_operator(message: Message) -> None:
+    parts = (message.text or "").split(maxsplit=2)
+    if len(parts) < 2:
+        await message.answer(
+            "Опасный режим (SSH/docker tools):\n"
+            "/operator on <пароль_от_Hub>\n"
+            "/operator off\n\n"
+            "Пароль — от входа в Web (не пароль сервера)."
+        )
+        return
+    sub = parts[1].lower()
+    try:
+        if sub in {"on", "enable", "1", "true"}:
+            if len(parts) < 3:
+                await message.answer("Нужен пароль Hub: /operator on МОЙ_ПАРОЛЬ")
+                return
+            data = await control(message, "operator_on", password=parts[2], ttl_minutes=60)
+            await message.answer(
+                f"Operator Mode <b>ON</b> до {data.get('until')}\n"
+                "Можно просить docker/ssh по allowlist. Не кидайте пароли серверов в чат.",
+                parse_mode="HTML",
+            )
+        elif sub in {"off", "disable", "0", "false"}:
+            await control(message, "operator_off")
+            await message.answer("Operator Mode <b>OFF</b>", parse_mode="HTML")
+        else:
+            await message.answer("Используйте: /operator on ПАРОЛЬ  или  /operator off")
+    except Exception as exc:
+        await message.answer(f"Operator failed: {exc}")
+
+
+@dp.message(AllowedUsersFilter(), Command("whoami"))
+async def cmd_whoami(message: Message) -> None:
+    try:
+        data = await control(message, "whoami")
+        await message.answer(
+            f"Email: <code>{data.get('email')}</code>\n"
+            f"Role: <b>{data.get('role')}</b>\n"
+            f"Mode: <b>{data.get('mode')}</b>\n"
+            f"Operator: <b>{'ON' if data.get('operator') else 'OFF'}</b>"
+            + (f"\nUntil: {data.get('operator_until')}" if data.get("operator") else ""),
+            parse_mode="HTML",
+        )
+    except Exception as exc:
+        await message.answer(f"whoami failed: {exc}")
 
 
 @dp.message(AllowedUsersFilter(), Command("balance"))
@@ -145,7 +213,7 @@ async def on_voice(message: Message, bot: Bot) -> None:
         data = await api_post(
             "/api/v1/channels/telegram/voice",
             {
-                "telegram_user_id": str(message.from_user.id),
+                "telegram_user_id": _tg_id(message),
                 "audio_b64": content.hex(),
                 "duration": message.voice.duration,
             },
@@ -160,16 +228,21 @@ async def on_voice(message: Message, bot: Bot) -> None:
 async def on_text(message: Message) -> None:
     if not message.from_user or not message.text:
         return
-    # Ignore unknown slash-commands so Telegram menu doesn't fall into chat LLM
     if message.text.startswith("/"):
         await message.answer("Неизвестная команда. /help")
         return
     try:
         data = await api_post(
             "/api/v1/channels/telegram/message",
-            {"telegram_user_id": str(message.from_user.id), "text": message.text},
+            {"telegram_user_id": _tg_id(message), "text": message.text},
         )
-        await message.answer(data.get("reply") or "(no reply)")
+        prefix = ""
+        if data.get("operator"):
+            prefix = "🛠 Operator · "
+        elif data.get("mode"):
+            prefix = f"[{data.get('mode')}] "
+        reply = data.get("reply") or "(no reply)"
+        await message.answer(f"{prefix}{reply}" if len(prefix + reply) < 4000 else reply)
     except Exception as exc:
         logger.exception("message failed")
         await message.answer(f"Error: {exc}")
