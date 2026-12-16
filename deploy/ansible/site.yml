@@ -1,0 +1,39 @@
+---
+- name: Deploy AI Hub Factory instances
+  hosts: group_hubs
+  become: true
+  vars:
+    aihub_repo: "{{ aihub_repo | default('https://github.com/example/ai-hub-factory.git') }}"
+    aihub_path: "/opt/ai-hub"
+  tasks:
+    - name: Ensure git present
+      ansible.builtin.package:
+        name: git
+        state: present
+
+    - name: Clone or update factory repo
+      ansible.builtin.git:
+        repo: "{{ aihub_repo }}"
+        dest: "{{ aihub_path }}"
+        version: main
+        update: true
+
+    - name: Ensure instance directory
+      ansible.builtin.file:
+        path: "{{ aihub_path }}/instances/{{ hub_id }}"
+        state: directory
+        mode: "0750"
+
+    - name: Copy template if missing hub.yaml
+      ansible.builtin.copy:
+        src: "{{ aihub_path }}/instances/_template/"
+        dest: "{{ aihub_path }}/instances/{{ hub_id }}/"
+        remote_src: true
+        force: false
+
+    - name: Run install.sh
+      ansible.builtin.command:
+        cmd: "./deploy/scripts/install.sh --instance {{ hub_id }}"
+        chdir: "{{ aihub_path }}"
+      environment:
+        HUB_ID: "{{ hub_id }}"

@@ -1,0 +1,18 @@
+hub_id: dev
+mode: dedicated
+display_name: AI Hub Dev
+domain: localhost
+default_session_mode: ask
+default_model_tier: cheap
+seed_owner_email: owner@example.com
+budgets:
+  daily_usd: 5.0
+  monthly_usd: 80.0
+  hub_monthly_usd: 300.0
+  soft_alert_pct: 0.7
+  hard_alert_pct: 0.9
+features:
+  telegram: false
+  voice: false
+  operator_mode: true
+  vscode_bridge: true
