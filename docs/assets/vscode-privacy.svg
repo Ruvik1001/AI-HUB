@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="700" height="220" viewBox="0 0 700 220">
+  <rect width="700" height="220" fill="#0f172a"/>
+  <text x="24" y="32" fill="#e2e8f0" font-family="Segoe UI,sans-serif" font-size="16" font-weight="600">VS Code → Hub privacy path</text>
+  <rect x="30" y="70" width="130" height="100" rx="8" fill="#1e293b" stroke="#38bdf8"/>
+  <text x="52" y="110" fill="#e2e8f0" font-size="13" font-family="Segoe UI,sans-serif">VS Code</text>
+  <text x="44" y="132" fill="#94a3b8" font-size="11" font-family="Segoe UI,sans-serif">selection/@file</text>
+  <rect x="200" y="70" width="140" height="100" rx="8" fill="#1e293b" stroke="#fbbf24"/>
+  <text x="220" y="110" fill="#e2e8f0" font-size="13" font-family="Segoe UI,sans-serif">Local Bridge</text>
+  <text x="214" y="132" fill="#94a3b8" font-size="11" font-family="Segoe UI,sans-serif">redact · allowlist</text>
+  <rect x="380" y="70" width="120" height="100" rx="8" fill="#1e293b" stroke="#34d399"/>
+  <text x="412" y="110" fill="#e2e8f0" font-size="13" font-family="Segoe UI,sans-serif">Hub API</text>
+  <text x="398" y="132" fill="#94a3b8" font-size="11" font-family="Segoe UI,sans-serif">min context</text>
+  <rect x="540" y="70" width="120" height="100" rx="8" fill="#1e293b" stroke="#a78bfa"/>
+  <text x="572" y="110" fill="#e2e8f0" font-size="13" font-family="Segoe UI,sans-serif">LiteLLM</text>
+  <text x="556" y="132" fill="#94a3b8" font-size="11" font-family="Segoe UI,sans-serif">no .env/pem</text>
+  <path d="M160 120 H200 M340 120 H380 M500 120 H540" stroke="#94a3b8" stroke-width="2"/>
+  <text x="200" y="200" fill="#64748b" font-size="11" font-family="Segoe UI,sans-serif">Full repo never uploaded · Memory opt-in only</text>
+</svg>
