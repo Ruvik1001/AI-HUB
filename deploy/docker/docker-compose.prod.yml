@@ -1,0 +1,88 @@
+# Lean production stack for shared AI Hub (no host DB ports; no LiteLLM sidecar).
+name: aihub-team
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: aihub
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aihub}
+      POSTGRES_DB: aihub
+    volumes:
+      - aihub_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aihub -d aihub"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.api
+    env_file:
+      - ../../instances/${HUB_INSTANCE:-team}/secrets.env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://aihub:${POSTGRES_PASSWORD:-aihub}@postgres:5432/aihub
+      REDIS_URL: redis://redis:6379/0
+      HUB_ID: ${HUB_ID:-team}
+      HUB_MODE: shared
+      HUB_CONFIG_PATH: /instance/hub.yaml
+      LLM_MOCK: "0"
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+    volumes:
+      - ../../instances/${HUB_INSTANCE:-team}:/instance:ro
+    ports:
+      - "${API_PORT:-8100}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+
+  bot:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.bot
+    env_file:
+      - ../../instances/${HUB_INSTANCE:-team}/secrets.env
+    environment:
+      API_BASE_URL: http://api:8000
+      TELEGRAM_ALLOWED_USER_IDS: ${TELEGRAM_ALLOWED_USER_IDS:-}
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.web
+    environment:
+      NEXT_PUBLIC_API_URL: ${PUBLIC_API_URL:-http://203.0.113.11:8100}
+    ports:
+      - "${WEB_PORT:-3100}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    profiles: ["web"]
+
+volumes:
+  aihub_pgdata:

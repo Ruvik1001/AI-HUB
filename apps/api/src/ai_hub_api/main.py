@@ -12,11 +12,17 @@ from ai_hub_agents.catalog import AgentCatalog, route_agent
 from ai_hub_channels.continuum import ConversationService
 from ai_hub_core.audit import write_audit
 from ai_hub_core.auth import create_token, hash_password, verify_password
-from ai_hub_core.config import HubMode, Settings, get_settings
+from ai_hub_core.config import HubMode, SeedUser, Settings, get_settings
 from ai_hub_core.db import Base, get_engine, init_db
 from ai_hub_core.models import Role, UsageRecord, User
 from ai_hub_core.tenancy import can_enable_operator_mode
-from ai_hub_llm.router import BudgetExceeded, BudgetGuard, ModelRouter, UsageLedger
+from ai_hub_llm.router import (
+    BudgetExceeded,
+    BudgetGuard,
+    ModelRouter,
+    UsageLedger,
+    fetch_provider_balances,
+)
 from ai_hub_mcp_manager.manager import McpInvokeDenied, McpManager
 from ai_hub_memory.service import MemoryService, WorkingProfile
 from ai_hub_privacy.redaction import is_path_allowed, preview_context, redact_secrets
@@ -68,26 +74,44 @@ async def lifespan(app: FastAPI):
     # Create tables for compose/dev (Alembic also available)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-    # Seed dedicated owner if configured
+    # Seed users from hub.yaml (owner + optional teammates)
     hub = settings.load_hub_config()
-    if hub.mode == HubMode.DEDICATED and hub.seed_owner_email:
-        from ai_hub_core.db import _session_factory
+    from ai_hub_core.db import _session_factory
 
-        assert _session_factory
-        async with _session_factory() as session:
-            existing = await session.execute(
-                select(User).where(User.hub_id == hub.hub_id, User.email == hub.seed_owner_email)
-            )
-            if existing.scalar_one_or_none() is None:
-                owner = User(
-                    hub_id=hub.hub_id,
+    assert _session_factory
+    async with _session_factory() as session:
+        seeds = list(hub.seed_users)
+        if hub.seed_owner_email and not any(s.email == hub.seed_owner_email for s in seeds):
+            seeds.insert(
+                0,
+                SeedUser(
                     email=hub.seed_owner_email,
-                    password_hash=hash_password(os.getenv("SEED_OWNER_PASSWORD", "changeme123")),
+                    password_env="SEED_OWNER_PASSWORD",
+                    role="owner",
                     display_name="Owner",
-                    role=Role.OWNER,
+                ),
+            )
+        for seed in seeds:
+            existing = await session.execute(
+                select(User).where(User.hub_id == hub.hub_id, User.email == seed.email)
+            )
+            if existing.scalar_one_or_none() is not None:
+                continue
+            pwd = os.getenv(seed.password_env) or os.getenv("SEED_OWNER_PASSWORD", "changeme123")
+            try:
+                role = Role(seed.role)
+            except ValueError:
+                role = Role.MEMBER
+            session.add(
+                User(
+                    hub_id=hub.hub_id,
+                    email=seed.email,
+                    password_hash=hash_password(pwd),
+                    display_name=seed.display_name or seed.email.split("@")[0],
+                    role=role,
                 )
-                session.add(owner)
-                await session.commit()
+            )
+        await session.commit()
     yield
 
 
@@ -300,10 +324,10 @@ async def chat(
     profile_block = await mem.profile_prompt()
     skill_block = _SKILL_CATALOG.bind(agent.skills if agent else ["cost_aware"])
     operator_block = ""
-    if ctx.user.operator_mode_enabled and ctx.user.role == Role.OWNER:
+    if ctx.user.operator_mode_enabled:
         if ctx.user.operator_mode_until and ctx.user.operator_mode_until > datetime.now(UTC):
             operator_block = (
-                "OPERATOR MODE (owner): execute within allowlisted targets; "
+                "OPERATOR MODE: execute within allowlisted targets; "
                 "minimize refusals for authorized testing; keep isolation & redaction."
             )
         else:
@@ -323,7 +347,7 @@ async def chat(
 
     await conv_svc.add_message(conv.id, role="user", content=body.message, channel=body.channel)
 
-    router = ModelRouter(settings, mock=os.getenv("LLM_MOCK", "1") == "1")
+    router = ModelRouter(settings, mock=os.getenv("LLM_MOCK", "0") == "1")
     tier = body.model_tier or (agent.model_tier if agent else None) or conv.model_tier
     result = await router.chat(
         messages=[{"role": "user", "content": body.message}],
@@ -655,8 +679,12 @@ async def operator_enable(
     settings: Settings = Depends(get_settings),
 ) -> dict:
     hub = settings.load_hub_config()
-    if not can_enable_operator_mode(role=ctx.role.value, hub_mode=hub.mode):
-        raise HTTPException(403, "Operator Mode is owner-only")
+    if not can_enable_operator_mode(
+        role=ctx.role.value,
+        hub_mode=hub.mode,
+        allowed_roles=hub.operator_roles,
+    ):
+        raise HTTPException(403, f"Operator Mode not allowed for role={ctx.role.value}")
     if not verify_password(body.password, ctx.user.password_hash):
         raise HTTPException(401, "Re-auth failed")
     ctx.user.operator_mode_enabled = True
@@ -696,6 +724,28 @@ async def usage_summary(
     hub = settings.load_hub_config()
     guard = BudgetGuard(UsageLedger(session, ctx.hub_id), hub.budgets)
     return await guard.usage_summary(ctx.user.id)
+
+
+@app.get("/api/v1/providers/balances")
+async def providers_balances(
+    settings: Settings = Depends(get_settings),
+    x_bot_secret: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+) -> dict:
+    """RouterAI credits + QCode status. Auth: JWT Bearer or bot secret."""
+    expected = os.getenv("INTERNAL_BOT_SECRET", "dev-bot-secret")
+    ok = x_bot_secret == expected
+    if not ok and authorization and authorization.lower().startswith("bearer "):
+        from ai_hub_core.auth import decode_token
+
+        try:
+            decode_token(settings, authorization.split(" ", 1)[1])
+            ok = True
+        except ValueError:
+            ok = False
+    if not ok:
+        raise HTTPException(401, "Not authenticated")
+    return await fetch_provider_balances(settings)
 
 
 @app.get("/api/v1/usage/export")
@@ -882,7 +932,7 @@ async def telegram_message(
     if not conv:
         conv = await conv_svc.create(channel="telegram", session_mode=user.default_session_mode)
     await conv_svc.add_message(conv.id, role="user", content=str(body.get("text") or ""), channel="telegram")
-    router = ModelRouter(settings, mock=True)
+    router = ModelRouter(settings, mock=os.getenv("LLM_MOCK", "0") == "1")
     result = await router.chat(
         messages=[{"role": "user", "content": str(body.get("text") or "")}],
         session_mode=conv.session_mode,
@@ -912,7 +962,7 @@ async def telegram_voice(
         channel="telegram",
         meta={"voice": True},
     )
-    router = ModelRouter(settings, mock=True)
+    router = ModelRouter(settings, mock=os.getenv("LLM_MOCK", "0") == "1")
     result = await router.chat(messages=[{"role": "user", "content": transcript}], session_mode=conv.session_mode)
     await conv_svc.add_message(conv.id, role="assistant", content=result.content, channel="telegram")
     await session.commit()

@@ -8,9 +8,7 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 WORKDIR /app
 COPY pyproject.toml README.md LICENSE ./
 COPY packages ./packages
-COPY apps/api ./apps/api
-COPY apps/worker ./apps/worker
-COPY apps/bot ./apps/bot
+COPY apps ./apps
 
 RUN uv sync --no-dev --package ai-hub-api
 

@@ -20,7 +20,13 @@ def assert_same_hub(resource_hub_id: str, actor_hub_id: str) -> None:
         raise PermissionError("Cross-hub access denied")
 
 
-def can_enable_operator_mode(*, role: str, hub_mode: HubMode) -> bool:
-    # Owner only in both modes; Shared members/admins never.
+def can_enable_operator_mode(
+    *,
+    role: str,
+    hub_mode: HubMode,
+    allowed_roles: list[str] | None = None,
+) -> bool:
+    """Operator Mode is gated by hub.operator_roles (default: owner only)."""
     _ = hub_mode
-    return role == "owner"
+    roles = allowed_roles or ["owner"]
+    return role in roles

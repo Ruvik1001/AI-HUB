@@ -20,6 +20,7 @@ class ModelTier(str, Enum):
     EMBED = "embed"
 
 
+# Logical names (LiteLLM) + direct OpenAI-compatible model ids
 TIER_MODELS: dict[ModelTier, str] = {
     ModelTier.NANO: "hub/nano",
     ModelTier.CHEAP: "hub/cheap",
@@ -28,7 +29,24 @@ TIER_MODELS: dict[ModelTier, str] = {
     ModelTier.EMBED: "hub/embed",
 }
 
-# Approximate USD per 1M tokens (in/out) for offline/mock cost
+# Cost-first defaults via RouterAI (override with env if needed)
+ROUTERAI_TIER_MODELS: dict[ModelTier, str] = {
+    ModelTier.NANO: "openai/gpt-4o-mini",
+    ModelTier.CHEAP: "deepseek/deepseek-chat",
+    ModelTier.STANDARD: "deepseek/deepseek-chat",
+    ModelTier.STRONG: "anthropic/claude-sonnet-4",
+    ModelTier.EMBED: "openai/text-embedding-3-small",
+}
+
+# QCode OpenAI-compatible ids for coding / strong work
+QCODE_TIER_MODELS: dict[ModelTier, str] = {
+    ModelTier.NANO: "deepseek-v4.1-flash",
+    ModelTier.CHEAP: "deepseek-v4.1-flash",
+    ModelTier.STANDARD: "deepseek-v4.1-flash",
+    ModelTier.STRONG: "claude-sonnet-5-5",
+    ModelTier.EMBED: "text-embedding-3-small",
+}
+
 TIER_COST: dict[ModelTier, tuple[float, float]] = {
     ModelTier.NANO: (0.05, 0.10),
     ModelTier.CHEAP: (0.15, 0.30),
@@ -55,6 +73,7 @@ class ChatResult:
     completion_tokens: int
     cost_usd: float
     mocked: bool = False
+    provider: str = "mock"
 
 
 class BudgetExceeded(Exception):
@@ -150,10 +169,36 @@ class BudgetGuard:
         }
 
 
+async def fetch_provider_balances(settings: Settings) -> dict:
+    """Best-effort balance probes for RouterAI (+ QCode stub)."""
+    out: dict = {"routerai": None, "qcode": None}
+    if settings.routerai_api_key:
+        try:
+            async with httpx.AsyncClient(timeout=20.0) as client:
+                resp = await client.get(
+                    f"{settings.routerai_base_url.rstrip('/')}/credits",
+                    headers={"Authorization": f"Bearer {settings.routerai_api_key}"},
+                )
+                if resp.status_code < 400:
+                    out["routerai"] = resp.json()
+                else:
+                    out["routerai"] = {"error": resp.status_code, "body": resp.text[:300]}
+        except Exception as exc:  # noqa: BLE001
+            out["routerai"] = {"error": str(exc)}
+    if settings.qcode_api_key:
+        # QCode does not publish a stable public credits endpoint; report configured.
+        out["qcode"] = {
+            "configured": True,
+            "note": "Check balance in https://qcode.cc dashboard; remaining ~configured by you",
+            "base_url": settings.qcode_base_url,
+        }
+    return out
+
+
 class ModelRouter:
     def __init__(self, settings: Settings, mock: bool = False):
         self.settings = settings
-        self.mock = mock
+        self.mock = mock or settings.llm_mock
 
     def resolve_tier(self, session_mode: str, requested: str | None = None, boost: bool = False) -> ModelTier:
         if requested:
@@ -169,6 +214,51 @@ class ModelRouter:
         pin, pout = TIER_COST[tier]
         return (prompt_tokens * pin + completion_tokens * pout) / 1_000_000
 
+    def _provider_chain(self, tier: ModelTier) -> list[tuple[str, str, str]]:
+        """Return list of (provider, base_url, model_id)."""
+        chain: list[tuple[str, str, str]] = []
+        # Prefer QCode for strong/coding; RouterAI for everyday cheap traffic
+        if tier in (ModelTier.STRONG, ModelTier.STANDARD) and self.settings.qcode_api_key:
+            chain.append(
+                (
+                    "qcode",
+                    self.settings.qcode_base_url,
+                    QCODE_TIER_MODELS[tier],
+                )
+            )
+        if self.settings.routerai_api_key:
+            chain.append(
+                (
+                    "routerai",
+                    self.settings.routerai_base_url,
+                    ROUTERAI_TIER_MODELS[tier],
+                )
+            )
+        if self.settings.qcode_api_key and tier not in (ModelTier.STRONG, ModelTier.STANDARD):
+            chain.append(
+                (
+                    "qcode",
+                    self.settings.qcode_base_url,
+                    QCODE_TIER_MODELS[tier],
+                )
+            )
+        if self.settings.litellm_api_key and self.settings.litellm_base_url:
+            chain.append(
+                (
+                    "litellm",
+                    f"{self.settings.litellm_base_url.rstrip('/')}/v1",
+                    TIER_MODELS[tier],
+                )
+            )
+        return chain
+
+    def _api_key_for(self, provider: str) -> str:
+        if provider == "routerai":
+            return self.settings.routerai_api_key
+        if provider == "qcode":
+            return self.settings.qcode_api_key
+        return self.settings.litellm_api_key
+
     async def chat(
         self,
         *,
@@ -179,63 +269,73 @@ class ModelRouter:
         system_extra: str | None = None,
     ) -> ChatResult:
         resolved = self.resolve_tier(session_mode, tier, boost=boost)
-        model = TIER_MODELS[resolved]
         full_messages = list(messages)
         if system_extra:
             full_messages = [{"role": "system", "content": system_extra}, *full_messages]
 
-        if self.mock or not self.settings.litellm_api_key:
+        chain = self._provider_chain(resolved)
+        if self.mock or not chain:
             reply = self._mock_reply(full_messages, resolved, session_mode)
             pt, ct = max(len(str(full_messages)) // 4, 1), max(len(reply) // 4, 1)
             return ChatResult(
                 content=reply,
-                model=model,
+                model=TIER_MODELS[resolved],
                 tier=resolved,
                 prompt_tokens=pt,
                 completion_tokens=ct,
                 cost_usd=self.estimate_cost(resolved, pt, ct),
                 mocked=True,
+                provider="mock",
             )
 
-        try:
-            async with httpx.AsyncClient(timeout=60.0) as client:
-                resp = await client.post(
-                    f"{self.settings.litellm_base_url.rstrip('/')}/v1/chat/completions",
-                    headers={"Authorization": f"Bearer {self.settings.litellm_api_key}"},
-                    json={"model": model, "messages": full_messages},
-                )
-                resp.raise_for_status()
-                data = resp.json()
-                content = data["choices"][0]["message"]["content"]
-                usage = data.get("usage") or {}
-                pt = int(usage.get("prompt_tokens") or 0)
-                ct = int(usage.get("completion_tokens") or 0)
-                cost = float(usage.get("cost") or self.estimate_cost(resolved, pt, ct))
-                return ChatResult(
-                    content=content,
-                    model=model,
-                    tier=resolved,
-                    prompt_tokens=pt,
-                    completion_tokens=ct,
-                    cost_usd=cost,
-                    mocked=False,
-                )
-        except Exception:
-            reply = self._mock_reply(full_messages, resolved, session_mode)
-            pt, ct = max(len(str(full_messages)) // 4, 1), max(len(reply) // 4, 1)
-            return ChatResult(
-                content=reply,
-                model=model,
-                tier=resolved,
-                prompt_tokens=pt,
-                completion_tokens=ct,
-                cost_usd=self.estimate_cost(resolved, pt, ct),
-                mocked=True,
-            )
+        last_error: Exception | None = None
+        for provider, base_url, model in chain:
+            try:
+                async with httpx.AsyncClient(timeout=90.0) as client:
+                    resp = await client.post(
+                        f"{base_url.rstrip('/')}/chat/completions",
+                        headers={"Authorization": f"Bearer {self._api_key_for(provider)}"},
+                        json={"model": model, "messages": full_messages},
+                    )
+                    resp.raise_for_status()
+                    data = resp.json()
+                    content = data["choices"][0]["message"]["content"]
+                    usage = data.get("usage") or {}
+                    pt = int(usage.get("prompt_tokens") or 0)
+                    ct = int(usage.get("completion_tokens") or 0)
+                    cost = float(usage.get("cost") or self.estimate_cost(resolved, pt, ct))
+                    return ChatResult(
+                        content=content,
+                        model=f"{provider}:{model}",
+                        tier=resolved,
+                        prompt_tokens=pt,
+                        completion_tokens=ct,
+                        cost_usd=cost,
+                        mocked=False,
+                        provider=provider,
+                    )
+            except Exception as exc:  # noqa: BLE001
+                last_error = exc
+                continue
+
+        reply = self._mock_reply(full_messages, resolved, session_mode)
+        if last_error:
+            reply += f"\n\n[provider-error] {last_error}"
+        pt, ct = max(len(str(full_messages)) // 4, 1), max(len(reply) // 4, 1)
+        return ChatResult(
+            content=reply,
+            model=TIER_MODELS[resolved],
+            tier=resolved,
+            prompt_tokens=pt,
+            completion_tokens=ct,
+            cost_usd=self.estimate_cost(resolved, pt, ct),
+            mocked=True,
+            provider="mock",
+        )
 
     def _mock_reply(self, messages: list[dict], tier: ModelTier, mode: str) -> str:
         last = next((m["content"] for m in reversed(messages) if m.get("role") == "user"), "")
         return (
             f"[mock:{tier.value}/{mode}] I received your message "
-            f"({len(last)} chars). Configure LiteLLM for live models."
+            f"({len(last)} chars). Configure RouterAI/QCode for live models."
         )

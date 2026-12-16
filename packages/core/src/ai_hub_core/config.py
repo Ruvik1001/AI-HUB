@@ -22,6 +22,13 @@ class BudgetConfig(BaseModel):
     hard_alert_pct: float = 0.9
 
 
+class SeedUser(BaseModel):
+    email: str
+    password_env: str = "SEED_OWNER_PASSWORD"
+    role: str = "member"
+    display_name: str | None = None
+
+
 class HubConfig(BaseModel):
     hub_id: str = "dev"
     mode: HubMode = HubMode.DEDICATED
@@ -31,6 +38,9 @@ class HubConfig(BaseModel):
     default_model_tier: str = "cheap"
     budgets: BudgetConfig = Field(default_factory=BudgetConfig)
     seed_owner_email: str | None = None
+    seed_users: list[SeedUser] = Field(default_factory=list)
+    operator_roles: list[str] = Field(default_factory=lambda: ["owner"])
+    telegram_allowed_user_ids: list[str] = Field(default_factory=list)
     features: dict[str, bool] = Field(
         default_factory=lambda: {
             "telegram": False,
@@ -54,8 +64,15 @@ class Settings(BaseSettings):
     refresh_token_days: int = 14
     litellm_base_url: str = "http://localhost:4000"
     litellm_api_key: str = "sk-litellm-local"
+    # Direct provider gateways (OpenAI-compatible); preferred over LiteLLM when set
+    routerai_api_key: str = ""
+    routerai_base_url: str = "https://routerai.ru/api/v1"
+    qcode_api_key: str = ""
+    qcode_base_url: str = "https://api.qcode.cc/openai/v1"
+    llm_mock: bool = False
     hub_config_path: str | None = None
     cors_origins: str = "http://localhost:3000"
+    telegram_allowed_user_ids: str = ""  # comma-separated; also from hub.yaml
 
     def load_hub_config(self) -> HubConfig:
         path = Path(self.hub_config_path) if self.hub_config_path else None
