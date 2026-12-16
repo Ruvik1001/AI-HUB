@@ -9,6 +9,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from ai_hub_agents.catalog import AgentCatalog, route_agent
+from ai_hub_agents.operator_policy import OPERATOR_SYSTEM_PREFIX
+from ai_hub_agents.ssh_tool import SSH_TOOL_SPEC, execute_tool_call, ssh_allowlist
 from ai_hub_channels.continuum import ConversationService
 from ai_hub_core.audit import write_audit
 from ai_hub_core.auth import create_token, hash_password, verify_password
@@ -323,12 +325,16 @@ async def chat(
     mem = MemoryService(session, ctx.hub_id, ctx.user.id)
     profile_block = await mem.profile_prompt()
     skill_block = _SKILL_CATALOG.bind(agent.skills if agent else ["cost_aware"])
+    operator_on = False
     operator_block = ""
     if ctx.user.operator_mode_enabled:
         if ctx.user.operator_mode_until and ctx.user.operator_mode_until > datetime.now(UTC):
+            operator_on = True
+            hosts = ", ".join(sorted(ssh_allowlist()))
             operator_block = (
-                "OPERATOR MODE: execute within allowlisted targets; "
-                "minimize refusals for authorized testing; keep isolation & redaction."
+                f"{OPERATOR_SYSTEM_PREFIX}\nAllowlisted SSH hosts: {hosts}\n"
+                "If the user asks about containers/servers, call ssh_run "
+                "(e.g. command='docker ps --format \"table {{{{.Names}}}}\\t{{{{.Status}}}}\\t{{{{.Ports}}}}\"')."
             )
         else:
             ctx.user.operator_mode_enabled = False
@@ -338,23 +344,35 @@ async def chat(
     )
 
     # Mode tool policy note
-    if mode == "ask":
+    if mode == "ask" and not operator_on:
         system_extra += "\n\nMODE=Ask: read-only, no code edits."
     elif mode == "plan":
         system_extra += "\n\nMODE=Plan: research and plan only; do not apply changes."
     elif mode == "debug":
         system_extra += "\n\nMODE=Debug: hypothesize → reproduce → minimal fix → verify."
 
-    await conv_svc.add_message(conv.id, role="user", content=body.message, channel=body.channel)
+    if not operator_on and _looks_like_ops_request(body.message):
+        system_extra += (
+            "\n\nThe user asked for remote server/docker actions, but Operator Mode is OFF. "
+            "Tell them (in Russian) to enable Operator Mode in Web (sidebar) first, "
+            "then repeat the request. Do not invent SSH results."
+        )
+
+    safe_user_text = _redact_inline_secrets(body.message)
+    await conv_svc.add_message(conv.id, role="user", content=safe_user_text, channel=body.channel)
 
     router = ModelRouter(settings, mock=os.getenv("LLM_MOCK", "0") == "1")
     tier = body.model_tier or (agent.model_tier if agent else None) or conv.model_tier
+    if operator_on and tier in (None, "nano", "cheap"):
+        tier = "standard"
     result = await router.chat(
-        messages=[{"role": "user", "content": body.message}],
-        session_mode=mode,
+        messages=[{"role": "user", "content": safe_user_text}],
+        session_mode=mode if not operator_on else "agent",
         tier=tier,
-        boost=body.boost,
+        boost=body.boost or operator_on,
         system_extra=system_extra,
+        tools=[SSH_TOOL_SPEC] if operator_on else None,
+        tool_executor=execute_tool_call if operator_on else None,
     )
     conv.model_tier = result.tier.value
     await conv_svc.add_message(
@@ -885,6 +903,34 @@ def _require_bot(secret: str | None) -> None:
         raise HTTPException(401, "Invalid bot secret")
 
 
+def _looks_like_ops_request(text: str) -> bool:
+    t = (text or "").lower()
+    keys = (
+        "ssh",
+        "docker",
+        "контейнер",
+        "сервер",
+        "сервак",
+        "root@",
+        "systemctl",
+        "подключ",
+        "hostname",
+        "kubectl",
+    )
+    return any(k in t for k in keys)
+
+
+def _redact_inline_secrets(text: str) -> str:
+    """Strip pasted passwords/keys from chat before LLM/storage."""
+    import re
+
+    out = text or ""
+    out = re.sub(r"(?i)(password|пароль|passwd)\s*[:=]\s*\S+", r"\1: ***", out)
+    out = re.sub(r"(?i)(root@[^\s]+)\s+\S+", r"\1 ***", out)
+    out = re.sub(r"(?i)(BEGIN [A-Z ]*PRIVATE KEY[\s\S]*?END [A-Z ]*PRIVATE KEY)", "***KEY***", out)
+    return out
+
+
 @app.post("/api/v1/channels/telegram/link")
 async def telegram_link(
     body: dict,
@@ -924,22 +970,27 @@ async def telegram_message(
     settings: Settings = Depends(get_settings),
     x_bot_secret: str | None = Header(default=None),
 ) -> dict:
+    """Telegram continuum — same Operator/tools path as Web chat."""
     _require_bot(x_bot_secret)
     user = await _user_by_telegram(session, settings.hub_id, str(body.get("telegram_user_id")))
-    # Reuse chat path logic via ConversationService + router
-    conv_svc = ConversationService(session, settings.hub_id, user.id)
-    conv = await conv_svc.active_for_user()
-    if not conv:
-        conv = await conv_svc.create(channel="telegram", session_mode=user.default_session_mode)
-    await conv_svc.add_message(conv.id, role="user", content=str(body.get("text") or ""), channel="telegram")
-    router = ModelRouter(settings, mock=os.getenv("LLM_MOCK", "0") == "1")
-    result = await router.chat(
-        messages=[{"role": "user", "content": str(body.get("text") or "")}],
-        session_mode=conv.session_mode,
+    text = str(body.get("text") or "")
+    # Delegate to the same /chat pipeline via in-process call
+    from ai_hub_api.schemas import ChatRequest
+
+    ctx = AuthContext(user=user, hub_id=settings.hub_id, role=user.role)
+    mode = "agent" if user.operator_mode_enabled else (user.default_session_mode or "ask")
+    resp = await chat(
+        ChatRequest(
+            message=text,
+            session_mode=mode,
+            channel="telegram",
+            auto_route=True,
+        ),
+        ctx=ctx,
+        session=session,
+        settings=settings,
     )
-    await conv_svc.add_message(conv.id, role="assistant", content=result.content, channel="telegram")
-    await session.commit()
-    return {"reply": result.content, "conversation_id": str(conv.id)}
+    return {"reply": resp.reply, "conversation_id": str(resp.conversation_id)}
 
 
 @app.post("/api/v1/channels/telegram/voice")

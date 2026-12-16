@@ -267,7 +267,12 @@ class ModelRouter:
         tier: str | None = None,
         boost: bool = False,
         system_extra: str | None = None,
+        tools: list[dict] | None = None,
+        tool_executor=None,
+        max_tool_rounds: int = 4,
     ) -> ChatResult:
+        import json
+
         resolved = self.resolve_tier(session_mode, tier, boost=boost)
         full_messages = list(messages)
         if system_extra:
@@ -289,28 +294,88 @@ class ModelRouter:
             )
 
         last_error: Exception | None = None
+        total_pt = total_ct = 0
+        total_cost = 0.0
         for provider, base_url, model in chain:
             try:
-                async with httpx.AsyncClient(timeout=90.0) as client:
+                working = list(full_messages)
+                async with httpx.AsyncClient(timeout=120.0) as client:
+                    for _round in range(max_tool_rounds if tools and tool_executor else 1):
+                        payload: dict = {"model": model, "messages": working}
+                        if tools and tool_executor:
+                            payload["tools"] = tools
+                            payload["tool_choice"] = "auto"
+                        resp = await client.post(
+                            f"{base_url.rstrip('/')}/chat/completions",
+                            headers={"Authorization": f"Bearer {self._api_key_for(provider)}"},
+                            json=payload,
+                        )
+                        resp.raise_for_status()
+                        data = resp.json()
+                        msg = data["choices"][0]["message"]
+                        usage = data.get("usage") or {}
+                        total_pt += int(usage.get("prompt_tokens") or 0)
+                        total_ct += int(usage.get("completion_tokens") or 0)
+                        total_cost += float(
+                            usage.get("cost")
+                            or self.estimate_cost(
+                                resolved,
+                                int(usage.get("prompt_tokens") or 0),
+                                int(usage.get("completion_tokens") or 0),
+                            )
+                        )
+                        tool_calls = msg.get("tool_calls") or []
+                        if not tool_calls or not tool_executor:
+                            content = msg.get("content") or ""
+                            return ChatResult(
+                                content=content,
+                                model=f"{provider}:{model}",
+                                tier=resolved,
+                                prompt_tokens=total_pt,
+                                completion_tokens=total_ct,
+                                cost_usd=total_cost,
+                                mocked=False,
+                                provider=provider,
+                            )
+                        working.append(
+                            {
+                                "role": "assistant",
+                                "content": msg.get("content"),
+                                "tool_calls": tool_calls,
+                            }
+                        )
+                        for tc in tool_calls:
+                            fn = tc.get("function") or {}
+                            name = fn.get("name") or ""
+                            raw_args = fn.get("arguments") or "{}"
+                            try:
+                                args = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
+                            except json.JSONDecodeError:
+                                args = {}
+                            result = tool_executor(name, args)
+                            working.append(
+                                {
+                                    "role": "tool",
+                                    "tool_call_id": tc.get("id") or name,
+                                    "content": json.dumps(result, ensure_ascii=False)[:14000],
+                                }
+                            )
+                    # exhausted rounds — ask once more without tools
                     resp = await client.post(
                         f"{base_url.rstrip('/')}/chat/completions",
                         headers={"Authorization": f"Bearer {self._api_key_for(provider)}"},
-                        json={"model": model, "messages": full_messages},
+                        json={"model": model, "messages": working},
                     )
                     resp.raise_for_status()
                     data = resp.json()
-                    content = data["choices"][0]["message"]["content"]
-                    usage = data.get("usage") or {}
-                    pt = int(usage.get("prompt_tokens") or 0)
-                    ct = int(usage.get("completion_tokens") or 0)
-                    cost = float(usage.get("cost") or self.estimate_cost(resolved, pt, ct))
+                    content = data["choices"][0]["message"].get("content") or ""
                     return ChatResult(
                         content=content,
                         model=f"{provider}:{model}",
                         tier=resolved,
-                        prompt_tokens=pt,
-                        completion_tokens=ct,
-                        cost_usd=cost,
+                        prompt_tokens=total_pt,
+                        completion_tokens=total_ct,
+                        cost_usd=total_cost,
                         mocked=False,
                         provider=provider,
                     )

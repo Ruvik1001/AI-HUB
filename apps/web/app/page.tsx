@@ -309,7 +309,8 @@ export default function HomePage() {
             <div className="panel stack">
               <strong>Operator Mode</strong>
               <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-                Повторный ввод пароля из формы входа. TTL 60 мин.
+                Включите перед SSH/docker с Telegram или Web. Пароль из формы входа, TTL 60 мин.
+                Не вставляйте пароли серверов в чат — ключи на Hub.
               </p>
               <button type="button" className="secondary" onClick={() => void toggleOperator()}>
                 {operatorOn ? "Disable" : "Enable"}
