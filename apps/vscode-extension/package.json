@@ -1,0 +1,38 @@
+{
+  "name": "ai-hub-factory",
+  "displayName": "AI Hub Factory",
+  "description": "Privacy-first chat bridge to your AI Hub instance",
+  "version": "0.1.0",
+  "publisher": "ai-hub-factory",
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["Other"],
+  "activationEvents": ["onCommand:aihub.chat", "onCommand:aihub.attachWorkspace"],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      { "command": "aihub.chat", "title": "AI Hub: Open Chat" },
+      { "command": "aihub.attachWorkspace", "title": "AI Hub: Attach Workspace" },
+      { "command": "aihub.privacyPreview", "title": "AI Hub: Preview Context Privacy" }
+    ],
+    "configuration": {
+      "title": "AI Hub Factory",
+      "properties": {
+        "aihub.apiUrl": { "type": "string", "default": "http://localhost:8000" },
+        "aihub.token": { "type": "string", "default": "" },
+        "aihub.uploadMode": {
+          "type": "string",
+          "enum": ["none", "snippets", "opt_in_memory"],
+          "default": "snippets"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "watch": "tsc -watch -p ."
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.90.0",
+    "typescript": "^5.6.3"
+  }
+}
