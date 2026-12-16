@@ -30,6 +30,9 @@ export default function HomePage() {
   const [error, setError] = useState("");
   const [profileNotes, setProfileNotes] = useState("");
   const [operatorOn, setOperatorOn] = useState(false);
+  const [tgCode, setTgCode] = useState<string | null>(null);
+  const [tgHint, setTgHint] = useState("");
+  const [balances, setBalances] = useState<unknown>(null);
 
   const agentOptions = useMemo(
     () => [{ id: "", name: "Auto-route" }, ...agents],
@@ -144,6 +147,28 @@ export default function HomePage() {
     a.click();
   }
 
+  async function getTelegramLinkCode() {
+    setError("");
+    try {
+      const res = await api<{ code: string; expires_hint?: string }>(
+        "/api/v1/channels/telegram/link-code",
+        { method: "POST" }
+      );
+      setTgCode(res.code);
+      setTgHint(res.expires_hint || "15m");
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  async function loadBalances() {
+    try {
+      setBalances(await api("/api/v1/providers/balances"));
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
   if (!authed) {
     return (
       <main style={{ maxWidth: 480, margin: "10vh auto", padding: "1rem" }}>
@@ -255,20 +280,52 @@ export default function HomePage() {
               <button type="button" className="secondary" onClick={() => void exportUsage("json")}>JSON</button>
             </div>
           </div>
-          {me?.role === "owner" && (
+          <div className="panel stack">
+            <strong>Telegram</strong>
+            <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+              Бот: <code>@YOUR_HUB_BOT</code>
+              <br />
+              1) Нажмите кнопку → получите код
+              <br />
+              2) В боте: <code>/link КОД</code>
+            </p>
+            <button type="button" onClick={() => void getTelegramLinkCode()}>
+              Получить код привязки
+            </button>
+            {tgCode && (
+              <div
+                className="panel"
+                style={{ background: "#0e1626", fontFamily: "var(--mono)", fontSize: 18 }}
+              >
+                <div className="muted" style={{ fontSize: 12 }}>код (~{tgHint})</div>
+                <div style={{ userSelect: "all", letterSpacing: 1 }}>{tgCode}</div>
+                <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>
+                  Отправьте боту: /link {tgCode}
+                </div>
+              </div>
+            )}
+          </div>
+          {(me?.role === "owner" || me?.role === "admin" || me?.role === "member") && (
             <div className="panel stack">
               <strong>Operator Mode</strong>
-              <p className="muted" style={{ margin: 0, fontSize: 13 }}>Owner-only. Re-auth with password.</p>
+              <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+                Повторный ввод пароля из формы входа. TTL 60 мин.
+              </p>
               <button type="button" className="secondary" onClick={() => void toggleOperator()}>
                 {operatorOn ? "Disable" : "Enable"}
               </button>
             </div>
           )}
           <div className="panel stack">
-            <strong>Secrets wizard</strong>
-            <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-              OpenRouter, GitHub PAT, Telegram, SSH — guided cards via API <code>/api/v1/secrets/cards</code>.
-            </p>
+            <strong>Баланс провайдеров</strong>
+            <button type="button" className="secondary" onClick={() => void loadBalances()}>
+              Обновить
+            </button>
+            {balances != null && (
+              <pre style={{ margin: 0, fontSize: 11, whiteSpace: "pre-wrap", fontFamily: "var(--mono)" }}>
+                {JSON.stringify(balances, null, 2)}
+              </pre>
+            )}
           </div>
         </aside>
       </div>
