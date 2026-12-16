@@ -74,8 +74,12 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/Dockerfile.web
+      args:
+        NEXT_PUBLIC_API_URL: ""
     environment:
-      NEXT_PUBLIC_API_URL: ${PUBLIC_API_URL:-http://203.0.113.10:8100}
+      # Same-origin proxy to API container (avoids browser localhost/CORS issues)
+      API_INTERNAL_URL: http://api:8000
+      NEXT_PUBLIC_API_URL: ""
     ports:
       - "${WEB_PORT:-3100}:3000"
     depends_on:

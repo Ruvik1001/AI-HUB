@@ -1,4 +1,5 @@
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+// Prefer same-origin (Next rewrites → API). Fallback to absolute URL if set.
+const API_URL = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
 
 export function getToken(): string | null {
   if (typeof window === "undefined") return null;
