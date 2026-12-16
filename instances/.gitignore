@@ -1,0 +1,5 @@
+# Ignore all real instances — only _template is tracked
+*
+!_template/
+!_template/**
+!.gitignore
