@@ -16,6 +16,7 @@ dependencies = [
   "ai-hub-tasks",
   "ai-hub-channels",
   "ai-hub-privacy",
+  "ai-hub-voice",
   "ai-hub-api",
   "ai-hub-worker",
   "ai-hub-bot",
@@ -47,6 +48,7 @@ members = [
   "packages/tasks",
   "packages/channels",
   "packages/privacy",
+  "packages/voice",
 ]
 
 [tool.uv.sources]
@@ -60,6 +62,7 @@ ai-hub-projects = { workspace = true }
 ai-hub-tasks = { workspace = true }
 ai-hub-channels = { workspace = true }
 ai-hub-privacy = { workspace = true }
+ai-hub-voice = { workspace = true }
 ai-hub-api = { workspace = true }
 ai-hub-worker = { workspace = true }
 ai-hub-bot = { workspace = true }

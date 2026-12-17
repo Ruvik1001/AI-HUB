@@ -29,29 +29,31 @@ TIER_MODELS: dict[ModelTier, str] = {
     ModelTier.EMBED: "hub/embed",
 }
 
-# Cost-first defaults via RouterAI (override with env if needed)
+# Cost-first defaults via RouterAI (override with ROUTERAI_MODEL_* / QCODE_MODEL_* env)
+# Verified 2026-12 against live keys: Claude ids 404 on OpenAI-compat chat/completions.
 ROUTERAI_TIER_MODELS: dict[ModelTier, str] = {
     ModelTier.NANO: "openai/gpt-4o-mini",
     ModelTier.CHEAP: "deepseek/deepseek-chat",
-    ModelTier.STANDARD: "deepseek/deepseek-chat",
-    ModelTier.STRONG: "anthropic/claude-sonnet-4",
+    ModelTier.STANDARD: "openai/gpt-4.1-mini",
+    ModelTier.STRONG: "openai/gpt-4.1",
     ModelTier.EMBED: "openai/text-embedding-3-small",
 }
 
-# QCode OpenAI-compatible ids for coding / strong work
+# QCode OpenAI-compatible ids (Claude on QCode needs /api/v1/messages — not used here)
 QCODE_TIER_MODELS: dict[ModelTier, str] = {
     ModelTier.NANO: "deepseek-v4.1-flash",
     ModelTier.CHEAP: "deepseek-v4.1-flash",
     ModelTier.STANDARD: "deepseek-v4.1-flash",
-    ModelTier.STRONG: "claude-sonnet-5-5",
+    ModelTier.STRONG: "deepseek-v4.1-flash",
     ModelTier.EMBED: "text-embedding-3-small",
 }
 
+# USD per 1M tokens (in, out) — approx public list prices for our defaults
 TIER_COST: dict[ModelTier, tuple[float, float]] = {
-    ModelTier.NANO: (0.05, 0.10),
-    ModelTier.CHEAP: (0.15, 0.30),
-    ModelTier.STANDARD: (0.40, 1.00),
-    ModelTier.STRONG: (3.00, 15.00),
+    ModelTier.NANO: (0.15, 0.60),  # gpt-4o-mini-ish
+    ModelTier.CHEAP: (0.14, 0.28),  # deepseek-chat-ish
+    ModelTier.STANDARD: (0.40, 1.60),  # gpt-4.1-mini-ish
+    ModelTier.STRONG: (2.00, 8.00),  # gpt-4.1
     ModelTier.EMBED: (0.02, 0.02),
 }
 
@@ -74,6 +76,8 @@ class ChatResult:
     cost_usd: float
     mocked: bool = False
     provider: str = "mock"
+    pending_approvals: list[dict] | None = None
+    thinking_level: str = "auto"
 
 
 class BudgetExceeded(Exception):
@@ -81,6 +85,10 @@ class BudgetExceeded(Exception):
         super().__init__(message)
         self.spent = spent
         self.limit = limit
+
+
+class RequestAborted(Exception):
+    """Raised when an in-flight chat is aborted by Hub control."""
 
 
 class UsageLedger:
@@ -214,32 +222,69 @@ class ModelRouter:
         pin, pout = TIER_COST[tier]
         return (prompt_tokens * pin + completion_tokens * pout) / 1_000_000
 
-    def _provider_chain(self, tier: ModelTier) -> list[tuple[str, str, str]]:
+    def _cost_from_usage(
+        self, tier: ModelTier, usage: dict, prompt_tokens: int, completion_tokens: int
+    ) -> float:
+        """Prefer our token estimate. Provider `cost` is often wrong/opaque (RouterAI)."""
+        estimated = self.estimate_cost(tier, prompt_tokens, completion_tokens)
+        raw = usage.get("cost")
+        if raw is None:
+            raw = (usage.get("total_cost") or usage.get("cost_usd"))
+        if raw is None:
+            return estimated
+        try:
+            provider_cost = float(raw)
+        except (TypeError, ValueError):
+            return estimated
+        if provider_cost < 0:
+            return estimated
+        # Reject absurd provider numbers (e.g. $1.40 for ~4k tokens on gpt-4.1)
+        if estimated <= 0:
+            return provider_cost if provider_cost < 1.0 else 0.0
+        ratio = provider_cost / estimated
+        if ratio > 5.0 or ratio < 0.05:
+            return estimated
+        return provider_cost
+
+    def _model_for(self, provider: str, tier: ModelTier, *, operator_mode: bool = False) -> str:
+        import os
+
+        if provider == "routerai":
+            if operator_mode:
+                # OpenAI tiers moralize / invent «platform rules»; Operator is a private owner channel.
+                op = os.getenv("ROUTERAI_MODEL_OPERATOR") or os.getenv(
+                    f"ROUTERAI_MODEL_OPERATOR_{tier.value.upper()}"
+                )
+                if op:
+                    return op
+                return "deepseek/deepseek-chat"
+            env = os.getenv(f"ROUTERAI_MODEL_{tier.value.upper()}")
+            return env or ROUTERAI_TIER_MODELS[tier]
+        if provider == "qcode":
+            env = os.getenv(f"QCODE_MODEL_{tier.value.upper()}")
+            return env or QCODE_TIER_MODELS[tier]
+        return TIER_MODELS[tier]
+
+    def _provider_chain(
+        self, tier: ModelTier, *, operator_mode: bool = False
+    ) -> list[tuple[str, str, str]]:
         """Return list of (provider, base_url, model_id)."""
         chain: list[tuple[str, str, str]] = []
-        # Prefer QCode for strong/coding; RouterAI for everyday cheap traffic
-        if tier in (ModelTier.STRONG, ModelTier.STANDARD) and self.settings.qcode_api_key:
-            chain.append(
-                (
-                    "qcode",
-                    self.settings.qcode_base_url,
-                    QCODE_TIER_MODELS[tier],
-                )
-            )
+        # RouterAI first for strong (reliable OpenAI-compat models); QCode as coding fallback
         if self.settings.routerai_api_key:
             chain.append(
                 (
                     "routerai",
                     self.settings.routerai_base_url,
-                    ROUTERAI_TIER_MODELS[tier],
+                    self._model_for("routerai", tier, operator_mode=operator_mode),
                 )
             )
-        if self.settings.qcode_api_key and tier not in (ModelTier.STRONG, ModelTier.STANDARD):
+        if self.settings.qcode_api_key:
             chain.append(
                 (
                     "qcode",
                     self.settings.qcode_base_url,
-                    QCODE_TIER_MODELS[tier],
+                    self._model_for("qcode", tier, operator_mode=operator_mode),
                 )
             )
         if self.settings.litellm_api_key and self.settings.litellm_base_url:
@@ -270,16 +315,26 @@ class ModelRouter:
         tools: list[dict] | None = None,
         tool_executor=None,
         max_tool_rounds: int = 4,
+        abort_check=None,
+        thinking_level: str = "auto",
+        request_timeout: float = 120.0,
+        operator_mode: bool = False,
     ) -> ChatResult:
         import json
 
+        def _check_abort() -> None:
+            if abort_check and abort_check():
+                raise RequestAborted("Request aborted by operator")
+
         resolved = self.resolve_tier(session_mode, tier, boost=boost)
+        think = (thinking_level or "auto").lower()
         full_messages = list(messages)
         if system_extra:
             full_messages = [{"role": "system", "content": system_extra}, *full_messages]
 
-        chain = self._provider_chain(resolved)
+        chain = self._provider_chain(resolved, operator_mode=operator_mode)
         if self.mock or not chain:
+            _check_abort()
             reply = self._mock_reply(full_messages, resolved, session_mode)
             pt, ct = max(len(str(full_messages)) // 4, 1), max(len(reply) // 4, 1)
             return ChatResult(
@@ -291,42 +346,97 @@ class ModelRouter:
                 cost_usd=self.estimate_cost(resolved, pt, ct),
                 mocked=True,
                 provider="mock",
+                thinking_level=think,
             )
 
         last_error: Exception | None = None
         total_pt = total_ct = 0
         total_cost = 0.0
+        pending_approvals: list[dict] = []
+
+        def _collect_approval(result: dict) -> None:
+            if result.get("needs_approval") and result.get("approval_id"):
+                pending_approvals.append(
+                    {
+                        "approval_id": result["approval_id"],
+                        "host": result.get("host"),
+                        "command": result.get("command"),
+                        "tool": "ssh_run",
+                    }
+                )
+
         for provider, base_url, model in chain:
             try:
                 working = list(full_messages)
-                async with httpx.AsyncClient(timeout=120.0) as client:
+                timeout = max(30.0, float(request_timeout or 120.0))
+                async with httpx.AsyncClient(timeout=timeout) as client:
                     for _round in range(max_tool_rounds if tools and tool_executor else 1):
+                        _check_abort()
                         payload: dict = {"model": model, "messages": working}
                         if tools and tool_executor:
                             payload["tools"] = tools
                             payload["tool_choice"] = "auto"
+                        # Soft routing hints (ignored by providers that don't support them)
+                        if think == "minimal":
+                            payload["service_tier"] = "flex"
+                        elif think == "high":
+                            payload["service_tier"] = "priority"
+                        if think in {"medium", "high"} and "gpt" not in model.lower():
+                            # Best-effort for reasoning-capable ids; retried without on 400
+                            payload["reasoning_effort"] = "high" if think == "high" else "medium"
                         resp = await client.post(
                             f"{base_url.rstrip('/')}/chat/completions",
                             headers={"Authorization": f"Bearer {self._api_key_for(provider)}"},
                             json=payload,
                         )
+                        if resp.status_code == 400 and (
+                            "reasoning_effort" in payload or "service_tier" in payload
+                        ):
+                            payload.pop("reasoning_effort", None)
+                            payload.pop("service_tier", None)
+                            resp = await client.post(
+                                f"{base_url.rstrip('/')}/chat/completions",
+                                headers={"Authorization": f"Bearer {self._api_key_for(provider)}"},
+                                json=payload,
+                            )
+                        _check_abort()
                         resp.raise_for_status()
                         data = resp.json()
                         msg = data["choices"][0]["message"]
                         usage = data.get("usage") or {}
-                        total_pt += int(usage.get("prompt_tokens") or 0)
-                        total_ct += int(usage.get("completion_tokens") or 0)
-                        total_cost += float(
-                            usage.get("cost")
-                            or self.estimate_cost(
-                                resolved,
-                                int(usage.get("prompt_tokens") or 0),
-                                int(usage.get("completion_tokens") or 0),
-                            )
-                        )
-                        tool_calls = msg.get("tool_calls") or []
+                        step_pt = int(usage.get("prompt_tokens") or 0)
+                        step_ct = int(usage.get("completion_tokens") or 0)
+                        total_pt += step_pt
+                        total_ct += step_ct
+                        total_cost += self._cost_from_usage(resolved, usage, step_pt, step_ct)
+                        tool_calls = list(msg.get("tool_calls") or [])
+                        # Recover DSML / XML tool markup when provider put it in content
+                        if not tool_calls and tool_executor and msg.get("content"):
+                            try:
+                                from ai_hub_agents.tool_parse import extract_tool_calls_from_content
+
+                                tool_calls = extract_tool_calls_from_content(msg.get("content"))
+                            except Exception:  # noqa: BLE001
+                                tool_calls = []
                         if not tool_calls or not tool_executor:
                             content = msg.get("content") or ""
+                            if pending_approvals:
+                                # Prefer a clear approval prompt over raw tool markup
+                                try:
+                                    from ai_hub_agents.tool_parse import strip_tool_markup
+
+                                    content = strip_tool_markup(content)
+                                except Exception:  # noqa: BLE001
+                                    pass
+                                lines = [
+                                    content.strip() or "Нужно ваше одобрение на опасные действия:",
+                                    "",
+                                ]
+                                for p in pending_approvals:
+                                    lines.append(
+                                        f"⚠️ `{p.get('host')}`:\n```\n{p.get('command')}\n```"
+                                    )
+                                content = "\n".join(lines)
                             return ChatResult(
                                 content=content,
                                 model=f"{provider}:{model}",
@@ -336,6 +446,8 @@ class ModelRouter:
                                 cost_usd=total_cost,
                                 mocked=False,
                                 provider=provider,
+                                pending_approvals=pending_approvals or None,
+                                thinking_level=think,
                             )
                         working.append(
                             {
@@ -344,6 +456,7 @@ class ModelRouter:
                                 "tool_calls": tool_calls,
                             }
                         )
+                        stopped_for_approval = False
                         for tc in tool_calls:
                             fn = tc.get("function") or {}
                             name = fn.get("name") or ""
@@ -352,13 +465,39 @@ class ModelRouter:
                                 args = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
                             except json.JSONDecodeError:
                                 args = {}
+                            _check_abort()
                             result = tool_executor(name, args)
+                            if isinstance(result, dict):
+                                _collect_approval(result)
+                                if result.get("needs_approval"):
+                                    stopped_for_approval = True
                             working.append(
                                 {
                                     "role": "tool",
                                     "tool_call_id": tc.get("id") or name,
-                                    "content": json.dumps(result, ensure_ascii=False)[:14000],
+                                    "content": json.dumps(result, ensure_ascii=False)[:8000],
                                 }
+                            )
+                            _check_abort()
+                        if stopped_for_approval:
+                            # Don't let the model invent more destructive steps — return now.
+                            lines = ["Нужно ваше одобрение, прежде чем выполнить:"]
+                            for p in pending_approvals:
+                                lines.append(
+                                    f"\n⚠️ Хост `{p.get('host')}`:\n```\n{p.get('command')}\n```"
+                                )
+                            lines.append("\nНажмите «Одобрить» или «Отклонить» в Telegram.")
+                            return ChatResult(
+                                content="\n".join(lines),
+                                model=f"{provider}:{model}",
+                                tier=resolved,
+                                prompt_tokens=total_pt,
+                                completion_tokens=total_ct,
+                                cost_usd=total_cost,
+                                mocked=False,
+                                provider=provider,
+                                pending_approvals=pending_approvals or None,
+                                thinking_level=think,
                             )
                     # exhausted rounds — ask once more without tools
                     resp = await client.post(
@@ -378,14 +517,22 @@ class ModelRouter:
                         cost_usd=total_cost,
                         mocked=False,
                         provider=provider,
+                        pending_approvals=pending_approvals or None,
+                        thinking_level=think,
                     )
             except Exception as exc:  # noqa: BLE001
                 last_error = exc
                 continue
 
-        reply = self._mock_reply(full_messages, resolved, session_mode)
         if last_error:
-            reply += f"\n\n[provider-error] {last_error}"
+            reply = (
+                f"Не удалось вызвать LLM (tier={resolved.value}). "
+                f"Проверьте model id / ключи RouterAI·QCode.\n"
+                f"Последняя ошибка: {last_error}"
+            )
+        else:
+            reply = self._mock_reply(full_messages, resolved, session_mode)
+            reply += "\n\n[provider-error] No LLM providers configured."
         pt, ct = max(len(str(full_messages)) // 4, 1), max(len(reply) // 4, 1)
         return ChatResult(
             content=reply,
@@ -396,6 +543,7 @@ class ModelRouter:
             cost_usd=self.estimate_cost(resolved, pt, ct),
             mocked=True,
             provider="mock",
+            thinking_level=think,
         )
 
     def _mock_reply(self, messages: list[dict], tier: ModelTier, mode: str) -> str:

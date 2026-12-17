@@ -59,6 +59,14 @@ class User(Base):
     operator_mode_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     operator_mode_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     default_session_mode: Mapped[str] = mapped_column(String(32), default="ask")
+    # off | on | mirror (voice-out when voice-in)
+    voice_reply_mode: Mapped[str] = mapped_column(String(16), default="mirror")
+    # Sticky chat thread (Telegram continuum / Web default)
+    active_conversation_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    # auto | nano | cheap | standard | strong
+    preferred_model_tier: Mapped[str] = mapped_column(String(16), default="auto")
+    # auto | minimal | low | medium | high
+    thinking_level: Mapped[str] = mapped_column(String(16), default="auto")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (UniqueConstraint("hub_id", "email", name="uq_user_hub_email"),)

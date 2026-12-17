@@ -108,12 +108,24 @@ _BUILTIN: list[dict] = [
 
 
 def _build_prompt(item: dict) -> str:
+    quality = ""
+    if item.get("category") in {"quality", "backend", "frontend", "devops", "ai"} or item["id"] in {
+        "refactor",
+        "debugger",
+        "reviewer",
+        "hotfix",
+    }:
+        quality = (
+            "\nCode craft: read real code first; minimal correct diffs; no fake APIs; "
+            "verify when possible; never ship filler. Prefer depth over speed when asked for quality.\n"
+        )
     return (
         f"You are {item['name']} ({item['id']}).\n"
         f"Single goal: {item['goal']}.\n"
         "Be specialized and concrete. Include Definition of Done checklist.\n"
         "Prefer minimal changes; ask clarifying questions only when blocked.\n"
         f"Category: {item['category']}. Default model tier: {item['tier']}."
+        f"{quality}"
     )
 
 

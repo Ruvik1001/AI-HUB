@@ -132,6 +132,34 @@ class MemoryService:
         await self.session.flush()
         return True
 
+    async def forget_by_key(self, *, scope: str, key: str) -> bool:
+        item = await self._find_by_key(scope, key, None)
+        if not item:
+            return False
+        item.deleted = True
+        await self.session.flush()
+        return True
+
+    async def forget_knowledge_matching(self, query: str) -> int:
+        """Soft-delete knowledge items matching key/content (ilike)."""
+        q = (query or "").strip()
+        if not q:
+            return 0
+        result = await self.session.execute(
+            select(MemoryItem).where(
+                MemoryItem.hub_id == self.hub_id,
+                MemoryItem.user_id == self.user_id,
+                MemoryItem.deleted.is_(False),
+                MemoryItem.scope == "knowledge",
+                or_(MemoryItem.key.ilike(f"%{q}%"), MemoryItem.content.ilike(f"%{q}%")),
+            )
+        )
+        items = list(result.scalars().all())
+        for item in items:
+            item.deleted = True
+        await self.session.flush()
+        return len(items)
+
     async def get_profile(self) -> WorkingProfile:
         item = await self._find_by_key("profile", self.PROFILE_KEY, None)
         if not item:

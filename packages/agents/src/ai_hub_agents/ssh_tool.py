@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import os
-import re
 import tempfile
 from pathlib import Path
 
 import paramiko
+
+from ai_hub_agents.approvals import (
+    create_pending,
+    is_dangerous_command,
+    is_hard_banned,
+)
 
 DEFAULT_ALLOWLIST = [
     "127.0.0.1",
@@ -79,16 +84,14 @@ def ssh_run(*, host: str, command: str, user: str | None = None, timeout: int = 
             "stderr": "",
             "error": "Empty command",
         }
-    # Block obvious destructive patterns unless explicitly allowed later
-    banned = re.compile(r"\brm\s+-rf\s+/|\bmkfs\b|\bdd\s+if=", re.I)
-    if banned.search(command):
+    if is_hard_banned(command):
         return {
             "ok": False,
             "host": host,
             "command": command,
             "stdout": "",
             "stderr": "",
-            "error": "Command blocked by safety filter",
+            "error": "Command blocked by hard safety filter (catastrophic)",
         }
 
     user = user or os.getenv("SSH_DEFAULT_USER", "root")
@@ -138,6 +141,7 @@ SSH_TOOL_SPEC = {
         "description": (
             "Execute a shell command on an allowlisted server via SSH. "
             "Use for docker ps, systemctl, df, free, journalctl, etc. "
+            "Destructive commands (rm, prune, stop, restart) will pause for user approval. "
             "Credentials come from Hub secrets — never ask the user to paste passwords in chat."
         ),
         "parameters": {
@@ -162,11 +166,224 @@ SSH_TOOL_SPEC = {
 }
 
 
-def execute_tool_call(name: str, arguments: dict) -> dict:
-    if name == "ssh_run":
-        return ssh_run(
-            host=str(arguments.get("host") or ""),
-            command=str(arguments.get("command") or ""),
-            user=arguments.get("user"),
+def execute_tool_call(
+    name: str,
+    arguments: dict,
+    *,
+    user_id: str | None = None,
+    hub_id: str | None = None,
+    channel: str = "telegram",
+    approved: bool = False,
+) -> dict:
+    if name == "doc_create":
+        from ai_hub_agents.doc_tool import doc_create
+
+        if not user_id or not hub_id:
+            return {"ok": False, "error": "doc_create needs user context"}
+        return doc_create(
+            hub_id=hub_id,
+            user_id=user_id,
+            format=str(arguments.get("format") or "md"),
+            filename=arguments.get("filename"),
+            title=arguments.get("title"),
+            content=arguments.get("content"),
+            slides=arguments.get("slides") if isinstance(arguments.get("slides"), list) else None,
+            theme=arguments.get("theme") if isinstance(arguments.get("theme"), dict) else None,
+            meta=arguments.get("meta") if isinstance(arguments.get("meta"), dict) else None,
+            rows=arguments.get("rows") if isinstance(arguments.get("rows"), list) else None,
+            sections=arguments.get("sections") if isinstance(arguments.get("sections"), list) else None,
         )
-    return {"ok": False, "error": f"Unknown tool: {name}"}
+
+    if name == "hub_file_write":
+        from ai_hub_agents.doc_tool import hub_file_write
+
+        if not user_id or not hub_id:
+            return {"ok": False, "error": "hub_file_write needs user context"}
+        return hub_file_write(
+            hub_id=hub_id,
+            user_id=user_id,
+            content=str(arguments.get("content") or ""),
+            file_id=arguments.get("file_id"),
+            filename=arguments.get("filename"),
+            content_type=arguments.get("content_type"),
+        )
+
+    if name == "skills_list":
+        from ai_hub_skills.catalog import SkillCatalog
+
+        return {"ok": True, "skills": SkillCatalog().summarize()}
+
+    if name == "skills_apply":
+        from ai_hub_skills.catalog import SkillCatalog
+
+        ids = arguments.get("skill_ids") or arguments.get("skills") or []
+        if isinstance(ids, str):
+            ids = [ids]
+        cat = SkillCatalog()
+        unknown = [i for i in ids if not cat.get(str(i))]
+        return {
+            "ok": True,
+            "applied": [str(i) for i in ids if cat.get(str(i))],
+            "unknown": unknown,
+            "instructions": cat.bind([str(i) for i in ids]),
+        }
+
+    if name == "web_fetch":
+        from ai_hub_agents.web_tool import web_fetch
+
+        return web_fetch(
+            url=str(arguments.get("url") or ""),
+            max_chars=arguments.get("max_chars") or 14000,
+        )
+
+    if name == "media_fetch":
+        from ai_hub_agents.media_tool import resolve_image
+
+        if not user_id or not hub_id:
+            return {"ok": False, "error": "media_fetch needs user context"}
+        persist = arguments.get("persist")
+        if persist is None:
+            persist = bool(arguments.get("url") or arguments.get("b64"))
+        got = resolve_image(
+            hub_id=hub_id,
+            user_id=user_id,
+            file_id=arguments.get("file_id"),
+            url=arguments.get("url"),
+            b64=arguments.get("b64"),
+            persist=bool(persist),
+            filename=str(arguments.get("filename") or "image.png"),
+        )
+        if not got.get("ok"):
+            return got
+        # Do not echo raw bytes to the LLM
+        return {
+            "ok": True,
+            "file_id": got.get("file_id"),
+            "url": got.get("url"),
+            "ext": got.get("ext"),
+            "content_type": got.get("content_type"),
+            "size": got.get("size"),
+            "filename": got.get("filename"),
+            "hint": "Pass file_id into doc_create theme.logo_file_id or slides[].image_file_id",
+        }
+
+    if name == "brand_extract":
+        from ai_hub_agents.media_tool import brand_extract
+
+        if not user_id or not hub_id:
+            return {"ok": False, "error": "brand_extract needs user context"}
+        return brand_extract(
+            str(arguments.get("url") or ""),
+            hub_id=hub_id,
+            user_id=user_id,
+            max_logos=int(arguments.get("max_logos") or 4),
+        )
+
+    if name == "media_search":
+        from ai_hub_agents.media_tool import media_search
+
+        if not user_id or not hub_id:
+            return {"ok": False, "error": "media_search needs user context"}
+        return media_search(
+            str(arguments.get("query") or ""),
+            hub_id=hub_id,
+            user_id=user_id,
+            limit=int(arguments.get("limit") or 4),
+            persist=bool(arguments["persist"]) if "persist" in arguments else True,
+        )
+
+    if name == "http_request":
+        from ai_hub_agents.http_tool import http_request
+
+        return http_request(
+            url=str(arguments.get("url") or ""),
+            method=str(arguments.get("method") or "GET"),
+            headers=arguments.get("headers") if isinstance(arguments.get("headers"), dict) else None,
+            body=arguments.get("body"),
+            json_body=arguments.get("json"),
+            max_chars=arguments.get("max_chars") or 16000,
+            save_as=arguments.get("save_as"),
+            hub_id=hub_id,
+            user_id=user_id,
+            allow_private=bool(arguments.get("_allow_private")),
+        )
+
+    if name in {"local_read", "local_write", "local_list", "local_run"}:
+        from ai_hub_agents.local_jobs import run_local_tool
+
+        if not user_id or not hub_id:
+            return {"ok": False, "error": "local tools need user context"}
+        return run_local_tool(name, arguments, user_id=user_id, hub_id=hub_id)
+
+    if name == "hub_file_read":
+        from ai_hub_agents.files_store import load_bytes, read_for_llm
+
+        if not user_id or not hub_id:
+            return {"ok": False, "error": "hub_file_read needs user context"}
+        fid = str(arguments.get("file_id") or "")
+        text_mode = bool(arguments.get("as_text", True))
+        if text_mode:
+            return read_for_llm(
+                hub_id,
+                user_id,
+                fid,
+                max_chars=int(arguments.get("max_chars") or 20000),
+            )
+        packed = load_bytes(hub_id, user_id, fid)
+        if not packed:
+            return {"ok": False, "error": "file not found"}
+        meta, data = packed
+        import base64
+
+        return {
+            "ok": True,
+            "file_id": meta["id"],
+            "filename": meta["filename"],
+            "content_type": meta["content_type"],
+            "size": meta["size"],
+            "base64": base64.b64encode(data[: 2_000_000]).decode("ascii"),
+        }
+
+    if name != "ssh_run":
+        return {"ok": False, "error": f"Unknown tool: {name}"}
+
+    host = str(arguments.get("host") or "")
+    command = str(arguments.get("command") or "")
+    user = arguments.get("user")
+
+    if is_hard_banned(command):
+        return {
+            "ok": False,
+            "host": host,
+            "command": command,
+            "error": "Command blocked by hard safety filter",
+        }
+
+    if is_dangerous_command(command) and not approved:
+        if not user_id or not hub_id:
+            return {
+                "ok": False,
+                "host": host,
+                "command": command,
+                "needs_approval": True,
+                "error": "Destructive command requires approval, but no user context",
+            }
+        pending = create_pending(
+            user_id=user_id,
+            hub_id=hub_id,
+            tool="ssh_run",
+            host=host,
+            command=command,
+            channel=channel,
+            meta={"user": user},
+        )
+        return {
+            "ok": False,
+            "needs_approval": True,
+            "approval_id": pending.id,
+            "host": host,
+            "command": command,
+            "error": "Waiting for user approval",
+        }
+
+    return ssh_run(host=host, command=command, user=user)

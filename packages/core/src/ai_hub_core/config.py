@@ -44,7 +44,7 @@ class HubConfig(BaseModel):
     features: dict[str, bool] = Field(
         default_factory=lambda: {
             "telegram": False,
-            "voice": False,
+            "voice": True,
             "operator_mode": True,
             "vscode_bridge": True,
         }

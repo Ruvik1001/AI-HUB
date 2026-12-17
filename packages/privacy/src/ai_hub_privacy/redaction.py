@@ -51,7 +51,13 @@ def _is_relative_to(path: Path, root: Path) -> bool:
         path.relative_to(root)
         return True
     except ValueError:
-        return False
+        # Windows drive-letter / separator case differences
+        import os
+
+        sp = os.path.normcase(os.path.normpath(str(path)))
+        sr = os.path.normcase(os.path.normpath(str(root)))
+        sep = os.sep
+        return sp == sr or sp.startswith(sr.rstrip(sep) + sep)
 
 
 def redact_secrets(text: str) -> str:
