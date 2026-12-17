@@ -209,6 +209,25 @@ class ConversationService:
             out.append({"role": role, "content": content[:6000]})
         return out[-limit:]
 
+    async def messages_for_ui(
+        self,
+        conversation_id: uuid.UUID,
+        *,
+        limit: int = 80,
+    ) -> list[Message]:
+        """Chronological messages for sidebar/web UI (raw Message rows)."""
+        result = await self.session.execute(
+            select(Message)
+            .where(
+                Message.conversation_id == conversation_id,
+                Message.hub_id == self.hub_id,
+                Message.user_id == self.user_id,
+            )
+            .order_by(Message.created_at.desc())
+            .limit(limit)
+        )
+        return list(reversed(list(result.scalars().all())))
+
     async def history_for_llm(
         self,
         conversation_id: uuid.UUID,

@@ -1,23 +1,13 @@
 import * as vscode from "vscode";
 import * as fs from "fs";
 import * as path from "path";
+import { api, cfg, ensureToken, token } from "./api";
+import { ChatViewProvider } from "./chatPanel";
 import { pathLooksSensitive, resolveInWorkspace } from "./paths";
 import { deviceMeta, runShellCommand, type ShellPref } from "./shell";
 
 const CONV_KEY = "aihub.conversationId";
-const EXT_VERSION = "0.3.1";
-
-function cfg() {
-  return vscode.workspace.getConfiguration("aihub");
-}
-
-function apiUrl(): string {
-  return (cfg().get<string>("apiUrl") || "http://localhost:8000").replace(/\/$/, "");
-}
-
-function token(): string {
-  return cfg().get<string>("token") || "";
-}
+const EXT_VERSION = "0.4.0";
 
 function workspaceRoot(): string | undefined {
   return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
@@ -31,28 +21,6 @@ function resolveSafe(p: string): string {
   const root = workspaceRoot();
   if (!root) throw new Error("No workspace folder");
   return resolveInWorkspace(p, root);
-}
-
-async function api(method: string, pathName: string, body?: unknown): Promise<any> {
-  const res = await fetch(`${apiUrl()}${pathName}`, {
-    method,
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token()}`,
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error((data as any).detail || res.statusText || `HTTP ${res.status}`);
-  }
-  return data;
-}
-
-function ensureToken(): boolean {
-  if (token()) return true;
-  void vscode.window.showErrorMessage("Set aihub.token in Settings (JWT from Web login).");
-  return false;
 }
 
 function currentDeviceMeta() {
@@ -130,7 +98,6 @@ let output: vscode.OutputChannel | undefined;
 function log(line: string) {
   if (!output) output = vscode.window.createOutputChannel("AI Hub");
   output.appendLine(line);
-  output.show(true);
 }
 
 async function pollOnce() {
@@ -177,50 +144,27 @@ export function activate(context: vscode.ExtensionContext) {
   const getConv = () => context.workspaceState.get<string>(CONV_KEY);
   const setConv = (id: string | undefined) => context.workspaceState.update(CONV_KEY, id);
 
+  const chatProvider = new ChatViewProvider(context, { getConv, setConv });
   context.subscriptions.push(
+    vscode.window.registerWebviewViewProvider(ChatViewProvider.viewType, chatProvider, {
+      webviewOptions: { retainContextWhenHidden: true },
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand("aihub.openChat", () => {
+      chatProvider.reveal();
+      void vscode.commands.executeCommand("workbench.view.extension.aihub");
+    }),
+
     vscode.commands.registerCommand("aihub.chat", async () => {
-      if (!ensureToken()) return;
-      const question = await vscode.window.showInputBox({
-        prompt: "Ask AI Hub (continuum with Web/Telegram)",
-        placeHolder: "Message…",
-      });
-      if (!question) return;
-      const editor = vscode.window.activeTextEditor;
-      const selection = editor?.document.getText(editor.selection) || "";
-      const filePath = editor?.document.fileName || "";
-      if (pathLooksSensitive(filePath)) {
-        vscode.window.showWarningMessage("Blocked sensitive path from context.");
-        return;
-      }
-      const mode = cfg().get<string>("sessionMode") || "ask";
-      const modelPref = cfg().get<string>("modelPref") || "auto";
-      const thinking = cfg().get<string>("thinking") || "auto";
-      try {
-        await vscode.window.withProgress(
-          { location: vscode.ProgressLocation.Notification, title: "AI Hub…", cancellable: false },
-          async () => {
-            const data = await api("POST", "/api/v1/chat", {
-              conversation_id: getConv() || null,
-              message: selection ? `${question}\n\n\`\`\`\n${selection.slice(0, 4000)}\n\`\`\`` : question,
-              session_mode: mode,
-              channel: "vscode",
-              auto_route: true,
-              model_tier: modelPref === "auto" ? null : modelPref,
-              thinking_level: thinking === "auto" ? null : thinking,
-            });
-            if (data.conversation_id) await setConv(String(data.conversation_id));
-            const footer = data.usage_footer ? `\n\n${data.usage_footer}` : "";
-            log(`\n—— you ——\n${question}\n\n—— hub [${data.tier || "?"}] ——\n${data.reply || data.detail || "No reply"}${footer}\n`);
-            const preview = String(data.reply || "").slice(0, 180);
-            vscode.window.showInformationMessage(preview + (String(data.reply || "").length > 180 ? "…" : ""));
-          }
-        );
-      } catch (err: any) {
-        vscode.window.showErrorMessage(String(err?.message || err));
-      }
+      chatProvider.reveal();
+      void vscode.commands.executeCommand("workbench.view.extension.aihub");
     }),
 
     vscode.commands.registerCommand("aihub.newChat", async () => {
+      chatProvider.reveal();
+      chatProvider.post({ type: "noop" });
       if (!ensureToken()) return;
       try {
         const mode = cfg().get<string>("sessionMode") || "ask";
@@ -229,6 +173,12 @@ export function activate(context: vscode.ExtensionContext) {
           session_mode: mode,
         });
         await setConv(String(c.id));
+        chatProvider.post({
+          type: "conversation",
+          id: String(c.id),
+          title: c.title || "New chat",
+          messages: [],
+        });
         vscode.window.showInformationMessage(`New chat: ${c.title || c.id}`);
       } catch (err: any) {
         vscode.window.showErrorMessage(String(err?.message || err));
@@ -236,26 +186,24 @@ export function activate(context: vscode.ExtensionContext) {
     }),
 
     vscode.commands.registerCommand("aihub.chats", async () => {
+      chatProvider.reveal();
+      void vscode.commands.executeCommand("workbench.view.extension.aihub");
+      chatProvider.post({ type: "showChats" });
       if (!ensureToken()) return;
       try {
         const list = (await api("GET", "/api/v1/conversations")) as Array<{ id: string; title: string }>;
-        if (!list.length) {
-          vscode.window.showInformationMessage("No chats yet");
-          return;
-        }
-        const pick = await vscode.window.showQuickPick(
-          list.map((c) => ({ label: c.title || c.id.slice(0, 8), description: c.id, id: c.id })),
-          { placeHolder: "Switch continuum chat" }
-        );
-        if (!pick) return;
-        await setConv(pick.id);
-        vscode.window.showInformationMessage(`Active chat: ${pick.label}`);
+        chatProvider.post({
+          type: "chats",
+          chats: list.map((c) => ({ id: String(c.id), title: c.title || String(c.id).slice(0, 8) })),
+          activeId: getConv() || null,
+        });
       } catch (err: any) {
         vscode.window.showErrorMessage(String(err?.message || err));
       }
     }),
 
     vscode.commands.registerCommand("aihub.prefs", async () => {
+      chatProvider.reveal();
       if (!ensureToken()) return;
       try {
         const prefs = await api("GET", "/api/v1/me/prefs");
@@ -280,6 +228,12 @@ export function activate(context: vscode.ExtensionContext) {
         await cfg().update("sessionMode", updated.default_session_mode, vscode.ConfigurationTarget.Global);
         await cfg().update("modelPref", updated.preferred_model_tier, vscode.ConfigurationTarget.Global);
         await cfg().update("thinking", updated.thinking_level, vscode.ConfigurationTarget.Global);
+        chatProvider.post({
+          type: "prefs",
+          mode: updated.default_session_mode,
+          model: updated.preferred_model_tier,
+          think: updated.thinking_level,
+        });
         vscode.window.showInformationMessage(
           `Prefs: model=${updated.preferred_model_tier} think=${updated.thinking_level} mode=${updated.default_session_mode}`
         );
@@ -289,6 +243,7 @@ export function activate(context: vscode.ExtensionContext) {
     }),
 
     vscode.commands.registerCommand("aihub.usage", async () => {
+      chatProvider.reveal();
       if (!ensureToken()) return;
       try {
         const u = await api("GET", "/api/v1/usage/summary");
@@ -297,13 +252,14 @@ export function activate(context: vscode.ExtensionContext) {
           `Month $${Number(u.monthly_spend).toFixed(4)} / ${u.limits?.monthly_usd}\n` +
           `Hub $${Number(u.hub_monthly_spend).toFixed(4)} / ${u.limits?.hub_monthly_usd}`;
         log(`\n—— usage ——\n${msg}\n`);
-        vscode.window.showInformationMessage(msg.replace(/\n/g, " · "));
+        chatProvider.post({ type: "system", text: `Usage: ${msg.replace(/\n/g, " · ")}` });
       } catch (err: any) {
         vscode.window.showErrorMessage(String(err?.message || err));
       }
     }),
 
     vscode.commands.registerCommand("aihub.operator", async () => {
+      chatProvider.reveal();
       if (!ensureToken()) return;
       const action = await vscode.window.showQuickPick(["enable", "disable", "status"], {
         placeHolder: "Operator Mode",
@@ -314,14 +270,13 @@ export function activate(context: vscode.ExtensionContext) {
           const me = await api("GET", "/api/v1/me");
           const st = await api("GET", "/api/v1/devices/status");
           const osLabel = st.device?.os ? ` · OS=${st.device.os}` : "";
-          vscode.window.showInformationMessage(
-            `Operator=${me.operator_mode_enabled ? "ON" : "OFF"} · PC bridge=${st.online ? "online" : "offline"}${osLabel}`
-          );
+          const text = `Operator=${me.operator_mode_enabled ? "ON" : "OFF"} · PC bridge=${st.online ? "online" : "offline"}${osLabel}`;
+          chatProvider.post({ type: "system", text });
           return;
         }
         if (action === "disable") {
           await api("POST", "/api/v1/operator/disable");
-          vscode.window.showInformationMessage("Operator Mode OFF");
+          chatProvider.post({ type: "system", text: "Operator Mode OFF" });
           return;
         }
         const password = await vscode.window.showInputBox({
@@ -330,7 +285,7 @@ export function activate(context: vscode.ExtensionContext) {
         });
         if (!password) return;
         await api("POST", "/api/v1/operator/enable", { password, ttl_minutes: 60 });
-        vscode.window.showInformationMessage("Operator Mode ON (60m)");
+        chatProvider.post({ type: "system", text: "Operator Mode ON (60m)" });
       } catch (err: any) {
         vscode.window.showErrorMessage(String(err?.message || err));
       }
@@ -361,6 +316,10 @@ export function activate(context: vscode.ExtensionContext) {
       if (!ensureToken()) return;
       const editor = vscode.window.activeTextEditor;
       if (!editor) return;
+      if (pathLooksSensitive(editor.document.fileName)) {
+        vscode.window.showWarningMessage("Blocked sensitive path from context.");
+        return;
+      }
       try {
         const data = await api("POST", "/api/v1/bridge/preview", {
           allow_roots: [workspaceRoot()].filter(Boolean),

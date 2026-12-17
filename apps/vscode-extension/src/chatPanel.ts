@@ -1,0 +1,630 @@
+import * as vscode from "vscode";
+import { api, cfg, ensureToken, token } from "./api";
+import { pathLooksSensitive } from "./paths";
+
+const CONV_KEY = "aihub.conversationId";
+
+export type ChatHost = {
+  getConv: () => string | undefined;
+  setConv: (id: string | undefined) => Thenable<void>;
+};
+
+export class ChatViewProvider implements vscode.WebviewViewProvider {
+  public static readonly viewType = "aihub.chatView";
+
+  private view?: vscode.WebviewView;
+  private busy = false;
+
+  constructor(
+    private readonly context: vscode.ExtensionContext,
+    private readonly host: ChatHost
+  ) {}
+
+  resolveWebviewView(
+    webviewView: vscode.WebviewView,
+    _context: vscode.WebviewViewResolveContext,
+    _token: vscode.CancellationToken
+  ): void {
+    this.view = webviewView;
+    webviewView.webview.options = {
+      enableScripts: true,
+      localResourceRoots: [this.context.extensionUri],
+    };
+    webviewView.webview.html = this.html(webviewView.webview);
+    webviewView.webview.onDidReceiveMessage((msg) => {
+      void this.onMessage(msg);
+    });
+    void this.bootstrap();
+  }
+
+  reveal() {
+    void vscode.commands.executeCommand("aihub.chatView.focus");
+  }
+
+  post(payload: Record<string, unknown>) {
+    void this.view?.webview.postMessage(payload);
+  }
+
+  private async bootstrap() {
+    if (!token()) {
+      this.post({
+        type: "status",
+        text: "Задайте aihub.apiUrl и aihub.token в Settings.",
+        error: true,
+      });
+      return;
+    }
+    try {
+      const prefs = await api("GET", "/api/v1/me/prefs").catch(() => null);
+      const mode = prefs?.default_session_mode || cfg().get("sessionMode") || "ask";
+      const model = prefs?.preferred_model_tier || cfg().get("modelPref") || "auto";
+      const think = prefs?.thinking_level || cfg().get("thinking") || "auto";
+      this.post({ type: "prefs", mode, model, think });
+      await this.refreshChats();
+      const cid = this.host.getConv();
+      if (cid) {
+        await this.loadConversation(cid);
+      } else {
+        this.post({ type: "ready", conversationId: null, title: "Новый чат" });
+      }
+    } catch (err: any) {
+      this.post({ type: "status", text: String(err?.message || err), error: true });
+    }
+  }
+
+  private async refreshChats() {
+    const list = (await api("GET", "/api/v1/conversations")) as Array<{
+      id: string;
+      title: string;
+      session_mode?: string;
+    }>;
+    this.post({
+      type: "chats",
+      chats: list.map((c) => ({
+        id: String(c.id),
+        title: c.title || String(c.id).slice(0, 8),
+        mode: c.session_mode || "",
+      })),
+      activeId: this.host.getConv() || null,
+    });
+  }
+
+  private async loadConversation(id: string) {
+    await this.host.setConv(id);
+    let messages: Array<{ role: string; content: string }> = [];
+    try {
+      const rows = (await api("GET", `/api/v1/conversations/${id}/messages?limit=80`)) as Array<{
+        role: string;
+        content: string;
+      }>;
+      messages = rows.map((m) => ({ role: m.role, content: m.content || "" }));
+    } catch {
+      // older API without messages endpoint — empty until next send
+    }
+    let title = id.slice(0, 8);
+    try {
+      const list = (await api("GET", "/api/v1/conversations")) as Array<{ id: string; title: string }>;
+      title = list.find((c) => String(c.id) === id)?.title || title;
+    } catch {
+      /* ignore */
+    }
+    this.post({ type: "conversation", id, title, messages });
+    await this.refreshChats();
+  }
+
+  private async onMessage(msg: any) {
+    const type = String(msg?.type || "");
+    if (type === "ready") {
+      await this.bootstrap();
+      return;
+    }
+    if (type === "refresh") {
+      await this.bootstrap();
+      return;
+    }
+    if (type === "selectChat") {
+      if (!ensureToken()) return;
+      await this.loadConversation(String(msg.id));
+      return;
+    }
+    if (type === "newChat") {
+      await this.newChat();
+      return;
+    }
+    if (type === "setPrefs") {
+      await this.applyPrefs(msg);
+      return;
+    }
+    if (type === "send") {
+      await this.send(String(msg.text || ""));
+      return;
+    }
+    if (type === "slash") {
+      await this.handleSlash(String(msg.cmd || ""), String(msg.arg || ""));
+      return;
+    }
+    if (type === "usage") {
+      await this.showUsage();
+      return;
+    }
+    if (type === "operator") {
+      await this.operator(String(msg.action || "status"));
+      return;
+    }
+  }
+
+  private async newChat() {
+    if (!ensureToken()) return;
+    try {
+      const mode = cfg().get<string>("sessionMode") || "ask";
+      const c = await api("POST", "/api/v1/conversations", {
+        title: `VS Code ${new Date().toISOString().slice(0, 16)}`,
+        session_mode: mode,
+      });
+      await this.host.setConv(String(c.id));
+      this.post({
+        type: "conversation",
+        id: String(c.id),
+        title: c.title || "New chat",
+        messages: [],
+      });
+      await this.refreshChats();
+      this.post({ type: "status", text: `Новый чат: ${c.title || c.id}` });
+    } catch (err: any) {
+      this.post({ type: "status", text: String(err?.message || err), error: true });
+    }
+  }
+
+  private async applyPrefs(msg: any) {
+    const mode = msg.mode as string | undefined;
+    const model = msg.model as string | undefined;
+    const think = msg.think as string | undefined;
+    if (mode) await cfg().update("sessionMode", mode, vscode.ConfigurationTarget.Global);
+    if (model) await cfg().update("modelPref", model, vscode.ConfigurationTarget.Global);
+    if (think) await cfg().update("thinking", think, vscode.ConfigurationTarget.Global);
+    try {
+      if (ensureToken()) {
+        const patch: Record<string, string> = {};
+        if (mode) patch.default_session_mode = mode;
+        if (model) patch.preferred_model_tier = model;
+        if (think) patch.thinking_level = think;
+        if (Object.keys(patch).length) {
+          await api("PUT", "/api/v1/me/prefs", patch);
+        }
+      }
+    } catch {
+      /* local prefs still applied */
+    }
+    this.post({
+      type: "prefs",
+      mode: cfg().get("sessionMode"),
+      model: cfg().get("modelPref"),
+      think: cfg().get("thinking"),
+    });
+  }
+
+  private async showUsage() {
+    if (!ensureToken()) return;
+    try {
+      const u = await api("GET", "/api/v1/usage/summary");
+      const text =
+        `Day $${Number(u.daily_spend).toFixed(4)} / ${u.limits?.daily_usd} · ` +
+        `Month $${Number(u.monthly_spend).toFixed(4)} / ${u.limits?.monthly_usd} · ` +
+        `Hub $${Number(u.hub_monthly_spend).toFixed(4)} / ${u.limits?.hub_monthly_usd}`;
+      this.post({ type: "system", text: `Usage: ${text}` });
+    } catch (err: any) {
+      this.post({ type: "status", text: String(err?.message || err), error: true });
+    }
+  }
+
+  private async operator(action: string) {
+    if (!ensureToken()) return;
+    try {
+      if (action === "status") {
+        const me = await api("GET", "/api/v1/me");
+        const st = await api("GET", "/api/v1/devices/status");
+        this.post({
+          type: "system",
+          text: `Operator=${me.operator_mode_enabled ? "ON" : "OFF"} · bridge=${st.online ? "online" : "offline"}`,
+        });
+        return;
+      }
+      if (action === "disable") {
+        await api("POST", "/api/v1/operator/disable");
+        this.post({ type: "system", text: "Operator Mode OFF" });
+        return;
+      }
+      const password = await vscode.window.showInputBox({
+        prompt: "Hub login password (not SSH)",
+        password: true,
+      });
+      if (!password) return;
+      await api("POST", "/api/v1/operator/enable", { password, ttl_minutes: 60 });
+      this.post({ type: "system", text: "Operator Mode ON (60m)" });
+    } catch (err: any) {
+      this.post({ type: "status", text: String(err?.message || err), error: true });
+    }
+  }
+
+  private async handleSlash(cmd: string, arg: string) {
+    const c = cmd.toLowerCase().replace(/^\//, "");
+    if (c === "help" || c === "?") {
+      this.post({
+        type: "system",
+        text:
+          "Команды: /chats · /new · /usage · /prefs · /operator [on|off|status] · /help\n" +
+          "Обычный текст уходит в Hub. /chats больше не отправляется модели.",
+      });
+      return;
+    }
+    if (c === "chats" || c === "chat") {
+      await this.refreshChats();
+      this.post({ type: "showChats" });
+      this.post({ type: "system", text: "Список чатов слева — кликните, чтобы переключить." });
+      return;
+    }
+    if (c === "new" || c === "newchat") {
+      await this.newChat();
+      return;
+    }
+    if (c === "usage") {
+      await this.showUsage();
+      return;
+    }
+    if (c === "prefs") {
+      this.post({
+        type: "system",
+        text: `Сейчас: mode=${cfg().get("sessionMode")} model=${cfg().get("modelPref")} think=${cfg().get("thinking")} — меняйте в панели сверху.`,
+      });
+      return;
+    }
+    if (c === "operator" || c === "op") {
+      const a = (arg || "status").toLowerCase();
+      if (a === "on" || a === "enable") await this.operator("enable");
+      else if (a === "off" || a === "disable") await this.operator("disable");
+      else await this.operator("status");
+      return;
+    }
+    this.post({ type: "system", text: `Неизвестная команда /${c}. /help — список.` });
+  }
+
+  private async send(raw: string) {
+    const text = raw.trim();
+    if (!text || this.busy) return;
+    if (!ensureToken()) return;
+
+    if (text.startsWith("/")) {
+      const parts = text.slice(1).split(/\s+/);
+      const cmd = parts[0] || "";
+      const arg = parts.slice(1).join(" ");
+      await this.handleSlash(cmd, arg);
+      return;
+    }
+
+    const editor = vscode.window.activeTextEditor;
+    const selection = editor?.document.getText(editor.selection) || "";
+    const filePath = editor?.document.fileName || "";
+    if (filePath && pathLooksSensitive(filePath)) {
+      this.post({ type: "status", text: "Blocked sensitive path from context.", error: true });
+      return;
+    }
+
+    const mode = cfg().get<string>("sessionMode") || "ask";
+    const modelPref = cfg().get<string>("modelPref") || "auto";
+    const thinking = cfg().get<string>("thinking") || "auto";
+    const message = selection
+      ? `${text}\n\n\`\`\`\n${selection.slice(0, 4000)}\n\`\`\``
+      : text;
+
+    this.busy = true;
+    this.post({ type: "user", content: text });
+    this.post({ type: "status", text: "Думаю…", busy: true });
+    try {
+      const data = await api("POST", "/api/v1/chat", {
+        conversation_id: this.host.getConv() || null,
+        message,
+        session_mode: mode,
+        channel: "vscode",
+        auto_route: true,
+        model_tier: modelPref === "auto" ? null : modelPref,
+        thinking_level: thinking === "auto" ? null : thinking,
+      });
+      if (data.conversation_id) await this.host.setConv(String(data.conversation_id));
+      const reply = String(data.reply || data.detail || "No reply");
+      const footer = data.usage_footer ? String(data.usage_footer) : "";
+      this.post({
+        type: "assistant",
+        content: reply,
+        footer,
+        tier: data.tier,
+        conversationId: data.conversation_id ? String(data.conversation_id) : null,
+      });
+      await this.refreshChats();
+      this.post({ type: "status", text: "", busy: false });
+    } catch (err: any) {
+      this.post({ type: "status", text: String(err?.message || err), error: true, busy: false });
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private html(webview: vscode.Webview): string {
+    const nonce = String(Date.now()) + Math.random().toString(36).slice(2);
+    const csp = [
+      `default-src 'none'`,
+      `style-src ${webview.cspSource} 'unsafe-inline'`,
+      `script-src 'nonce-${nonce}'`,
+    ].join("; ");
+
+    return `<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta http-equiv="Content-Security-Policy" content="${csp}" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AI Hub</title>
+<style>
+  :root {
+    --bg: var(--vscode-sideBar-background);
+    --fg: var(--vscode-foreground);
+    --muted: var(--vscode-descriptionForeground);
+    --border: var(--vscode-panel-border, rgba(127,127,127,.35));
+    --input: var(--vscode-input-background);
+    --inputFg: var(--vscode-input-foreground);
+    --btn: var(--vscode-button-background);
+    --btnFg: var(--vscode-button-foreground);
+    --listHover: var(--vscode-list-hoverBackground);
+    --listActive: var(--vscode-list-activeSelectionBackground);
+    --listActiveFg: var(--vscode-list-activeSelectionForeground);
+    --font: var(--vscode-font-family);
+    --fs: var(--vscode-font-size, 13px);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    height: 100%; margin: 0; padding: 0;
+    font-family: var(--font); font-size: var(--fs); color: var(--fg); background: var(--bg);
+  }
+  #app { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+  .toolbar {
+    display: flex; flex-wrap: wrap; gap: 4px; padding: 8px; border-bottom: 1px solid var(--border);
+    align-items: center;
+  }
+  .toolbar select, .toolbar button {
+    font: inherit; font-size: 11px; max-width: 100%;
+    background: var(--input); color: var(--inputFg);
+    border: 1px solid var(--border); border-radius: 4px; padding: 3px 6px;
+  }
+  .toolbar button {
+    background: var(--btn); color: var(--btnFg); border: none; cursor: pointer;
+  }
+  .toolbar button.ghost {
+    background: transparent; color: var(--fg); border: 1px solid var(--border);
+  }
+  .body { display: flex; flex: 1; min-height: 0; }
+  #chats {
+    width: 132px; min-width: 100px; border-right: 1px solid var(--border);
+    overflow-y: auto; padding: 4px; display: none;
+  }
+  #chats.open { display: block; }
+  .chat-item {
+    padding: 6px 8px; border-radius: 4px; cursor: pointer; margin-bottom: 2px;
+    font-size: 11px; line-height: 1.3; word-break: break-word;
+  }
+  .chat-item:hover { background: var(--listHover); }
+  .chat-item.active { background: var(--listActive); color: var(--listActiveFg); }
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  #title {
+    padding: 6px 10px; font-size: 11px; color: var(--muted);
+    border-bottom: 1px solid var(--border); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #msgs {
+    flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 10px;
+  }
+  .bubble {
+    max-width: 100%; padding: 8px 10px; border-radius: 8px; white-space: pre-wrap;
+    word-break: break-word; line-height: 1.45; font-size: 12.5px;
+  }
+  .bubble.user {
+    align-self: flex-end; background: var(--vscode-button-secondaryBackground, #3a3d41);
+    color: var(--vscode-button-secondaryForeground, var(--fg));
+  }
+  .bubble.assistant {
+    align-self: flex-start; background: var(--vscode-editor-inactiveSelectionBackground, rgba(127,127,127,.15));
+  }
+  .bubble.system {
+    align-self: stretch; color: var(--muted); font-size: 11.5px;
+    border: 1px dashed var(--border); background: transparent;
+  }
+  .meta { margin-top: 6px; font-size: 10px; color: var(--muted); }
+  .composer {
+    border-top: 1px solid var(--border); padding: 8px; display: flex; flex-direction: column; gap: 6px;
+  }
+  #input {
+    width: 100%; min-height: 64px; max-height: 160px; resize: vertical;
+    background: var(--input); color: var(--inputFg);
+    border: 1px solid var(--border); border-radius: 6px; padding: 8px; font: inherit;
+  }
+  .row { display: flex; gap: 6px; align-items: center; }
+  .row button { flex: 0 0 auto; }
+  #status { font-size: 11px; color: var(--muted); min-height: 14px; }
+  #status.err { color: var(--vscode-errorForeground, #f44747); }
+  .hint { font-size: 10px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="toolbar">
+    <button class="ghost" id="btnChats" title="Чаты">Чаты</button>
+    <button id="btnNew" title="Новый">+</button>
+    <select id="mode" title="Mode">
+      <option value="ask">ask</option>
+      <option value="plan">plan</option>
+      <option value="agent">agent</option>
+      <option value="debug">debug</option>
+      <option value="multitask">multitask</option>
+    </select>
+    <select id="model" title="Model">
+      <option value="auto">auto</option>
+      <option value="nano">nano</option>
+      <option value="cheap">cheap</option>
+      <option value="standard">standard</option>
+      <option value="strong">strong</option>
+    </select>
+    <select id="think" title="Think">
+      <option value="auto">think auto</option>
+      <option value="minimal">minimal</option>
+      <option value="low">low</option>
+      <option value="medium">medium</option>
+      <option value="high">high</option>
+    </select>
+    <button class="ghost" id="btnUsage">$</button>
+    <button class="ghost" id="btnOp">Op</button>
+    <button class="ghost" id="btnRefresh">↻</button>
+  </div>
+  <div class="body">
+    <aside id="chats"></aside>
+    <div class="main">
+      <div id="title">AI Hub</div>
+      <div id="msgs"></div>
+      <div class="composer">
+        <textarea id="input" placeholder="Сообщение…  /chats  /new  /help"></textarea>
+        <div class="row">
+          <button id="btnSend">Отправить</button>
+          <span class="hint">Enter — отправить · Shift+Enter — строка · /команды локально</span>
+        </div>
+        <div id="status"></div>
+      </div>
+    </div>
+  </div>
+</div>
+<script nonce="${nonce}">
+const vscode = acquireVsCodeApi();
+const msgs = document.getElementById('msgs');
+const chatsEl = document.getElementById('chats');
+const titleEl = document.getElementById('title');
+const input = document.getElementById('input');
+const statusEl = document.getElementById('status');
+const modeEl = document.getElementById('mode');
+const modelEl = document.getElementById('model');
+const thinkEl = document.getElementById('think');
+let activeId = null;
+let sending = false;
+
+function setStatus(text, opts) {
+  statusEl.textContent = text || '';
+  statusEl.className = opts && opts.error ? 'err' : '';
+  if (opts && opts.busy !== undefined) sending = !!opts.busy;
+}
+
+function addBubble(role, content, meta) {
+  const div = document.createElement('div');
+  div.className = 'bubble ' + role;
+  div.textContent = content || '';
+  if (meta) {
+    const m = document.createElement('div');
+    m.className = 'meta';
+    m.textContent = meta;
+    div.appendChild(m);
+  }
+  msgs.appendChild(div);
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+function clearMsgs() { msgs.innerHTML = ''; }
+
+function renderChats(list, active) {
+  chatsEl.innerHTML = '';
+  (list || []).forEach(c => {
+    const el = document.createElement('div');
+    el.className = 'chat-item' + (c.id === active ? ' active' : '');
+    el.textContent = c.title || c.id;
+    el.title = c.id;
+    el.onclick = () => vscode.postMessage({ type: 'selectChat', id: c.id });
+    chatsEl.appendChild(el);
+  });
+}
+
+function syncPrefs(p) {
+  if (p.mode) modeEl.value = p.mode;
+  if (p.model) modelEl.value = p.model;
+  if (p.think) thinkEl.value = p.think;
+}
+
+function emitPrefs() {
+  vscode.postMessage({
+    type: 'setPrefs',
+    mode: modeEl.value,
+    model: modelEl.value,
+    think: thinkEl.value,
+  });
+}
+
+function send() {
+  const text = input.value.trim();
+  if (!text || sending) return;
+  input.value = '';
+  vscode.postMessage({ type: 'send', text });
+}
+
+document.getElementById('btnSend').onclick = send;
+document.getElementById('btnNew').onclick = () => vscode.postMessage({ type: 'newChat' });
+document.getElementById('btnRefresh').onclick = () => vscode.postMessage({ type: 'refresh' });
+document.getElementById('btnUsage').onclick = () => vscode.postMessage({ type: 'usage' });
+document.getElementById('btnOp').onclick = () => vscode.postMessage({ type: 'operator', action: 'status' });
+document.getElementById('btnChats').onclick = () => {
+  chatsEl.classList.toggle('open');
+  if (chatsEl.classList.contains('open')) vscode.postMessage({ type: 'slash', cmd: 'chats' });
+};
+modeEl.onchange = emitPrefs;
+modelEl.onchange = emitPrefs;
+thinkEl.onchange = emitPrefs;
+input.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    send();
+  }
+});
+
+window.addEventListener('message', (event) => {
+  const m = event.data || {};
+  switch (m.type) {
+    case 'prefs': syncPrefs(m); break;
+    case 'chats':
+      activeId = m.activeId;
+      renderChats(m.chats, m.activeId);
+      break;
+    case 'showChats':
+      chatsEl.classList.add('open');
+      break;
+    case 'conversation':
+      activeId = m.id;
+      titleEl.textContent = m.title || m.id || 'Чат';
+      clearMsgs();
+      (m.messages || []).forEach(x => addBubble(x.role === 'user' ? 'user' : (x.role === 'system' ? 'system' : 'assistant'), x.content));
+      break;
+    case 'ready':
+      titleEl.textContent = m.title || 'Новый чат';
+      clearMsgs();
+      break;
+    case 'user':
+      addBubble('user', m.content);
+      break;
+    case 'assistant':
+      addBubble('assistant', m.content, m.footer || (m.tier ? ('tier=' + m.tier) : ''));
+      if (m.conversationId) activeId = m.conversationId;
+      break;
+    case 'system':
+      addBubble('system', m.text);
+      break;
+    case 'status':
+      setStatus(m.text, { error: m.error, busy: m.busy });
+      break;
+  }
+});
+
+vscode.postMessage({ type: 'ready' });
+</script>
+</body>
+</html>`;
+  }
+}

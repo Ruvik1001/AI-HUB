@@ -2,20 +2,41 @@
   "name": "ai-hub-factory",
   "displayName": "AI Hub Factory",
   "description": "Hub continuum chat + PC bridge for AI Hub Factory",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "publisher": "ai-hub-factory",
   "engines": { "vscode": "^1.90.0" },
   "os": ["win32", "linux"],
   "categories": ["Other"],
   "activationEvents": [
-    "onStartupFinished"
+    "onStartupFinished",
+    "onView:aihub.chatView"
   ],
   "main": "./out/extension.js",
   "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "aihub",
+          "title": "AI Hub",
+          "icon": "media/aihub.svg"
+        }
+      ]
+    },
+    "views": {
+      "aihub": [
+        {
+          "type": "webview",
+          "id": "aihub.chatView",
+          "name": "Chat",
+          "icon": "media/aihub.svg"
+        }
+      ]
+    },
     "commands": [
-      { "command": "aihub.chat", "title": "AI Hub: Chat" },
+      { "command": "aihub.openChat", "title": "AI Hub: Open Chat Panel" },
+      { "command": "aihub.chat", "title": "AI Hub: Focus Chat" },
       { "command": "aihub.newChat", "title": "AI Hub: New Chat" },
-      { "command": "aihub.chats", "title": "AI Hub: Switch Chat" },
+      { "command": "aihub.chats", "title": "AI Hub: Show Chats" },
       { "command": "aihub.prefs", "title": "AI Hub: Prefs (model/think/mode)" },
       { "command": "aihub.usage", "title": "AI Hub: Usage" },
       { "command": "aihub.operator", "title": "AI Hub: Operator Mode" },
@@ -23,6 +44,15 @@
       { "command": "aihub.privacyPreview", "title": "AI Hub: Preview Context Privacy" },
       { "command": "aihub.startBridge", "title": "AI Hub: Start PC Bridge" }
     ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "aihub.newChat",
+          "when": "view == aihub.chatView",
+          "group": "navigation"
+        }
+      ]
+    },
     "configuration": {
       "title": "AI Hub Factory",
       "properties": {
@@ -60,7 +90,8 @@
   },
   "scripts": {
     "compile": "tsc -p .",
-    "watch": "tsc -watch -p ."
+    "watch": "tsc -watch -p .",
+    "package": "npm run compile && npx --yes @vscode/vsce package --no-dependencies"
   },
   "devDependencies": {
     "@types/vscode": "^1.90.0",

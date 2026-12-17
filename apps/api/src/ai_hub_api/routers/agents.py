@@ -12,6 +12,7 @@ from ai_hub_api.deps import AuthContext, get_current_user, get_db
 from ai_hub_api.schemas import (
     ConversationCreate,
     ConversationOut,
+    MessageOut,
 )
 from ai_hub_api.state import AGENT_CATALOG
 
@@ -84,6 +85,30 @@ async def list_conversations(
             created_at=c.created_at,
         )
         for c in items
+    ]
+
+
+@router.get("/api/v1/conversations/{conversation_id}/messages", response_model=list[MessageOut])
+async def list_conversation_messages(
+    conversation_id: uuid.UUID,
+    ctx: AuthContext = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+    limit: int = 80,
+) -> list[MessageOut]:
+    svc = ConversationService(session, ctx.hub_id, ctx.user.id)
+    conv = await svc.get(conversation_id)
+    if not conv:
+        raise HTTPException(404, "Conversation not found")
+    rows = await svc.messages_for_ui(conversation_id, limit=min(max(limit, 1), 200))
+    return [
+        MessageOut(
+            id=m.id,
+            role=m.role,
+            content=m.content or "",
+            channel=m.channel or "web",
+            created_at=m.created_at,
+        )
+        for m in rows
     ]
 
 

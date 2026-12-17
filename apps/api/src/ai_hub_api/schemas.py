@@ -54,6 +54,14 @@ class ConversationOut(BaseModel):
     created_at: datetime | None = None
 
 
+class MessageOut(BaseModel):
+    id: uuid.UUID
+    role: str
+    content: str
+    channel: str = "web"
+    created_at: datetime | None = None
+
+
 class ChatRequest(BaseModel):
     conversation_id: uuid.UUID | None = None
     message: str = ""
