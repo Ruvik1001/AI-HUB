@@ -44,8 +44,12 @@ services:
       CORS_ORIGINS: http://localhost:3000
       INTERNAL_BOT_SECRET: ${INTERNAL_BOT_SECRET:-dev-bot-secret}
       SEED_OWNER_PASSWORD: ${SEED_OWNER_PASSWORD:-changeme123}
+      VOICE_MODELS_DIR: /data/voice-models
+      WHISPER_MODEL: ${WHISPER_MODEL:-tiny}
+      PIPER_VOICE: ${PIPER_VOICE:-ru_RU-dmitri-medium}
     volumes:
       - ../../instances/_template:/instance:ro
+      - voice_models:/data/voice-models
     ports:
       - "8000:8000"
     depends_on:
@@ -113,3 +117,4 @@ services:
 
 volumes:
   pgdata:
+  voice_models:

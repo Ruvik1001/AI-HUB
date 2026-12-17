@@ -4,35 +4,54 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { api, getToken, setToken } from "../lib/api";
 
 type Agent = { id: string; name: string; goal: string; model_tier: string; category: string };
-type ChatMsg = { role: "user" | "assistant"; content: string };
+type ChatMsg = { role: "user" | "assistant"; content: string; footer?: string };
 type Usage = {
   daily_spend: number;
   monthly_spend: number;
   hub_monthly_spend: number;
   limits: { daily_usd: number; monthly_usd: number; hub_monthly_usd: number };
 };
+type Conv = { id: string; title: string; session_mode: string; model_tier: string };
+type Prefs = {
+  preferred_model_tier: string;
+  thinking_level: string;
+  default_session_mode: string;
+};
 
 const MODES = ["ask", "plan", "agent", "debug", "multitask"] as const;
+const TIERS = ["auto", "nano", "cheap", "standard", "strong"] as const;
+const THINK = ["auto", "minimal", "low", "medium", "high"] as const;
 
 export default function HomePage() {
   const [email, setEmail] = useState("owner@example.com");
   const [password, setPassword] = useState("changeme123");
   const [authed, setAuthed] = useState(false);
-  const [me, setMe] = useState<{ email: string; role: string; operator_mode_enabled: boolean } | null>(null);
+  const [me, setMe] = useState<{
+    email: string;
+    role: string;
+    operator_mode_enabled: boolean;
+    preferred_model_tier?: string;
+    thinking_level?: string;
+  } | null>(null);
   const [agents, setAgents] = useState<Agent[]>([]);
+  const [chats, setChats] = useState<Conv[]>([]);
   const [mode, setMode] = useState<(typeof MODES)[number]>("ask");
+  const [modelPref, setModelPref] = useState<string>("auto");
+  const [thinking, setThinking] = useState<string>("auto");
   const [agentId, setAgentId] = useState<string>("");
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [usage, setUsage] = useState<Usage | null>(null);
-  const [tier, setTier] = useState("nano");
+  const [tier, setTier] = useState("—");
   const [error, setError] = useState("");
   const [profileNotes, setProfileNotes] = useState("");
   const [operatorOn, setOperatorOn] = useState(false);
   const [tgCode, setTgCode] = useState<string | null>(null);
   const [tgHint, setTgHint] = useState("");
   const [balances, setBalances] = useState<unknown>(null);
+  const [pendingFileIds, setPendingFileIds] = useState<string[]>([]);
+  const [fileNote, setFileNote] = useState("");
 
   const agentOptions = useMemo(
     () => [{ id: "", name: "Auto-route" }, ...agents],
@@ -48,19 +67,59 @@ export default function HomePage() {
 
   async function bootstrap() {
     try {
-      const user = await api<{ email: string; role: string; operator_mode_enabled: boolean }>("/api/v1/me");
+      const user = await api<{
+        email: string;
+        role: string;
+        operator_mode_enabled: boolean;
+        preferred_model_tier?: string;
+        thinking_level?: string;
+        default_session_mode?: string;
+      }>("/api/v1/me");
       setMe(user);
       setOperatorOn(user.operator_mode_enabled);
+      if (user.default_session_mode) setMode(user.default_session_mode as (typeof MODES)[number]);
+      setModelPref(user.preferred_model_tier || "auto");
+      setThinking(user.thinking_level || "auto");
+      try {
+        const prefs = await api<Prefs>("/api/v1/me/prefs");
+        setModelPref(prefs.preferred_model_tier || "auto");
+        setThinking(prefs.thinking_level || "auto");
+        if (prefs.default_session_mode) setMode(prefs.default_session_mode as (typeof MODES)[number]);
+      } catch {
+        /* older API */
+      }
       const list = await api<Agent[]>("/api/v1/agents");
       setAgents(list);
       const u = await api<Usage>("/api/v1/usage/summary");
       setUsage(u);
       const profile = await api<{ notes: string }>("/api/v1/profile");
       setProfileNotes(profile.notes || "");
+      await refreshChats();
     } catch (e) {
       setAuthed(false);
       setToken(null);
       setError(String(e));
+    }
+  }
+
+  async function refreshChats() {
+    try {
+      const list = await api<Conv[]>("/api/v1/conversations");
+      setChats(list);
+    } catch {
+      setChats([]);
+    }
+  }
+
+  async function savePrefs(patch: Partial<Prefs & { default_session_mode: string }>) {
+    setError("");
+    try {
+      const prefs = await api<Prefs>("/api/v1/me/prefs", { method: "PUT", json: patch });
+      setModelPref(prefs.preferred_model_tier);
+      setThinking(prefs.thinking_level);
+      if (prefs.default_session_mode) setMode(prefs.default_session_mode as (typeof MODES)[number]);
+    } catch (err) {
+      setError(String(err));
     }
   }
 
@@ -81,18 +140,96 @@ export default function HomePage() {
     }
   }
 
+  async function newChat() {
+    setError("");
+    try {
+      const c = await api<Conv>("/api/v1/conversations", {
+        method: "POST",
+        json: { title: `Chat ${new Date().toLocaleString()}`, session_mode: mode },
+      });
+      setConversationId(c.id);
+      setMessages([]);
+      setPendingFileIds([]);
+      setFileNote("");
+      await refreshChats();
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  async function selectChat(id: string) {
+    setConversationId(id);
+    setMessages([]);
+    setPendingFileIds([]);
+    setFileNote(`Переключились на чат ${id.slice(0, 8)}… (история на сервере, UI показывает новые сообщения)`);
+  }
+
+  async function deleteChat(id: string) {
+    setError("");
+    try {
+      await api(`/api/v1/conversations/${id}`, { method: "DELETE" });
+      if (conversationId === id) {
+        setConversationId(null);
+        setMessages([]);
+      }
+      await refreshChats();
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  async function onFile(file: File | null) {
+    if (!file) return;
+    setError("");
+    setFileNote(`Загрузка ${file.name}…`);
+    try {
+      const buf = await file.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      let hex = "";
+      for (let i = 0; i < bytes.length; i++) hex += bytes[i].toString(16).padStart(2, "0");
+      const res = await api<{
+        file_id: string;
+        md_file_id?: string | null;
+        filename: string;
+        preview?: string;
+      }>("/api/v1/files/upload", {
+        method: "POST",
+        json: {
+          filename: file.name,
+          content_type: file.type || "application/octet-stream",
+          content_hex: hex,
+        },
+      });
+      const ids = [res.file_id, res.md_file_id].filter(Boolean) as string[];
+      setPendingFileIds((prev) => [...prev, ...ids]);
+      setFileNote(
+        `Прикреплено: ${res.filename}` +
+          (res.md_file_id ? ` → MD twin` : "") +
+          (res.preview ? `\n${res.preview.slice(0, 280)}…` : "")
+      );
+    } catch (err) {
+      setError(String(err));
+      setFileNote("");
+    }
+  }
+
   async function sendChat(e: FormEvent) {
     e.preventDefault();
-    if (!input.trim()) return;
-    const text = input.trim();
+    if (!input.trim() && pendingFileIds.length === 0) return;
+    const text = input.trim() || "Просмотри прикреплённые файлы.";
     setInput("");
     setMessages((m) => [...m, { role: "user", content: text }]);
+    const fileIds = [...pendingFileIds];
+    setPendingFileIds([]);
     try {
       const res = await api<{
         conversation_id: string;
         reply: string;
         tier: string;
         agent_id: string | null;
+        usage_footer?: string;
+        thinking_level?: string;
+        model_pref?: string;
       }>("/api/v1/chat", {
         method: "POST",
         json: {
@@ -102,13 +239,21 @@ export default function HomePage() {
           agent_id: agentId || null,
           channel: "web",
           auto_route: !agentId,
+          file_ids: fileIds.length ? fileIds : undefined,
+          thinking_level: thinking === "auto" ? null : thinking,
+          model_tier: modelPref === "auto" ? null : modelPref,
         },
       });
       setConversationId(res.conversation_id);
       setTier(res.tier);
-      setMessages((m) => [...m, { role: "assistant", content: res.reply }]);
+      setMessages((m) => [
+        ...m,
+        { role: "assistant", content: res.reply, footer: res.usage_footer || undefined },
+      ]);
+      setFileNote("");
       const u = await api<Usage>("/api/v1/usage/summary");
       setUsage(u);
+      await refreshChats();
     } catch (err) {
       setError(String(err));
     }
@@ -119,6 +264,7 @@ export default function HomePage() {
       method: "PUT",
       json: { notes: profileNotes, default_session_mode: mode },
     });
+    await savePrefs({ default_session_mode: mode });
   }
 
   async function toggleOperator() {
@@ -196,7 +342,7 @@ export default function HomePage() {
   }
 
   return (
-    <main style={{ maxWidth: 1100, margin: "0 auto", padding: "1.25rem" }}>
+    <main style={{ maxWidth: 1200, margin: "0 auto", padding: "1.25rem" }}>
       <header className="row" style={{ justifyContent: "space-between", marginBottom: "1rem" }}>
         <div>
           <h1 style={{ margin: 0, fontSize: "1.6rem" }}>AI Hub Factory</h1>
@@ -207,6 +353,8 @@ export default function HomePage() {
         </div>
         <div className="row">
           <span className="pill">mode: {mode}</span>
+          <span className="pill">model: {modelPref}</span>
+          <span className="pill">think: {thinking}</span>
           <span className="pill">tier: {tier}</span>
           {usage && (
             <span className="pill">
@@ -219,12 +367,80 @@ export default function HomePage() {
         </div>
       </header>
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 280px", gap: "1rem" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "220px 1fr 280px", gap: "1rem" }}>
+        <aside className="panel stack" style={{ maxHeight: "75vh", overflow: "auto" }}>
+          <div className="row" style={{ justifyContent: "space-between" }}>
+            <strong>Chats</strong>
+            <button type="button" className="secondary" onClick={() => void newChat()}>+</button>
+          </div>
+          {chats.length === 0 && <p className="muted" style={{ fontSize: 13 }}>Пока пусто</p>}
+          {chats.map((c) => (
+            <div
+              key={c.id}
+              className="panel"
+              style={{
+                background: conversationId === c.id ? "#13231f" : "#0e1626",
+                cursor: "pointer",
+                padding: "0.5rem",
+              }}
+              onClick={() => void selectChat(c.id)}
+            >
+              <div style={{ fontSize: 13 }}>{c.title || c.id.slice(0, 8)}</div>
+              <div className="muted" style={{ fontSize: 11 }}>{c.session_mode} · {c.model_tier}</div>
+              <button
+                type="button"
+                className="secondary"
+                style={{ marginTop: 6, fontSize: 11 }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void deleteChat(c.id);
+                }}
+              >
+                delete
+              </button>
+            </div>
+          ))}
+        </aside>
+
         <section className="panel stack" style={{ minHeight: "70vh" }}>
           <div className="row">
-            <select value={mode} onChange={(e) => setMode(e.target.value as (typeof MODES)[number])} style={{ width: 160 }}>
+            <select
+              value={mode}
+              onChange={(e) => {
+                const v = e.target.value as (typeof MODES)[number];
+                setMode(v);
+                void savePrefs({ default_session_mode: v });
+              }}
+              style={{ width: 130 }}
+            >
               {MODES.map((m) => (
                 <option key={m} value={m}>{m}</option>
+              ))}
+            </select>
+            <select
+              value={modelPref}
+              onChange={(e) => {
+                setModelPref(e.target.value);
+                void savePrefs({ preferred_model_tier: e.target.value });
+              }}
+              style={{ width: 120 }}
+              title="Model tier pref"
+            >
+              {TIERS.map((t) => (
+                <option key={t} value={t}>model:{t}</option>
+              ))}
+            </select>
+            <select
+              value={thinking}
+              onChange={(e) => {
+                setThinking(e.target.value);
+                void savePrefs({ thinking_level: e.target.value });
+              }}
+              style={{ width: 120 }}
+              title="Thinking level"
+            >
+              {THINK.map((t) => (
+                <option key={t} value={t}>think:{t}</option>
               ))}
             </select>
             <select value={agentId} onChange={(e) => setAgentId(e.target.value)} style={{ flex: 1 }}>
@@ -235,16 +451,32 @@ export default function HomePage() {
               ))}
             </select>
           </div>
-          <div className="stack" style={{ flex: 1, overflow: "auto", maxHeight: "55vh" }}>
-            {messages.length === 0 && <p className="muted">Start a dialogue. Working Profile and mode apply automatically.</p>}
+          <div className="stack" style={{ flex: 1, overflow: "auto", maxHeight: "50vh" }}>
+            {messages.length === 0 && (
+              <p className="muted">Диалог общий с Telegram/VS Code (continuum). Можно прикрепить файл.</p>
+            )}
             {messages.map((m, i) => (
               <div key={i} className="panel" style={{ background: m.role === "user" ? "#0e1626" : "#13231f" }}>
                 <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>{m.role}</div>
                 <div style={{ whiteSpace: "pre-wrap", fontFamily: "var(--mono)", fontSize: 14 }}>{m.content}</div>
+                {m.footer && (
+                  <div className="muted" style={{ fontSize: 11, marginTop: 8 }}>{m.footer}</div>
+                )}
               </div>
             ))}
           </div>
+          {fileNote && (
+            <pre className="muted" style={{ margin: 0, fontSize: 12, whiteSpace: "pre-wrap" }}>{fileNote}</pre>
+          )}
           <form className="row" onSubmit={sendChat}>
+            <label className="secondary" style={{ padding: "0.45rem 0.7rem", cursor: "pointer" }}>
+              📎
+              <input
+                type="file"
+                style={{ display: "none" }}
+                onChange={(e) => void onFile(e.target.files?.[0] || null)}
+              />
+            </label>
             <input
               value={input}
               onChange={(e) => setInput(e.target.value)}
@@ -285,23 +517,15 @@ export default function HomePage() {
             <p className="muted" style={{ margin: 0, fontSize: 13 }}>
               Бот: <code>@YOUR_HUB_BOT</code>
               <br />
-              1) Нажмите кнопку → получите код
-              <br />
-              2) В боте: <code>/link КОД</code>
+              1) Код → 2) <code>/link КОД</code>
             </p>
             <button type="button" onClick={() => void getTelegramLinkCode()}>
               Получить код привязки
             </button>
             {tgCode && (
-              <div
-                className="panel"
-                style={{ background: "#0e1626", fontFamily: "var(--mono)", fontSize: 18 }}
-              >
+              <div className="panel" style={{ background: "#0e1626", fontFamily: "var(--mono)", fontSize: 18 }}>
                 <div className="muted" style={{ fontSize: 12 }}>код (~{tgHint})</div>
                 <div style={{ userSelect: "all", letterSpacing: 1 }}>{tgCode}</div>
-                <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>
-                  Отправьте боту: /link {tgCode}
-                </div>
               </div>
             )}
           </div>
@@ -309,8 +533,7 @@ export default function HomePage() {
             <div className="panel stack">
               <strong>Operator Mode</strong>
               <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-                Включите перед SSH/docker с Telegram или Web. Пароль из формы входа, TTL 60 мин.
-                Не вставляйте пароли серверов в чат — ключи на Hub.
+                SSH/docker. Пароль из формы входа, TTL 60 мин.
               </p>
               <button type="button" className="secondary" onClick={() => void toggleOperator()}>
                 {operatorOn ? "Disable" : "Enable"}

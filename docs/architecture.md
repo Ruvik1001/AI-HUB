@@ -83,9 +83,30 @@ flowchart LR
 | `llm` | LiteLLM client, tiers, budgets, usage |
 | `memory` | memory items + Working Profile |
 | `mcp_manager` | catalog, grants, safe invoke |
-| `skills` / `agents` | catalogs + LangGraph graphs |
+| `skills` / `agents` | catalogs, tools (web/http/docs/ssh/local), playbooks |
 | `projects` / `tasks` | project modes + task FSM |
 | `channels` | web ↔ telegram ↔ vscode continuum |
 | `privacy` | redaction, path allowlists |
+| `voice` | STT/TTS |
+
+## API layout (`apps/api`)
+
+Not a mono-file. Thin entry + domain routers + services:
+
+```
+apps/api/src/ai_hub_api/
+  main.py              # entry: create_app()
+  factory.py           # lifespan, middleware, router includes
+  state.py             # shared catalogs / link codes
+  deps.py / schemas.py
+  services/
+    chat.py            # orchestration (tools, prefs, continuum)
+    text_safety.py
+  routers/
+    health.py auth.py agents.py chat.py
+    memory.py projects.py tasks.py mcp.py
+    operator.py usage.py secrets.py
+    telegram.py devices.py
+```
 
 See also: [deploy](deploy.md), [agents](agents.md), [privacy](privacy.md), [cost](cost.md).

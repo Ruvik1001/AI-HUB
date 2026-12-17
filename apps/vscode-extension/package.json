@@ -1,28 +1,59 @@
 {
   "name": "ai-hub-factory",
   "displayName": "AI Hub Factory",
-  "description": "Privacy-first chat bridge to your AI Hub instance",
-  "version": "0.1.0",
+  "description": "Hub continuum chat + PC bridge for AI Hub Factory",
+  "version": "0.3.1",
   "publisher": "ai-hub-factory",
   "engines": { "vscode": "^1.90.0" },
+  "os": ["win32", "linux"],
   "categories": ["Other"],
-  "activationEvents": ["onCommand:aihub.chat", "onCommand:aihub.attachWorkspace"],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "main": "./out/extension.js",
   "contributes": {
     "commands": [
-      { "command": "aihub.chat", "title": "AI Hub: Open Chat" },
+      { "command": "aihub.chat", "title": "AI Hub: Chat" },
+      { "command": "aihub.newChat", "title": "AI Hub: New Chat" },
+      { "command": "aihub.chats", "title": "AI Hub: Switch Chat" },
+      { "command": "aihub.prefs", "title": "AI Hub: Prefs (model/think/mode)" },
+      { "command": "aihub.usage", "title": "AI Hub: Usage" },
+      { "command": "aihub.operator", "title": "AI Hub: Operator Mode" },
       { "command": "aihub.attachWorkspace", "title": "AI Hub: Attach Workspace" },
-      { "command": "aihub.privacyPreview", "title": "AI Hub: Preview Context Privacy" }
+      { "command": "aihub.privacyPreview", "title": "AI Hub: Preview Context Privacy" },
+      { "command": "aihub.startBridge", "title": "AI Hub: Start PC Bridge" }
     ],
     "configuration": {
       "title": "AI Hub Factory",
       "properties": {
         "aihub.apiUrl": { "type": "string", "default": "http://localhost:8000" },
         "aihub.token": { "type": "string", "default": "" },
+        "aihub.pollJobs": { "type": "boolean", "default": true },
+        "aihub.sessionMode": {
+          "type": "string",
+          "enum": ["ask", "plan", "agent", "debug", "multitask"],
+          "default": "ask"
+        },
+        "aihub.modelPref": {
+          "type": "string",
+          "enum": ["auto", "nano", "cheap", "standard", "strong"],
+          "default": "auto"
+        },
+        "aihub.thinking": {
+          "type": "string",
+          "enum": ["auto", "minimal", "low", "medium", "high"],
+          "default": "auto"
+        },
         "aihub.uploadMode": {
           "type": "string",
           "enum": ["none", "snippets", "opt_in_memory"],
           "default": "snippets"
+        },
+        "aihub.shell": {
+          "type": "string",
+          "enum": ["auto", "powershell", "cmd", "bash", "sh"],
+          "default": "auto",
+          "description": "Shell for local_run: auto = PowerShell on Windows, bash on Linux/Ubuntu"
         }
       }
     }
@@ -33,6 +64,7 @@
   },
   "devDependencies": {
     "@types/vscode": "^1.90.0",
+    "@types/node": "^20.0.0",
     "typescript": "^5.6.3"
   }
 }

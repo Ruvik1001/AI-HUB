@@ -40,8 +40,16 @@ services:
       HUB_CONFIG_PATH: /instance/hub.yaml
       LLM_MOCK: "0"
       CORS_ORIGINS: ${CORS_ORIGINS:-*}
+      VOICE_MODELS_DIR: /data/voice-models
+      WHISPER_MODEL: ${WHISPER_MODEL:-small}
+      WHISPER_DEVICE: ${WHISPER_DEVICE:-cpu}
+      WHISPER_COMPUTE_TYPE: ${WHISPER_COMPUTE_TYPE:-int8}
+      PIPER_VOICE: ${PIPER_VOICE:-ru_RU-dmitri-medium}
+      HUB_FILES_DIR: /data/hub-files
     volumes:
       - ../../instances/${HUB_INSTANCE:-team}:/instance:ro
+      - aihub_voice_models:/data/voice-models
+      - aihub_hub_files:/data/hub-files
     ports:
       - "${API_PORT:-8100}:8000"
     depends_on:
@@ -90,3 +98,5 @@ services:
 
 volumes:
   aihub_pgdata:
+  aihub_voice_models:
+  aihub_hub_files:

@@ -1,85 +1,394 @@
 import * as vscode from "vscode";
+import * as fs from "fs";
+import * as path from "path";
+import { pathLooksSensitive, resolveInWorkspace } from "./paths";
+import { deviceMeta, runShellCommand, type ShellPref } from "./shell";
 
-const DENY = [".env", ".pem", "secrets"];
+const CONV_KEY = "aihub.conversationId";
+const EXT_VERSION = "0.3.1";
+
+function cfg() {
+  return vscode.workspace.getConfiguration("aihub");
+}
+
+function apiUrl(): string {
+  return (cfg().get<string>("apiUrl") || "http://localhost:8000").replace(/\/$/, "");
+}
+
+function token(): string {
+  return cfg().get<string>("token") || "";
+}
+
+function workspaceRoot(): string | undefined {
+  return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+}
+
+function shellPref(): ShellPref {
+  return (cfg().get<string>("shell") as ShellPref) || "auto";
+}
+
+function resolveSafe(p: string): string {
+  const root = workspaceRoot();
+  if (!root) throw new Error("No workspace folder");
+  return resolveInWorkspace(p, root);
+}
+
+async function api(method: string, pathName: string, body?: unknown): Promise<any> {
+  const res = await fetch(`${apiUrl()}${pathName}`, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token()}`,
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error((data as any).detail || res.statusText || `HTTP ${res.status}`);
+  }
+  return data;
+}
+
+function ensureToken(): boolean {
+  if (token()) return true;
+  void vscode.window.showErrorMessage("Set aihub.token in Settings (JWT from Web login).");
+  return false;
+}
+
+function currentDeviceMeta() {
+  return deviceMeta(workspaceRoot(), shellPref(), EXT_VERSION);
+}
+
+async function runLocalTool(tool: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const root = workspaceRoot() || "";
+  const meta = currentDeviceMeta();
+  try {
+    if (tool === "local_list") {
+      const dir = resolveSafe(String(args.path || "."));
+      const entries = fs.readdirSync(dir, { withFileTypes: true }).slice(0, 200);
+      return {
+        ok: true,
+        path: dir,
+        os: meta.os,
+        entries: entries.map((e) => ({ name: e.name, dir: e.isDirectory() })),
+      };
+    }
+    if (tool === "local_read") {
+      const filePath = resolveSafe(String(args.path || ""));
+      const maxChars = Number(args.max_chars || 12000);
+      const text = fs.readFileSync(filePath, "utf8");
+      return {
+        ok: true,
+        path: filePath,
+        os: meta.os,
+        text: text.slice(0, maxChars) + (text.length > maxChars ? "…[truncated]" : ""),
+        chars: text.length,
+      };
+    }
+    if (tool === "local_write") {
+      const filePath = resolveSafe(String(args.path || ""));
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      fs.writeFileSync(filePath, String(args.content ?? ""), "utf8");
+      return {
+        ok: true,
+        path: filePath,
+        os: meta.os,
+        bytes: Buffer.byteLength(String(args.content ?? ""), "utf8"),
+      };
+    }
+    if (tool === "local_run") {
+      const command = String(args.command || "").trim();
+      if (!command) return { ok: false, error: "empty command", os: meta.os };
+      const timeout = Math.min(Number(args.timeout_sec || 60), 180) * 1000;
+      const out = await runShellCommand(command, {
+        cwd: root,
+        timeoutMs: timeout,
+        shellPref: shellPref(),
+      });
+      return {
+        ok: !out.exit_hint || out.exit_hint === "0",
+        command,
+        cwd: root,
+        os: meta.os,
+        shell: out.shell,
+        shell_kind: out.kind,
+        stdout: String(out.stdout).slice(-12000),
+        stderr: String(out.stderr).slice(-4000),
+        exit: out.exit_hint || "0",
+      };
+    }
+    return { ok: false, error: `unknown tool ${tool}`, os: meta.os };
+  } catch (err: any) {
+    return { ok: false, error: String(err?.message || err), os: meta.os };
+  }
+}
+
+let pollTimer: NodeJS.Timeout | undefined;
+let polling = false;
+let output: vscode.OutputChannel | undefined;
+
+function log(line: string) {
+  if (!output) output = vscode.window.createOutputChannel("AI Hub");
+  output.appendLine(line);
+  output.show(true);
+}
+
+async function pollOnce() {
+  if (polling || !token()) return;
+  polling = true;
+  try {
+    const data = await api("POST", "/api/v1/devices/jobs/poll", {
+      device: currentDeviceMeta(),
+    });
+    const job = data?.job;
+    if (!job?.id) return;
+    const result = await runLocalTool(job.tool, job.args || {});
+    await api("POST", `/api/v1/devices/jobs/${job.id}/result`, {
+      ok: !!result.ok,
+      result,
+    });
+  } catch {
+    // Hub offline / auth — quiet
+  } finally {
+    polling = false;
+  }
+}
+
+function startPolling() {
+  stopPolling();
+  if (!cfg().get<boolean>("pollJobs", true)) return;
+  pollTimer = setInterval(() => {
+    void pollOnce();
+  }, 2500);
+  void pollOnce();
+}
+
+function stopPolling() {
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = undefined;
+}
 
 export function activate(context: vscode.ExtensionContext) {
+  startPolling();
+  context.subscriptions.push({ dispose: stopPolling });
+  output = vscode.window.createOutputChannel("AI Hub");
+  context.subscriptions.push(output);
+
+  const getConv = () => context.workspaceState.get<string>(CONV_KEY);
+  const setConv = (id: string | undefined) => context.workspaceState.update(CONV_KEY, id);
+
   context.subscriptions.push(
     vscode.commands.registerCommand("aihub.chat", async () => {
-      const cfg = vscode.workspace.getConfiguration("aihub");
-      const apiUrl = cfg.get<string>("apiUrl") || "http://localhost:8000";
-      const token = cfg.get<string>("token") || "";
-      const question = await vscode.window.showInputBox({ prompt: "Ask AI Hub" });
+      if (!ensureToken()) return;
+      const question = await vscode.window.showInputBox({
+        prompt: "Ask AI Hub (continuum with Web/Telegram)",
+        placeHolder: "Message…",
+      });
       if (!question) return;
       const editor = vscode.window.activeTextEditor;
       const selection = editor?.document.getText(editor.selection) || "";
-      const path = editor?.document.fileName || "";
-      if (DENY.some((d) => path.toLowerCase().includes(d))) {
+      const filePath = editor?.document.fileName || "";
+      if (pathLooksSensitive(filePath)) {
         vscode.window.showWarningMessage("Blocked sensitive path from context.");
         return;
       }
-      const res = await fetch(`${apiUrl}/api/v1/chat`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          message: selection ? `${question}\n\n\`\`\`\n${selection.slice(0, 2000)}\n\`\`\`` : question,
-          session_mode: "ask",
-          channel: "vscode",
-        }),
-      });
-      const data = (await res.json()) as { reply?: string; detail?: string };
-      vscode.window.showInformationMessage(data.reply || data.detail || "No reply");
+      const mode = cfg().get<string>("sessionMode") || "ask";
+      const modelPref = cfg().get<string>("modelPref") || "auto";
+      const thinking = cfg().get<string>("thinking") || "auto";
+      try {
+        await vscode.window.withProgress(
+          { location: vscode.ProgressLocation.Notification, title: "AI Hub…", cancellable: false },
+          async () => {
+            const data = await api("POST", "/api/v1/chat", {
+              conversation_id: getConv() || null,
+              message: selection ? `${question}\n\n\`\`\`\n${selection.slice(0, 4000)}\n\`\`\`` : question,
+              session_mode: mode,
+              channel: "vscode",
+              auto_route: true,
+              model_tier: modelPref === "auto" ? null : modelPref,
+              thinking_level: thinking === "auto" ? null : thinking,
+            });
+            if (data.conversation_id) await setConv(String(data.conversation_id));
+            const footer = data.usage_footer ? `\n\n${data.usage_footer}` : "";
+            log(`\n—— you ——\n${question}\n\n—— hub [${data.tier || "?"}] ——\n${data.reply || data.detail || "No reply"}${footer}\n`);
+            const preview = String(data.reply || "").slice(0, 180);
+            vscode.window.showInformationMessage(preview + (String(data.reply || "").length > 180 ? "…" : ""));
+          }
+        );
+      } catch (err: any) {
+        vscode.window.showErrorMessage(String(err?.message || err));
+      }
     }),
+
+    vscode.commands.registerCommand("aihub.newChat", async () => {
+      if (!ensureToken()) return;
+      try {
+        const mode = cfg().get<string>("sessionMode") || "ask";
+        const c = await api("POST", "/api/v1/conversations", {
+          title: `VS Code ${new Date().toISOString().slice(0, 16)}`,
+          session_mode: mode,
+        });
+        await setConv(String(c.id));
+        vscode.window.showInformationMessage(`New chat: ${c.title || c.id}`);
+      } catch (err: any) {
+        vscode.window.showErrorMessage(String(err?.message || err));
+      }
+    }),
+
+    vscode.commands.registerCommand("aihub.chats", async () => {
+      if (!ensureToken()) return;
+      try {
+        const list = (await api("GET", "/api/v1/conversations")) as Array<{ id: string; title: string }>;
+        if (!list.length) {
+          vscode.window.showInformationMessage("No chats yet");
+          return;
+        }
+        const pick = await vscode.window.showQuickPick(
+          list.map((c) => ({ label: c.title || c.id.slice(0, 8), description: c.id, id: c.id })),
+          { placeHolder: "Switch continuum chat" }
+        );
+        if (!pick) return;
+        await setConv(pick.id);
+        vscode.window.showInformationMessage(`Active chat: ${pick.label}`);
+      } catch (err: any) {
+        vscode.window.showErrorMessage(String(err?.message || err));
+      }
+    }),
+
+    vscode.commands.registerCommand("aihub.prefs", async () => {
+      if (!ensureToken()) return;
+      try {
+        const prefs = await api("GET", "/api/v1/me/prefs");
+        const model = await vscode.window.showQuickPick(
+          ["auto", "nano", "cheap", "standard", "strong"],
+          { placeHolder: `Model (now: ${prefs.preferred_model_tier})` }
+        );
+        const think = await vscode.window.showQuickPick(
+          ["auto", "minimal", "low", "medium", "high"],
+          { placeHolder: `Think (now: ${prefs.thinking_level})` }
+        );
+        const mode = await vscode.window.showQuickPick(
+          ["ask", "plan", "agent", "debug", "multitask"],
+          { placeHolder: `Mode (now: ${prefs.default_session_mode})` }
+        );
+        const patch: Record<string, string> = {};
+        if (model) patch.preferred_model_tier = model;
+        if (think) patch.thinking_level = think;
+        if (mode) patch.default_session_mode = mode;
+        if (!Object.keys(patch).length) return;
+        const updated = await api("PUT", "/api/v1/me/prefs", patch);
+        await cfg().update("sessionMode", updated.default_session_mode, vscode.ConfigurationTarget.Global);
+        await cfg().update("modelPref", updated.preferred_model_tier, vscode.ConfigurationTarget.Global);
+        await cfg().update("thinking", updated.thinking_level, vscode.ConfigurationTarget.Global);
+        vscode.window.showInformationMessage(
+          `Prefs: model=${updated.preferred_model_tier} think=${updated.thinking_level} mode=${updated.default_session_mode}`
+        );
+      } catch (err: any) {
+        vscode.window.showErrorMessage(String(err?.message || err));
+      }
+    }),
+
+    vscode.commands.registerCommand("aihub.usage", async () => {
+      if (!ensureToken()) return;
+      try {
+        const u = await api("GET", "/api/v1/usage/summary");
+        const msg =
+          `Day $${Number(u.daily_spend).toFixed(4)} / ${u.limits?.daily_usd}\n` +
+          `Month $${Number(u.monthly_spend).toFixed(4)} / ${u.limits?.monthly_usd}\n` +
+          `Hub $${Number(u.hub_monthly_spend).toFixed(4)} / ${u.limits?.hub_monthly_usd}`;
+        log(`\n—— usage ——\n${msg}\n`);
+        vscode.window.showInformationMessage(msg.replace(/\n/g, " · "));
+      } catch (err: any) {
+        vscode.window.showErrorMessage(String(err?.message || err));
+      }
+    }),
+
+    vscode.commands.registerCommand("aihub.operator", async () => {
+      if (!ensureToken()) return;
+      const action = await vscode.window.showQuickPick(["enable", "disable", "status"], {
+        placeHolder: "Operator Mode",
+      });
+      if (!action) return;
+      try {
+        if (action === "status") {
+          const me = await api("GET", "/api/v1/me");
+          const st = await api("GET", "/api/v1/devices/status");
+          const osLabel = st.device?.os ? ` · OS=${st.device.os}` : "";
+          vscode.window.showInformationMessage(
+            `Operator=${me.operator_mode_enabled ? "ON" : "OFF"} · PC bridge=${st.online ? "online" : "offline"}${osLabel}`
+          );
+          return;
+        }
+        if (action === "disable") {
+          await api("POST", "/api/v1/operator/disable");
+          vscode.window.showInformationMessage("Operator Mode OFF");
+          return;
+        }
+        const password = await vscode.window.showInputBox({
+          prompt: "Hub login password (not SSH)",
+          password: true,
+        });
+        if (!password) return;
+        await api("POST", "/api/v1/operator/enable", { password, ttl_minutes: 60 });
+        vscode.window.showInformationMessage("Operator Mode ON (60m)");
+      } catch (err: any) {
+        vscode.window.showErrorMessage(String(err?.message || err));
+      }
+    }),
+
     vscode.commands.registerCommand("aihub.attachWorkspace", async () => {
-      const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+      if (!ensureToken()) return;
+      const folder = workspaceRoot();
       if (!folder) {
         vscode.window.showErrorMessage("No workspace folder");
         return;
       }
-      const cfg = vscode.workspace.getConfiguration("aihub");
-      const apiUrl = cfg.get<string>("apiUrl") || "http://localhost:8000";
-      const token = cfg.get<string>("token") || "";
       const name = await vscode.window.showInputBox({ prompt: "Project name", value: "local-workspace" });
-      await fetch(`${apiUrl}/api/v1/projects`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
+      try {
+        await api("POST", "/api/v1/projects", {
           name: name || "local-workspace",
           mode: "local",
           local_alias: folder,
-          upload_mode: cfg.get("uploadMode") || "snippets",
-        }),
-      });
-      vscode.window.showInformationMessage(`Attached local project (metadata only): ${folder}`);
+          upload_mode: cfg().get("uploadMode") || "snippets",
+        });
+        vscode.window.showInformationMessage(`Attached local project (metadata only): ${folder}`);
+      } catch (err: any) {
+        vscode.window.showErrorMessage(String(err?.message || err));
+      }
     }),
+
     vscode.commands.registerCommand("aihub.privacyPreview", async () => {
-      const cfg = vscode.workspace.getConfiguration("aihub");
-      const apiUrl = cfg.get<string>("apiUrl") || "http://localhost:8000";
-      const token = cfg.get<string>("token") || "";
+      if (!ensureToken()) return;
       const editor = vscode.window.activeTextEditor;
       if (!editor) return;
-      const path = editor.document.fileName;
-      const content = editor.document.getText().slice(0, 1500);
-      const res = await fetch(`${apiUrl}/api/v1/bridge/preview`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          allow_roots: [vscode.workspace.workspaceFolders?.[0]?.uri.fsPath].filter(Boolean),
-          snippets: [{ path, content }],
-        }),
-      });
-      const data = await res.json();
-      vscode.window.showInformationMessage(`Privacy preview chars: ${JSON.stringify(data.total_chars)}`);
+      try {
+        const data = await api("POST", "/api/v1/bridge/preview", {
+          allow_roots: [workspaceRoot()].filter(Boolean),
+          snippets: [{ path: editor.document.fileName, content: editor.document.getText().slice(0, 1500) }],
+        });
+        vscode.window.showInformationMessage(`Privacy preview chars: ${JSON.stringify(data.total_chars)}`);
+      } catch (err: any) {
+        vscode.window.showErrorMessage(String(err?.message || err));
+      }
+    }),
+
+    vscode.commands.registerCommand("aihub.startBridge", async () => {
+      startPolling();
+      if (!ensureToken()) return;
+      try {
+        const st = await api("GET", "/api/v1/devices/status");
+        const meta = currentDeviceMeta();
+        const detail = st.online
+          ? `online · ${meta.os}/${meta.shell_kind}`
+          : `polling · ${meta.os}/${meta.shell_kind} (Hub sees you after ~3s)`;
+        vscode.window.showInformationMessage(`AI Hub PC bridge: ${detail}`);
+      } catch (err: any) {
+        vscode.window.showWarningMessage(`Bridge polling on; Hub check failed: ${err?.message || err}`);
+      }
     })
   );
 }
 
-export function deactivate() {}
+export function deactivate() {
+  stopPolling();
+}
