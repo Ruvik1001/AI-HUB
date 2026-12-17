@@ -87,15 +87,20 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       id: string;
       title: string;
       session_mode?: string;
+      active?: boolean;
     }>;
+    const sticky = list.find((c) => c.active);
+    const activeId = sticky ? String(sticky.id) : this.host.getConv() || null;
+    if (activeId) await this.host.setConv(activeId);
     this.post({
       type: "chats",
       chats: list.map((c) => ({
         id: String(c.id),
-        title: c.title || String(c.id).slice(0, 8),
+        title: `${c.active ? "★ " : ""}${c.title || String(c.id).slice(0, 8)}`,
         mode: c.session_mode || "",
+        active: !!c.active,
       })),
-      activeId: this.host.getConv() || null,
+      activeId,
     });
   }
 
@@ -160,6 +165,14 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     }
     if (type === "deliver") {
       await this.deliverToDevice(String(msg.text || ""));
+      return;
+    }
+    if (type === "deleteChat") {
+      await this.deleteChat();
+      return;
+    }
+    if (type === "context") {
+      await this.showContext();
       return;
     }
     if (type === "setPrefs") {
@@ -249,6 +262,62 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         text:
           `✅ Пользователь создан\nemail: ${data.email}\npassword: ${data.password}\nrole: ${data.role}\n` +
           `Передайте пароль один раз.`,
+      });
+    } catch (err: any) {
+      this.post({ type: "status", text: String(err?.message || err), error: true });
+    }
+  }
+
+  private async deleteChat() {
+    if (!ensureToken()) return;
+    const id = this.host.getConv();
+    if (!id) {
+      this.post({ type: "status", text: "Нет активного чата", error: true });
+      return;
+    }
+    const ok = await vscode.window.showWarningMessage(
+      "Удалить активный чат? История и summary этого чата пропадут.",
+      { modal: true },
+      "Удалить"
+    );
+    if (ok !== "Удалить") return;
+    try {
+      const data = await api("DELETE", `/api/v1/conversations/${id}`);
+      await this.host.setConv(undefined);
+      this.post({ type: "system", text: `🗑 Удалён: ${data.title || id}` });
+      await this.refreshChats();
+      const list = (await api("GET", "/api/v1/conversations")) as Array<{
+        id: string;
+        active?: boolean;
+      }>;
+      const next = list.find((c) => c.active) || list[0];
+      if (next) await this.loadConversation(String(next.id));
+      else this.post({ type: "ready", conversationId: null, title: "Нет чатов" });
+    } catch (err: any) {
+      this.post({ type: "status", text: String(err?.message || err), error: true });
+    }
+  }
+
+  private async showContext() {
+    if (!ensureToken()) return;
+    const id = this.host.getConv();
+    if (!id) {
+      this.post({ type: "status", text: "Нет активного чата", error: true });
+      return;
+    }
+    try {
+      const data = await api("GET", `/api/v1/conversations/${id}/context`);
+      const preview = (data.uncompressed_preview || []).slice(-10).join("\n");
+      const summary = (data.summary || "(пусто)").slice(0, 1200);
+      this.post({
+        type: "system",
+        text:
+          `Контекст «${data.title}»\n` +
+          `Заполненность: ${data.fill_pct}% (hot ${data.hot_count}/${data.hot_window}, ` +
+          `compact≈${data.compact_trigger}${data.will_compact_soon ? ", скоро сжатие" : ""})\n` +
+          `Summary chars: ${data.summary_chars}\n\n` +
+          `Uncompressed:\n${preview || "(пусто)"}\n\n` +
+          `Summary:\n${summary}`,
       });
     } catch (err: any) {
       this.post({ type: "status", text: String(err?.message || err), error: true });
@@ -359,8 +428,11 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
           "/new [название] — новый чат\n" +
           "/rename имя — переименовать\n" +
           "/send текст — на это устройство\n" +
-          "/invite email [password] — новый пользователь (owner/admin)\n" +
-          "/usage · /prefs · /operator [on|off|status] · /bridge · /help",
+          "/invite email [password] — новый пользователь\n" +
+          "/delete — удалить активный чат\n" +
+          "/context — заполненность + uncompressed + summary\n" +
+          "/users · /user block|unblock|password|delete email …\n" +
+          "/usage · /prefs · /operator · /bridge · /help",
       });
       return;
     }
@@ -393,6 +465,74 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         return;
       }
       await this.inviteUser(parts[0], parts[1]);
+      return;
+    }
+    if (c === "delete" || c === "del" || c === "rm") {
+      await this.deleteChat();
+      return;
+    }
+    if (c === "context" || c === "ctx") {
+      await this.showContext();
+      return;
+    }
+    if (c === "users") {
+      try {
+        const rows = (await api("GET", "/api/v1/users")) as Array<{
+          email: string;
+          role: string;
+          is_active: boolean;
+          display_name: string;
+        }>;
+        this.post({
+          type: "system",
+          text: rows
+            .map((u) => `${u.is_active ? "✅" : "🚫"} ${u.email} · ${u.role} · ${u.display_name}`)
+            .join("\n"),
+        });
+      } catch (err: any) {
+        this.post({ type: "status", text: String(err?.message || err), error: true });
+      }
+      return;
+    }
+    if (c === "user") {
+      const parts = arg.trim().split(/\s+/);
+      const act = (parts[0] || "").toLowerCase();
+      const email = parts[1] || "";
+      if (!email) {
+        this.post({
+          type: "system",
+          text: "/user block|unblock|password|delete email [NEWPASS]",
+        });
+        return;
+      }
+      try {
+        if (act === "delete" || act === "del") {
+          const list = (await api("GET", "/api/v1/users")) as Array<{ id: string; email: string }>;
+          const hit = list.find((u) => u.email.toLowerCase() === email.toLowerCase());
+          if (!hit) throw new Error("user not found");
+          await api("DELETE", `/api/v1/users/${hit.id}`);
+          this.post({ type: "system", text: `🗑 Удалён ${email}` });
+          return;
+        }
+        if (act === "block" || act === "unblock" || act === "password" || act === "pass") {
+          const list = (await api("GET", "/api/v1/users")) as Array<{ id: string; email: string }>;
+          const hit = list.find((u) => u.email.toLowerCase() === email.toLowerCase());
+          if (!hit) throw new Error("user not found");
+          const patch: Record<string, unknown> = {};
+          if (act === "block") patch.is_active = false;
+          if (act === "unblock") patch.is_active = true;
+          if (act === "password" || act === "pass") {
+            if (!parts[2] || parts[2].length < 8) throw new Error("password min 8");
+            patch.password = parts[2];
+          }
+          await api("PATCH", `/api/v1/users/${hit.id}`, patch);
+          this.post({ type: "system", text: `OK ${act} ${email}` });
+          return;
+        }
+        this.post({ type: "system", text: "block|unblock|password|delete" });
+      } catch (err: any) {
+        this.post({ type: "status", text: String(err?.message || err), error: true });
+      }
       return;
     }
     if (c === "bridge") {
@@ -557,7 +697,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     font-size: 11px; line-height: 1.3; word-break: break-word;
   }
   .chat-item:hover { background: var(--listHover); }
-  .chat-item.active { background: var(--listActive); color: var(--listActiveFg); }
+  .chat-item.active { background: var(--listActive); color: var(--listActiveFg); font-weight: 600; }
   .main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   #title {
     padding: 6px 10px; font-size: 11px; color: var(--muted);
@@ -634,18 +774,20 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     <button class="ghost" id="btnUsage">$</button>
     <button class="ghost" id="btnOp">Op</button>
     <button class="ghost" id="btnRename" title="Rename">✎</button>
+    <button class="ghost" id="btnDelete" title="Delete chat">🗑</button>
+    <button class="ghost" id="btnContext" title="Context">ctx</button>
     <button class="ghost" id="btnBridge" title="Bridge">PC</button>
     <button class="ghost" id="btnRefresh">↻</button>
   </div>
   <div id="help">
     <b>Команды панели</b> (и slash в поле ввода)<br/>
-    /chats — список чатов (общий с Telegram)<br/>
-    /new [название] — новый чат<br/>
-    /rename имя — переименовать (видно в TG)<br/>
-    /send текст — прислать на это устройство<br/>
-    /invite email [password] — новый пользователь Hub<br/>
-    /usage · /prefs · /operator · /bridge · /help<br/>
-    История и ★-чат синхронизируются с Web/Telegram.
+    /chats — список (★ = sticky, общий с TG)<br/>
+    /new Название — новый чат с именем<br/>
+    /rename имя · /delete — переименовать / удалить<br/>
+    /context — заполненность + uncompressed + summary<br/>
+    /send текст — на это устройство<br/>
+    /invite · /users · /user block|unblock|password|delete<br/>
+    /usage · /prefs · /operator · /bridge · /help
   </div>
   <div class="body">
     <aside id="chats"></aside>
@@ -746,6 +888,8 @@ document.getElementById('btnRefresh').onclick = () => vscode.postMessage({ type:
 document.getElementById('btnUsage').onclick = () => vscode.postMessage({ type: 'usage' });
 document.getElementById('btnOp').onclick = () => vscode.postMessage({ type: 'operator', action: 'status' });
 document.getElementById('btnRename').onclick = () => vscode.postMessage({ type: 'rename', title: '' });
+document.getElementById('btnDelete').onclick = () => vscode.postMessage({ type: 'deleteChat' });
+document.getElementById('btnContext').onclick = () => vscode.postMessage({ type: 'context' });
 document.getElementById('btnBridge').onclick = () => vscode.postMessage({ type: 'slash', cmd: 'bridge' });
 document.getElementById('btnHelp').onclick = () => document.getElementById('help').classList.toggle('open');
 document.getElementById('btnChats').onclick = () => {

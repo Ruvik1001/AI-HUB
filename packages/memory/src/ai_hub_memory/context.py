@@ -165,6 +165,39 @@ class DialogContextService:
         item = await self.mem._find_by_key(SUMMARY_SCOPE, _summary_key(conversation_id), None)
         return (item.content if item else "") or ""
 
+    async def context_status(self, conversation_id: uuid.UUID) -> dict:
+        """Hot window + rolling summary fill for UI/Telegram /context."""
+        rows = await self._load_messages(
+            conversation_id, limit=max(HOT_WINDOW, COMPACT_TRIGGER) + 5
+        )
+        hot = rows[-HOT_WINDOW:] if rows else []
+        summary = await self.get_summary(conversation_id)
+        total = len(rows)
+        fill = min(100, int(round(100 * total / max(COMPACT_TRIGGER, 1))))
+        lines: list[str] = []
+        for m in hot:
+            role = (m.role or "?")[:3]
+            text = (m.content or "").replace("\n", " ").strip()
+            if len(text) > 180:
+                text = text[:180] + "…"
+            lines.append(f"{role}: {text}")
+        return {
+            "conversation_id": str(conversation_id),
+            "hot_window": HOT_WINDOW,
+            "compact_trigger": COMPACT_TRIGGER,
+            "message_count": total,
+            "hot_count": len(hot),
+            "fill_pct": fill,
+            "will_compact_soon": total >= max(COMPACT_TRIGGER - 2, 1),
+            "summary_chars": len(summary or ""),
+            "summary": (summary or "")[:2500],
+            "uncompressed_preview": lines,
+            "note": (
+                "uncompressed = последние реплики в горячем окне до сжатия; "
+                "summary = уже сжатая память этого чата; knowledge — отдельно (/memory)."
+            ),
+        }
+
     async def save_summary(self, conversation_id: uuid.UUID, text: str) -> None:
         await self.mem.upsert(
             scope=SUMMARY_SCOPE,

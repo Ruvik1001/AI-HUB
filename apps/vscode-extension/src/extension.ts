@@ -7,7 +7,7 @@ import { pathLooksSensitive, resolveInWorkspace } from "./paths";
 import { deviceMeta, runShellCommand, type ShellPref } from "./shell";
 
 const CONV_KEY = "aihub.conversationId";
-const EXT_VERSION = "0.4.2";
+const EXT_VERSION = "0.4.3";
 
 function workspaceRoot(): string | undefined {
   return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;

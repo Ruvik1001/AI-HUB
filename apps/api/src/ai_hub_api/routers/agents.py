@@ -6,6 +6,7 @@ from ai_hub_channels.continuum import ConversationService
 from ai_hub_core.audit import write_audit
 from ai_hub_memory.context import DialogContextService
 from fastapi import APIRouter, Depends, HTTPException, Response
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_hub_api.deps import AuthContext, get_current_user, get_db
@@ -119,6 +120,12 @@ async def list_conversations(
 ) -> list[ConversationOut]:
     svc = ConversationService(session, ctx.hub_id, ctx.user.id)
     items = await svc.list()
+    # Re-read sticky from DB (ctx.user may be stale after activate in another request)
+    from ai_hub_core.models import User as _User
+
+    urow = await session.execute(select(_User).where(_User.id == ctx.user.id))
+    fresh = urow.scalar_one_or_none()
+    sticky = str(fresh.active_conversation_id) if fresh and fresh.active_conversation_id else None
     return [
         ConversationOut(
             id=c.id,
@@ -128,9 +135,27 @@ async def list_conversations(
             model_tier=c.model_tier,
             channel=c.channel,
             created_at=c.created_at,
+            active=sticky == str(c.id),
         )
         for c in items
     ]
+
+
+@router.get("/api/v1/conversations/{conversation_id}/context")
+async def conversation_context(
+    conversation_id: uuid.UUID,
+    ctx: AuthContext = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> dict:
+    svc = ConversationService(session, ctx.hub_id, ctx.user.id)
+    conv = await svc.get(conversation_id)
+    if not conv:
+        raise HTTPException(404, "Conversation not found")
+    stats = await DialogContextService(session, ctx.hub_id, ctx.user.id).context_status(
+        conversation_id
+    )
+    stats["title"] = conv.title
+    return stats
 
 
 @router.get("/api/v1/conversations/{conversation_id}/messages", response_model=list[MessageOut])

@@ -56,6 +56,9 @@ BOT_COMMANDS = [
     BotCommand(command="invite", description="Owner/admin: /invite email [password]"),
     BotCommand(command="send", description="Прислать текст на VS Code: /send …"),
     BotCommand(command="rename", description="Переименовать чат: /rename Новое имя"),
+    BotCommand(command="context", description="Контекст чата: заполненность + uncompressed"),
+    BotCommand(command="users", description="Owner/admin: список пользователей"),
+    BotCommand(command="user", description="Owner/admin: block|unblock|password|delete email"),
 ]
 
 HELP_TEXT = (
@@ -86,7 +89,10 @@ HELP_TEXT = (
     "/status — health API\n"
     "/send текст — отправить на онлайн VS Code / ПК\n"
     "/rename Новое имя — переименовать активный чат (общее с Web/VS Code)\n"
-    "/invite email [password] — owner/admin: создать пользователя Hub\n\n"
+    "/invite email [password] — owner/admin: создать пользователя Hub\n"
+    "/context — заполненность контекста + uncompressed + summary\n"
+    "/users — список аккаунтов\n"
+    "/user block|unblock|password|delete email … — управление аккаунтами\n\n"
     "Owner (управление):\n"
     "/usage [дней] — сводка spend + CSV-файл\n"
     "/active — активные запросы сейчас\n"
@@ -529,6 +535,100 @@ async def cmd_send(message: Message) -> None:
             await message.answer(f"Не удалось: {data.get('error') or data}")
     except Exception as exc:
         await message.answer(f"send failed: {exc}")
+
+
+@dp.message(AllowedUsersFilter(), Command("context"))
+async def cmd_context(message: Message) -> None:
+    try:
+        data = await control(message, "context")
+        preview = data.get("uncompressed_preview") or []
+        summary = (data.get("summary") or "").strip() or "(пусто)"
+        if len(summary) > 1200:
+            summary = summary[:1200] + "…"
+        bar = "█" * (int(data.get("fill_pct") or 0) // 10) + "░" * (
+            10 - int(data.get("fill_pct") or 0) // 10
+        )
+        lines = [
+            f"Контекст: <b>{data.get('title')}</b>",
+            f"Заполненность до сжатия: <b>{data.get('fill_pct')}%</b> [{bar}]",
+            f"Сообщений (скан): {data.get('message_count')} · hot {data.get('hot_count')}/{data.get('hot_window')}",
+            f"Сжатие срабатывает около {data.get('compact_trigger')} реплик"
+            + (" · <b>скоро compact</b>" if data.get("will_compact_soon") else ""),
+            f"Summary chars: {data.get('summary_chars')}",
+            "",
+            "<b>Uncompressed (горячее окно):</b>",
+        ]
+        lines.extend(f"· {x}" for x in preview[-12:])
+        if not preview:
+            lines.append("· (пусто)")
+        lines.extend(["", "<b>Rolling summary:</b>", summary])
+        await message.answer("\n".join(lines), parse_mode="HTML")
+    except Exception as exc:
+        await message.answer(f"context failed: {exc}")
+
+
+@dp.message(AllowedUsersFilter(), Command("users"))
+async def cmd_users(message: Message) -> None:
+    try:
+        data = await control(message, "users")
+        rows = data.get("users") or []
+        lines = ["Пользователи Hub:"]
+        for u in rows:
+            mark = "✅" if u.get("is_active") else "🚫"
+            lines.append(
+                f"{mark} <code>{u.get('email')}</code> · {u.get('role')} · {u.get('display_name')}"
+            )
+        lines.append(
+            "\n/user block email · /user unblock email\n"
+            "/user password email NEWPASS · /user delete email"
+        )
+        await message.answer("\n".join(lines), parse_mode="HTML")
+    except Exception as exc:
+        await message.answer(f"users failed: {exc}")
+
+
+@dp.message(AllowedUsersFilter(), Command("user"))
+async def cmd_user(message: Message) -> None:
+    parts = (message.text or "").split()
+    if len(parts) < 3:
+        await message.answer(
+            "Использование:\n"
+            "/user block email\n"
+            "/user unblock email\n"
+            "/user password email NEWPASS\n"
+            "/user delete email"
+        )
+        return
+    action = parts[1].lower()
+    email = parts[2].strip()
+    try:
+        if action in {"block", "disable"}:
+            data = await control(message, "user_set", email=email, is_active=False)
+            await message.answer(f"🚫 Заблокирован: <code>{data.get('email')}</code>", parse_mode="HTML")
+            return
+        if action in {"unblock", "enable"}:
+            data = await control(message, "user_set", email=email, is_active=True)
+            await message.answer(f"✅ Разблокирован: <code>{data.get('email')}</code>", parse_mode="HTML")
+            return
+        if action in {"password", "pass", "pwd"}:
+            if len(parts) < 4:
+                await message.answer("Нужен пароль: /user password email NEWPASS")
+                return
+            pwd = parts[3]
+            data = await control(message, "user_set", email=email, password=pwd)
+            await message.answer(f"🔑 Пароль обновлён: <code>{data.get('email')}</code>", parse_mode="HTML")
+            try:
+                await message.delete()
+            except Exception:
+                pass
+            return
+        if action in {"delete", "del", "rm"}:
+            data = await control(message, "user_delete", email=email)
+            await message.answer(f"🗑 Удалён: <code>{data.get('deleted')}</code>", parse_mode="HTML")
+            return
+        await message.answer("Неизвестное действие. block|unblock|password|delete")
+    except Exception as exc:
+        await message.answer(f"user failed: {exc}")
 
 
 @dp.message(AllowedUsersFilter(), Command("invite"))

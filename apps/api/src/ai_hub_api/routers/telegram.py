@@ -270,6 +270,106 @@ async def telegram_control(
         await session.commit()
         return {"ok": True, "thinking": level}
 
+    if action == "context":
+        conv_svc = ConversationService(session, settings.hub_id, user.id)
+        ref = str(body.get("ref") or "").strip()
+        conv = await conv_svc.find_by_ref(ref) if ref else None
+        if not conv and user.active_conversation_id:
+            conv = await conv_svc.get(user.active_conversation_id)
+        if not conv:
+            raise HTTPException(404, "Нет активного чата. /chat new Тема")
+        stats = await DialogContextService(session, settings.hub_id, user.id).context_status(
+            conv.id
+        )
+        stats["title"] = conv.title
+        return stats
+
+    if action == "users":
+        if user.role not in {Role.OWNER, Role.ADMIN}:
+            raise HTTPException(403, "Только owner/admin")
+        result = await session.execute(
+            select(User).where(User.hub_id == settings.hub_id).order_by(User.created_at.asc())
+        )
+        rows = list(result.scalars().all())
+        return {
+            "ok": True,
+            "users": [
+                {
+                    "id": str(u.id),
+                    "email": u.email,
+                    "display_name": u.display_name,
+                    "role": u.role.value,
+                    "is_active": bool(u.is_active),
+                }
+                for u in rows
+            ],
+        }
+
+    if action == "user_set":
+        if user.role not in {Role.OWNER, Role.ADMIN}:
+            raise HTTPException(403, "Только owner/admin")
+        from ai_hub_core.auth import hash_password
+
+        email = str(body.get("email") or "").strip().lower()
+        if not email:
+            raise HTTPException(400, "email required")
+        result = await session.execute(
+            select(User).where(User.hub_id == settings.hub_id, User.email == email)
+        )
+        target = result.scalar_one_or_none()
+        if not target:
+            raise HTTPException(404, f"User not found: {email}")
+        if target.id == user.id and body.get("is_active") is False:
+            raise HTTPException(400, "Cannot disable yourself")
+        if target.role == Role.OWNER and user.role != Role.OWNER:
+            raise HTTPException(403, "Cannot modify owner")
+        changes: dict = {}
+        if body.get("password"):
+            pwd = str(body.get("password"))
+            if len(pwd) < 8:
+                raise HTTPException(400, "password min 8")
+            target.password_hash = hash_password(pwd)
+            changes["password"] = "set"
+        if "is_active" in body and body.get("is_active") is not None:
+            target.is_active = bool(body.get("is_active"))
+            changes["is_active"] = target.is_active
+        if not changes:
+            raise HTTPException(400, "nothing to update")
+        await write_audit(
+            session,
+            hub_id=settings.hub_id,
+            user_id=user.id,
+            action="users.update",
+            details={"email": email, **changes, "via": "telegram"},
+        )
+        await session.commit()
+        return {"ok": True, "email": email, "changes": changes, "is_active": target.is_active}
+
+    if action == "user_delete":
+        if user.role not in {Role.OWNER, Role.ADMIN}:
+            raise HTTPException(403, "Только owner/admin")
+        email = str(body.get("email") or "").strip().lower()
+        result = await session.execute(
+            select(User).where(User.hub_id == settings.hub_id, User.email == email)
+        )
+        target = result.scalar_one_or_none()
+        if not target:
+            raise HTTPException(404, f"User not found: {email}")
+        if target.id == user.id:
+            raise HTTPException(400, "Cannot delete yourself")
+        if target.role == Role.OWNER and user.role != Role.OWNER:
+            raise HTTPException(403, "Cannot delete owner")
+        await session.delete(target)
+        await write_audit(
+            session,
+            hub_id=settings.hub_id,
+            user_id=user.id,
+            action="users.delete",
+            details={"email": email, "via": "telegram"},
+        )
+        await session.commit()
+        return {"ok": True, "deleted": email}
+
     if action == "invite":
         if user.role not in {Role.OWNER, Role.ADMIN}:
             raise HTTPException(403, "Только owner/admin")

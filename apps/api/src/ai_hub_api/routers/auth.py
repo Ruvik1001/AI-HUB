@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import uuid
+
 from ai_hub_core.audit import write_audit
 from ai_hub_core.auth import create_token, hash_password, verify_password
 from ai_hub_core.config import HubMode, Settings, get_settings
@@ -62,6 +64,8 @@ async def login(
     user = result.scalar_one_or_none()
     if not user or not verify_password(body.password, user.password_hash):
         raise HTTPException(401, "Invalid credentials")
+    if not user.is_active:
+        raise HTTPException(403, "Account disabled")
     await write_audit(session, hub_id=settings.hub_id, user_id=user.id, action="auth.login")
     await session.commit()
     return tokens(settings, user)
@@ -153,5 +157,131 @@ def tokens(settings: Settings, user: User) -> TokenResponse:
         hub_id=user.hub_id,
         role=user.role.value,
     )
+
+
+def _require_admin(ctx: AuthContext) -> None:
+    if ctx.user.role not in {Role.OWNER, Role.ADMIN}:
+        raise HTTPException(403, "Only owner/admin")
+
+
+@router.get("/api/v1/users")
+async def list_users(
+    ctx: AuthContext = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> list[dict]:
+    _require_admin(ctx)
+    result = await session.execute(
+        select(User).where(User.hub_id == settings.hub_id).order_by(User.created_at.asc())
+    )
+    users = list(result.scalars().all())
+    return [
+        {
+            "id": str(u.id),
+            "email": u.email,
+            "display_name": u.display_name,
+            "role": u.role.value,
+            "is_active": bool(u.is_active),
+            "telegram_user_id": u.telegram_user_id,
+            "created_at": u.created_at.isoformat() if u.created_at else None,
+        }
+        for u in users
+    ]
+
+
+@router.patch("/api/v1/users/{user_id}")
+async def update_user(
+    user_id: uuid.UUID,
+    body: dict,
+    ctx: AuthContext = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    """Admin: set password, block/unblock, rename, role (owner only for role=owner)."""
+    _require_admin(ctx)
+    result = await session.execute(
+        select(User).where(User.hub_id == settings.hub_id, User.id == user_id)
+    )
+    target = result.scalar_one_or_none()
+    if not target:
+        raise HTTPException(404, "User not found")
+    if target.id == ctx.user.id and body.get("is_active") is False:
+        raise HTTPException(400, "Cannot disable yourself")
+    if target.role == Role.OWNER and ctx.user.role != Role.OWNER:
+        raise HTTPException(403, "Cannot modify owner")
+
+    changes: dict = {}
+    if "password" in body and body.get("password"):
+        pwd = str(body.get("password") or "")
+        if len(pwd) < 8:
+            raise HTTPException(400, "password min 8 chars")
+        target.password_hash = hash_password(pwd)
+        changes["password"] = "set"
+    if "is_active" in body and body.get("is_active") is not None:
+        target.is_active = bool(body.get("is_active"))
+        changes["is_active"] = target.is_active
+    if "display_name" in body and body.get("display_name") is not None:
+        target.display_name = str(body.get("display_name") or "")[:80]
+        changes["display_name"] = target.display_name
+    if "role" in body and body.get("role"):
+        role_raw = str(body.get("role") or "").lower()
+        if role_raw == "owner" and ctx.user.role != Role.OWNER:
+            raise HTTPException(403, "Only owner can assign owner")
+        try:
+            target.role = Role(role_raw)
+            changes["role"] = target.role.value
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(400, "role must be owner|admin|member") from exc
+
+    if not changes:
+        raise HTTPException(400, "nothing to update")
+    await write_audit(
+        session,
+        hub_id=settings.hub_id,
+        user_id=ctx.user.id,
+        action="users.update",
+        details={"target": str(target.id), "email": target.email, **changes},
+    )
+    await session.commit()
+    return {
+        "ok": True,
+        "id": str(target.id),
+        "email": target.email,
+        "role": target.role.value,
+        "is_active": bool(target.is_active),
+        "display_name": target.display_name,
+        "changes": changes,
+    }
+
+
+@router.delete("/api/v1/users/{user_id}")
+async def delete_user(
+    user_id: uuid.UUID,
+    ctx: AuthContext = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    _require_admin(ctx)
+    result = await session.execute(
+        select(User).where(User.hub_id == settings.hub_id, User.id == user_id)
+    )
+    target = result.scalar_one_or_none()
+    if not target:
+        raise HTTPException(404, "User not found")
+    if target.id == ctx.user.id:
+        raise HTTPException(400, "Cannot delete yourself")
+    if target.role == Role.OWNER and ctx.user.role != Role.OWNER:
+        raise HTTPException(403, "Cannot delete owner")
+    email = target.email
+    await session.delete(target)
+    await write_audit(
+        session,
+        hub_id=settings.hub_id,
+        user_id=ctx.user.id,
+        action="users.delete",
+        details={"email": email, "deleted_id": str(user_id)},
+    )
+    await session.commit()
+    return {"ok": True, "deleted_id": str(user_id), "email": email}
 
 

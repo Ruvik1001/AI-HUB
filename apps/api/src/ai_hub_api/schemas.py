@@ -65,6 +65,24 @@ class ConversationOut(BaseModel):
     model_tier: str
     channel: str
     created_at: datetime | None = None
+    active: bool = False
+
+
+class AdminUserOut(BaseModel):
+    id: uuid.UUID
+    email: str
+    display_name: str
+    role: str
+    is_active: bool
+    telegram_user_id: str | None = None
+    created_at: datetime | None = None
+
+
+class AdminUserUpdate(BaseModel):
+    password: str | None = Field(default=None, min_length=8)
+    is_active: bool | None = None
+    display_name: str | None = None
+    role: str | None = None
 
 
 class MessageOut(BaseModel):
