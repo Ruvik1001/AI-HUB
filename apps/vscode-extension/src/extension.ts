@@ -1,13 +1,25 @@
 import * as vscode from "vscode";
 import * as fs from "fs";
 import * as path from "path";
-import { api, cfg, ensureToken, token } from "./api";
+import {
+  api,
+  cfg,
+  clearTokens,
+  ensureToken,
+  hasRefresh,
+  importTokenPair,
+  initAuth,
+  loadStoredAuth,
+  loginWithPassword,
+  token,
+  tryRefresh,
+} from "./api";
 import { ChatViewProvider } from "./chatPanel";
 import { pathLooksSensitive, resolveInWorkspace } from "./paths";
 import { deviceMeta, runShellCommand, type ShellPref } from "./shell";
 
 const CONV_KEY = "aihub.conversationId";
-const EXT_VERSION = "0.4.3";
+const EXT_VERSION = "0.4.5";
 
 function workspaceRoot(): string | undefined {
   return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
@@ -159,7 +171,7 @@ function stopPolling() {
 }
 
 export function activate(context: vscode.ExtensionContext) {
-  startPolling();
+  initAuth(context);
   context.subscriptions.push({ dispose: stopPolling });
   output = vscode.window.createOutputChannel("AI Hub");
   context.subscriptions.push(output);
@@ -174,10 +186,113 @@ export function activate(context: vscode.ExtensionContext) {
       webviewOptions: { retainContextWhenHidden: true },
     })
   );
-  // Keep PC bridge alive whenever the chat panel is used
-  startPolling();
+
+  void (async () => {
+    await loadStoredAuth();
+    if (token() && hasRefresh()) {
+      await tryRefresh();
+    }
+    startPolling();
+    chatProvider.post({ type: "noop" });
+  })();
 
   context.subscriptions.push(
+    vscode.commands.registerCommand("aihub.login", async () => {
+      chatProvider.reveal();
+      const email = await vscode.window.showInputBox({
+        prompt: "Email Hub",
+        placeHolder: "you@example.com",
+        ignoreFocusOut: true,
+      });
+      if (!email) return;
+      const password = await vscode.window.showInputBox({
+        prompt: "Пароль Hub",
+        password: true,
+        ignoreFocusOut: true,
+      });
+      if (!password) return;
+      try {
+        const tok = await loginWithPassword(email.trim(), password);
+        startPolling();
+        chatProvider.post({
+          type: "system",
+          text: `Вход OK · ${email.trim()} · ${tok.role} · токены в SecretStorage, access сам обновляется`,
+        });
+        vscode.window.showInformationMessage("AI Hub: вход выполнен, refresh сохранён");
+      } catch (err: any) {
+        vscode.window.showErrorMessage(String(err?.message || err));
+      }
+    }),
+
+    vscode.commands.registerCommand("aihub.logout", async () => {
+      stopPolling();
+      await clearTokens();
+      chatProvider.post({ type: "system", text: "Вышли из Hub (токены очищены)" });
+      vscode.window.showInformationMessage("AI Hub: logged out");
+    }),
+
+    vscode.commands.registerCommand("aihub.importTokens", async () => {
+      chatProvider.reveal();
+      const access = await vscode.window.showInputBox({
+        prompt: "Access token (от owner /token)",
+        ignoreFocusOut: true,
+      });
+      if (!access) return;
+      const refresh = await vscode.window.showInputBox({
+        prompt: "Refresh token",
+        ignoreFocusOut: true,
+      });
+      if (!refresh) return;
+      try {
+        await importTokenPair(access, refresh);
+        startPolling();
+        chatProvider.post({ type: "system", text: "Токены импортированы · access будет обновляться сам" });
+        vscode.window.showInformationMessage("AI Hub: tokens imported");
+      } catch (err: any) {
+        vscode.window.showErrorMessage(String(err?.message || err));
+      }
+    }),
+
+    vscode.commands.registerCommand("aihub.issueLinkCode", async () => {
+      if (!ensureToken()) return;
+      chatProvider.reveal();
+      const email = await vscode.window.showInputBox({
+        prompt: "Email пользователя (пусто = для себя)",
+        placeHolder: "user@example.com",
+        ignoreFocusOut: true,
+      });
+      try {
+        const data = await api("POST", "/api/v1/users/link-code", { email: email?.trim() || null });
+        chatProvider.post({
+          type: "system",
+          text: `🔗 ${data.email}: ${data.link_code} (~${data.expires_hint}) → ${data.usage}`,
+        });
+      } catch (err: any) {
+        vscode.window.showErrorMessage(String(err?.message || err));
+      }
+    }),
+
+    vscode.commands.registerCommand("aihub.issueTokens", async () => {
+      if (!ensureToken()) return;
+      chatProvider.reveal();
+      const email = await vscode.window.showInputBox({
+        prompt: "Email пользователя для выдачи JWT",
+        placeHolder: "user@example.com",
+        ignoreFocusOut: true,
+      });
+      if (!email?.trim()) return;
+      try {
+        const data = await api("POST", "/api/v1/users/tokens", { email: email.trim() });
+        chatProvider.post({
+          type: "system",
+          text:
+            `🎟 ${data.email} (${data.role})\naccess:\n${data.access_token}\nrefresh:\n${data.refresh_token}`,
+        });
+      } catch (err: any) {
+        vscode.window.showErrorMessage(String(err?.message || err));
+      }
+    }),
+
     vscode.commands.registerCommand("aihub.openChat", () => {
       chatProvider.reveal();
       void vscode.commands.executeCommand("workbench.view.extension.aihub");
@@ -396,11 +511,13 @@ export function activate(context: vscode.ExtensionContext) {
           email,
           password: password || null,
           role: "member",
+          with_link: true,
         });
         chatProvider.reveal();
+        const link = data.link_code ? ` · /link ${data.link_code}` : "";
         chatProvider.post({
           type: "system",
-          text: `✅ ${data.email} · pass ${data.password} · role ${data.role}`,
+          text: `✅ ${data.email} · pass ${data.password} · role ${data.role}${link}`,
         });
         vscode.window.showInformationMessage(`Invited ${data.email}`);
       } catch (err: any) {

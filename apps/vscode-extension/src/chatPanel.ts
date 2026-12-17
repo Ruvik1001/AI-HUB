@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { api, cfg, ensureToken, token } from "./api";
+import { api, cfg, ensureToken, loadStoredAuth, token } from "./api";
 import { pathLooksSensitive } from "./paths";
 
 const CONV_KEY = "aihub.conversationId";
@@ -46,10 +46,11 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   }
 
   private async bootstrap() {
+    await loadStoredAuth();
     if (!token()) {
       this.post({
         type: "status",
-        text: "Задайте aihub.apiUrl и aihub.token в Settings.",
+        text: "Нет сессии: Command Palette → «AI Hub: Login» (apiUrl в Settings).",
         error: true,
       });
       return;
@@ -256,12 +257,47 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         email,
         password: password || null,
         role: "member",
+        with_link: true,
       });
+      const link = data.link_code ? `\nlink: /link ${data.link_code} (~${data.link_expires_hint || "15m"})` : "";
       this.post({
         type: "system",
         text:
-          `✅ Пользователь создан\nemail: ${data.email}\npassword: ${data.password}\nrole: ${data.role}\n` +
-          `Передайте пароль один раз.`,
+          `✅ Пользователь создан\nemail: ${data.email}\npassword: ${data.password}\nrole: ${data.role}${link}\n` +
+          `Пароль → Login; код → Telegram /link.`,
+      });
+    } catch (err: any) {
+      this.post({ type: "status", text: String(err?.message || err), error: true });
+    }
+  }
+
+  private async issueLinkCode(email?: string) {
+    if (!ensureToken()) return;
+    try {
+      const data = await api("POST", "/api/v1/users/link-code", { email: email || null });
+      this.post({
+        type: "system",
+        text:
+          `🔗 Link-код для ${data.email}\n` +
+          `code: ${data.link_code} (~${data.expires_hint})\n` +
+          `В боте: ${data.usage}`,
+      });
+    } catch (err: any) {
+      this.post({ type: "status", text: String(err?.message || err), error: true });
+    }
+  }
+
+  private async issueTokens(email: string) {
+    if (!ensureToken()) return;
+    try {
+      const data = await api("POST", "/api/v1/users/tokens", { email });
+      this.post({
+        type: "system",
+        text:
+          `🎟 Токены для ${data.email} (${data.role})\n` +
+          `access:\n${data.access_token}\n` +
+          `refresh:\n${data.refresh_token}\n` +
+          `Import: Command «AI Hub: Import Tokens»`,
       });
     } catch (err: any) {
       this.post({ type: "status", text: String(err?.message || err), error: true });
@@ -428,7 +464,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
           "/new [название] — новый чат\n" +
           "/rename имя — переименовать\n" +
           "/send текст — на это устройство\n" +
-          "/invite email [password] — новый пользователь\n" +
+          "/invite email [password] — новый пользователь (+ link-код)\n" +
+          "/linkcode [email] — код /link для пользователя\n" +
+          "/token email — выдать access+refresh\n" +
           "/delete — удалить активный чат\n" +
           "/context — заполненность + uncompressed + summary\n" +
           "/users · /user block|unblock|password|delete email …\n" +
@@ -465,6 +503,19 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         return;
       }
       await this.inviteUser(parts[0], parts[1]);
+      return;
+    }
+    if (c === "linkcode" || c === "link-code" || c === "tgcode") {
+      await this.issueLinkCode(arg.trim() || undefined);
+      return;
+    }
+    if (c === "token" || c === "tokens") {
+      const email = arg.trim().split(/\s+/)[0];
+      if (!email) {
+        this.post({ type: "system", text: "Использование: /token user@email.com" });
+        return;
+      }
+      await this.issueTokens(email);
       return;
     }
     if (c === "delete" || c === "del" || c === "rm") {
@@ -786,7 +837,8 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     /rename имя · /delete — переименовать / удалить<br/>
     /context — заполненность + uncompressed + summary<br/>
     /send текст — на это устройство<br/>
-    /invite · /users · /user block|unblock|password|delete<br/>
+    /invite · /linkcode [email] · /token email<br/>
+    /users · /user block|unblock|password|delete<br/>
     /usage · /prefs · /operator · /bridge · /help
   </div>
   <div class="body">

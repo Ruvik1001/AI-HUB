@@ -47,6 +47,94 @@ async def test_health(client):
 
 
 @pytest.mark.asyncio
+async def test_owner_link_code_and_tokens(client):
+    import uuid
+
+    from ai_hub_core.auth import hash_password
+    from ai_hub_core.models import Role, User
+
+    email = f"owner-prov-{uuid.uuid4().hex[:6]}@ex.com"
+    password = "password123"
+    assert db_mod._session_factory
+    async with db_mod._session_factory() as session:
+        session.add(
+            User(
+                hub_id="test",
+                email=email,
+                password_hash=hash_password(password),
+                display_name="Owner",
+                role=Role.OWNER,
+            )
+        )
+        await session.commit()
+
+    login = await client.post("/api/v1/auth/login", json={"email": email, "password": password})
+    assert login.status_code == 200, login.text
+    tok = login.json()["access_token"]
+
+    invited = await client.post(
+        "/api/v1/users/invite",
+        headers={"Authorization": f"Bearer {tok}"},
+        json={"email": "prov-member@example.com", "with_link": True, "with_tokens": True},
+    )
+    assert invited.status_code == 200, invited.text
+    body = invited.json()
+    assert body["password"]
+    assert body["link_code"]
+    assert body["access_token"]
+    assert body["refresh_token"]
+
+    link = await client.post(
+        "/api/v1/users/link-code",
+        headers={"Authorization": f"Bearer {tok}"},
+        json={"email": "prov-member@example.com"},
+    )
+    assert link.status_code == 200, link.text
+    assert link.json()["link_code"]
+
+    issued = await client.post(
+        "/api/v1/users/tokens",
+        headers={"Authorization": f"Bearer {tok}"},
+        json={"email": "prov-member@example.com"},
+    )
+    assert issued.status_code == 200, issued.text
+    me = await client.get(
+        "/api/v1/me",
+        headers={"Authorization": f"Bearer {issued.json()['access_token']}"},
+    )
+    assert me.status_code == 200
+    assert me.json()["email"] == "prov-member@example.com"
+
+
+@pytest.mark.asyncio
+async def test_refresh_rotates_tokens(client):
+    reg = await client.post(
+        "/api/v1/auth/register",
+        json={"email": "refresh@example.com", "password": "password123", "display_name": "R"},
+    )
+    assert reg.status_code == 200, reg.text
+    refresh = reg.json()["refresh_token"]
+    access = reg.json()["access_token"]
+
+    bad = await client.post("/api/v1/auth/refresh", json={"refresh_token": access})
+    assert bad.status_code == 401
+
+    ok = await client.post("/api/v1/auth/refresh", json={"refresh_token": refresh})
+    assert ok.status_code == 200, ok.text
+    body = ok.json()
+    assert body["access_token"]
+    assert body["refresh_token"]
+    assert body["access_token"] != access
+
+    me = await client.get(
+        "/api/v1/me",
+        headers={"Authorization": f"Bearer {body['access_token']}"},
+    )
+    assert me.status_code == 200
+    assert me.json()["email"] == "refresh@example.com"
+
+
+@pytest.mark.asyncio
 async def test_register_login_isolation(client):
     r1 = await client.post(
         "/api/v1/auth/register",

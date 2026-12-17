@@ -27,7 +27,7 @@ from ai_hub_api.schemas import (
     ChatRequest,
 )
 from ai_hub_api.services.chat import chat as run_chat
-from ai_hub_api.state import LINK_CODES
+from ai_hub_api.services.provisioning import consume_link_code, mint_link_code
 
 router = APIRouter(tags=['telegram'])
 
@@ -35,9 +35,8 @@ router = APIRouter(tags=['telegram'])
 async def telegram_link_code(
     ctx: AuthContext = Depends(get_current_user),
 ) -> dict:
-    code = uuid.uuid4().hex[:8]
-    LINK_CODES[code] = ctx.user.id
-    return {"code": code, "expires_hint": "15m"}
+    code, hint, exp = mint_link_code(ctx.user.id)
+    return {"code": code, "expires_hint": hint, "expires_at": exp.isoformat(), "usage": f"/link {code}"}
 
 
 def require_bot(secret: str | None) -> None:
@@ -56,9 +55,9 @@ async def telegram_link(
     require_bot(x_bot_secret)
     code = body.get("code")
     tg_id = body.get("telegram_user_id")
-    user_id = LINK_CODES.pop(code, None)
+    user_id = consume_link_code(str(code) if code is not None else None)
     if not user_id:
-        raise HTTPException(400, "Invalid code")
+        raise HTTPException(400, "Invalid or expired code")
     result = await session.execute(select(User).where(User.id == user_id, User.hub_id == settings.hub_id))
     user = result.scalar_one_or_none()
     if not user:
@@ -371,51 +370,44 @@ async def telegram_control(
         return {"ok": True, "deleted": email}
 
     if action == "invite":
-        if user.role not in {Role.OWNER, Role.ADMIN}:
-            raise HTTPException(403, "Только owner/admin")
-        import secrets as _secrets
+        from ai_hub_api.services.provisioning import create_invited_user
 
-        from ai_hub_core.auth import hash_password
-
-        email = str(body.get("email") or "").strip().lower()
-        if not email or "@" not in email:
-            raise HTTPException(400, "email required: /invite user@ex.com [password]")
-        display_name = str(body.get("display_name") or email.split("@")[0])[:80]
-        role_raw = str(body.get("role") or "member").lower()
-        role = Role.ADMIN if role_raw == "admin" else Role.MEMBER
-        if role_raw == "owner" and user.role == Role.OWNER:
-            role = Role.OWNER
-        password = str(body.get("password") or "").strip()
-        if len(password) < 8:
-            password = _secrets.token_urlsafe(10)
-        exists = await session.execute(
-            select(User).where(User.hub_id == settings.hub_id, User.email == email)
-        )
-        if exists.scalar_one_or_none():
-            raise HTTPException(400, "Email already registered")
-        new_user = User(
-            hub_id=settings.hub_id,
-            email=email,
-            password_hash=hash_password(password),
-            display_name=display_name,
-            role=role,
-        )
-        session.add(new_user)
-        await write_audit(
+        return await create_invited_user(
             session,
-            hub_id=settings.hub_id,
-            user_id=user.id,
-            action="auth.invite",
-            details={"email": email, "role": role.value, "via": "telegram"},
+            settings,
+            user,
+            email=str(body.get("email") or ""),
+            password=str(body.get("password") or "") or None,
+            display_name=str(body.get("display_name") or "") or None,
+            role_raw=str(body.get("role") or "member"),
+            with_link=bool(body.get("with_link", True)),
+            with_tokens=bool(body.get("with_tokens", False)),
+            via="telegram",
         )
-        await session.commit()
-        return {
-            "ok": True,
-            "email": email,
-            "password": password,
-            "role": role.value,
-            "display_name": display_name,
-        }
+
+    if action == "link_code":
+        from ai_hub_api.services.provisioning import link_code_for_email, mint_link_code
+
+        email = str(body.get("email") or "").strip()
+        if not email or email.lower() == user.email.lower():
+            code, hint, exp = mint_link_code(user.id)
+            return {
+                "ok": True,
+                "email": user.email,
+                "link_code": code,
+                "expires_hint": hint,
+                "expires_at": exp.isoformat(),
+                "usage": f"/link {code}",
+            }
+        return await link_code_for_email(session, settings, user, email, via="telegram")
+
+    if action == "issue_tokens":
+        from ai_hub_api.services.provisioning import tokens_for_email
+
+        email = str(body.get("email") or "").strip()
+        if not email:
+            raise HTTPException(400, "email required: /token user@email.com")
+        return await tokens_for_email(session, settings, user, email, via="telegram")
 
     if action == "deliver":
         from ai_hub_agents.local_jobs import run_local_tool

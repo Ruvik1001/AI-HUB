@@ -52,6 +52,9 @@ export default function HomePage() {
   const [balances, setBalances] = useState<unknown>(null);
   const [pendingFileIds, setPendingFileIds] = useState<string[]>([]);
   const [fileNote, setFileNote] = useState("");
+  const [adminEmail, setAdminEmail] = useState("");
+  const [adminPassword, setAdminPassword] = useState("");
+  const [adminOut, setAdminOut] = useState("");
 
   const agentOptions = useMemo(
     () => [{ id: "", name: "Auto-route" }, ...agents],
@@ -307,6 +310,83 @@ export default function HomePage() {
     }
   }
 
+  const isAdmin = me?.role === "owner" || me?.role === "admin";
+
+  async function adminInvite() {
+    setError("");
+    setAdminOut("");
+    try {
+      const res = await api<{
+        email: string;
+        password: string;
+        role: string;
+        link_code?: string;
+        link_expires_hint?: string;
+      }>("/api/v1/users/invite", {
+        method: "POST",
+        json: {
+          email: adminEmail.trim(),
+          password: adminPassword.trim() || null,
+          role: "member",
+          with_link: true,
+        },
+      });
+      setAdminOut(
+        `OK ${res.email}\npass: ${res.password}\nrole: ${res.role}` +
+          (res.link_code ? `\n/link ${res.link_code} (~${res.link_expires_hint || "15m"})` : "")
+      );
+      setAdminPassword("");
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  async function adminLinkCode() {
+    setError("");
+    setAdminOut("");
+    try {
+      const res = await api<{
+        email: string;
+        link_code: string;
+        expires_hint?: string;
+        usage?: string;
+      }>("/api/v1/users/link-code", {
+        method: "POST",
+        json: { email: adminEmail.trim() || null },
+      });
+      setAdminOut(`${res.email}\n${res.usage || `/link ${res.link_code}`}\n(~${res.expires_hint || "15m"})`);
+      setTgCode(res.link_code);
+      setTgHint(res.expires_hint || "15m");
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  async function adminIssueTokens() {
+    setError("");
+    setAdminOut("");
+    if (!adminEmail.trim()) {
+      setError("Укажите email для токенов");
+      return;
+    }
+    try {
+      const res = await api<{
+        email: string;
+        role: string;
+        access_token: string;
+        refresh_token: string;
+      }>("/api/v1/users/tokens", {
+        method: "POST",
+        json: { email: adminEmail.trim() },
+      });
+      setAdminOut(
+        `${res.email} · ${res.role}\naccess:\n${res.access_token}\nrefresh:\n${res.refresh_token}`
+      );
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
   async function loadBalances() {
     try {
       setBalances(await api("/api/v1/providers/balances"));
@@ -529,6 +609,54 @@ export default function HomePage() {
               </div>
             )}
           </div>
+          {isAdmin && (
+            <div className="panel stack">
+              <strong>Users (owner/admin)</strong>
+              <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+                Invite + link-код / выдача JWT. То же, что TG <code>/invite</code> · <code>/linkcode</code> · <code>/token</code>
+              </p>
+              <label className="stack">
+                <span className="muted">Email</span>
+                <input
+                  value={adminEmail}
+                  onChange={(e) => setAdminEmail(e.target.value)}
+                  placeholder="user@example.com"
+                />
+              </label>
+              <label className="stack">
+                <span className="muted">Password (invite, optional)</span>
+                <input
+                  type="password"
+                  value={adminPassword}
+                  onChange={(e) => setAdminPassword(e.target.value)}
+                  placeholder="auto if empty"
+                />
+              </label>
+              <div className="row" style={{ flexWrap: "wrap" }}>
+                <button type="button" onClick={() => void adminInvite()}>Invite</button>
+                <button type="button" className="secondary" onClick={() => void adminLinkCode()}>
+                  Link code
+                </button>
+                <button type="button" className="secondary" onClick={() => void adminIssueTokens()}>
+                  Tokens
+                </button>
+              </div>
+              {adminOut && (
+                <pre
+                  style={{
+                    margin: 0,
+                    fontSize: 11,
+                    whiteSpace: "pre-wrap",
+                    wordBreak: "break-all",
+                    fontFamily: "var(--mono)",
+                    userSelect: "all",
+                  }}
+                >
+                  {adminOut}
+                </pre>
+              )}
+            </div>
+          )}
           {(me?.role === "owner" || me?.role === "admin" || me?.role === "member") && (
             <div className="panel stack">
               <strong>Operator Mode</strong>

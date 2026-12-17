@@ -54,6 +54,8 @@ BOT_COMMANDS = [
     BotCommand(command="balance", description="Баланс RouterAI / QCode"),
     BotCommand(command="status", description="Статус Hub API"),
     BotCommand(command="invite", description="Owner/admin: /invite email [password]"),
+    BotCommand(command="linkcode", description="Owner/admin: /linkcode email — код /link для пользователя"),
+    BotCommand(command="token", description="Owner/admin: /token email — access+refresh JWT"),
     BotCommand(command="send", description="Прислать текст на VS Code: /send …"),
     BotCommand(command="rename", description="Переименовать чат: /rename Новое имя"),
     BotCommand(command="context", description="Контекст чата: заполненность + uncompressed"),
@@ -89,7 +91,9 @@ HELP_TEXT = (
     "/status — health API\n"
     "/send текст — отправить на онлайн VS Code / ПК\n"
     "/rename Новое имя — переименовать активный чат (общее с Web/VS Code)\n"
-    "/invite email [password] — owner/admin: создать пользователя Hub\n"
+    "/invite email [password] — owner/admin: создать пользователя (+ link-код)\n"
+    "/linkcode [email] — код /link для себя или пользователя\n"
+    "/token email — выдать access+refresh токены пользователю\n"
     "/context — заполненность контекста + uncompressed + summary\n"
     "/users — список аккаунтов\n"
     "/user block|unblock|password|delete email … — управление аккаунтами\n\n"
@@ -635,18 +639,23 @@ async def cmd_user(message: Message) -> None:
 async def cmd_invite(message: Message) -> None:
     parts = (message.text or "").split()
     if len(parts) < 2:
-        await message.answer("Использование: /invite user@email.com [password]")
+        await message.answer(
+            "Использование: /invite user@email.com [password]\n"
+            "Создаёт аккаунт + Telegram link-код (~15м)."
+        )
         return
     email = parts[1].strip()
     password = parts[2].strip() if len(parts) > 2 else ""
     try:
-        data = await control(message, "invite", email=email, password=password or None)
+        data = await control(message, "invite", email=email, password=password or None, with_link=True)
+        link = data.get("link_code") or "—"
         await message.answer(
             "✅ Пользователь создан\n"
             f"Email: <code>{data.get('email')}</code>\n"
             f"Пароль: <code>{data.get('password')}</code>\n"
             f"Роль: {data.get('role')}\n"
-            "Передайте пароль один раз (Web / VS Code login).",
+            f"Link: <code>/link {link}</code> (~{data.get('link_expires_hint') or '15m'})\n"
+            "Пароль → Web/VS Code Login. Код → бот /link.",
             parse_mode="HTML",
         )
         try:
@@ -655,6 +664,50 @@ async def cmd_invite(message: Message) -> None:
             pass
     except Exception as exc:
         await message.answer(f"invite failed: {exc}")
+
+
+@dp.message(AllowedUsersFilter(), Command("linkcode"))
+async def cmd_linkcode(message: Message) -> None:
+    parts = (message.text or "").split()
+    email = parts[1].strip() if len(parts) > 1 else ""
+    try:
+        data = await control(message, "link_code", email=email or None)
+        await message.answer(
+            "🔗 Код привязки Telegram\n"
+            f"User: <code>{data.get('email')}</code>\n"
+            f"Код: <code>{data.get('link_code')}</code> (~{data.get('expires_hint')})\n"
+            f"В боте: <code>{data.get('usage')}</code>",
+            parse_mode="HTML",
+        )
+    except Exception as exc:
+        await message.answer(f"linkcode failed: {exc}")
+
+
+@dp.message(AllowedUsersFilter(), Command("token"))
+async def cmd_token(message: Message) -> None:
+    parts = (message.text or "").split()
+    if len(parts) < 2:
+        await message.answer("Использование: /token user@email.com")
+        return
+    email = parts[1].strip()
+    try:
+        data = await control(message, "issue_tokens", email=email)
+        access = str(data.get("access_token") or "")
+        refresh = str(data.get("refresh_token") or "")
+        await message.answer(
+            "🎟 Токены (один раз)\n"
+            f"User: <code>{data.get('email')}</code> · {data.get('role')}\n"
+            f"access:\n<code>{access}</code>\n"
+            f"refresh:\n<code>{refresh}</code>\n"
+            "VS Code: Login или Import tokens.",
+            parse_mode="HTML",
+        )
+        try:
+            await message.delete()
+        except Exception:
+            pass
+    except Exception as exc:
+        await message.answer(f"token failed: {exc}")
 
 
 @dp.message(AllowedUsersFilter(), Command("memory"))

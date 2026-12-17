@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 
 from ai_hub_core.audit import write_audit
-from ai_hub_core.auth import create_token, hash_password, verify_password
+from ai_hub_core.auth import decode_token, hash_password, verify_password
 from ai_hub_core.config import HubMode, Settings, get_settings
 from ai_hub_core.models import Role, User
 from fastapi import APIRouter, Depends, HTTPException
@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ai_hub_api.deps import AuthContext, get_current_user, get_db
 from ai_hub_api.schemas import (
     LoginRequest,
+    RefreshRequest,
     RegisterRequest,
     TokenResponse,
     UserOut,
@@ -71,6 +72,36 @@ async def login(
     return tokens(settings, user)
 
 
+@router.post("/api/v1/auth/refresh", response_model=TokenResponse)
+async def refresh(
+    body: RefreshRequest,
+    session: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> TokenResponse:
+    """Exchange a refresh JWT for a new access + refresh pair (rotation)."""
+    try:
+        payload = decode_token(settings, body.refresh_token)
+    except ValueError as exc:
+        raise HTTPException(401, "Invalid refresh token") from exc
+    if payload.get("type") != "refresh":
+        raise HTTPException(401, "Invalid token type")
+    if payload.get("hub_id") != settings.hub_id:
+        raise HTTPException(401, "Wrong hub")
+    try:
+        user_id = uuid.UUID(str(payload["sub"]))
+    except (KeyError, ValueError) as exc:
+        raise HTTPException(401, "Invalid refresh token") from exc
+    result = await session.execute(
+        select(User).where(User.id == user_id, User.hub_id == settings.hub_id)
+    )
+    user = result.scalar_one_or_none()
+    if not user or not user.is_active:
+        raise HTTPException(401, "User not found or disabled")
+    await write_audit(session, hub_id=settings.hub_id, user_id=user.id, action="auth.refresh")
+    await session.commit()
+    return tokens(settings, user)
+
+
 @router.get("/api/v1/me", response_model=UserOut)
 async def me(ctx: AuthContext = Depends(get_current_user)) -> UserOut:
     u = ctx.user
@@ -94,69 +125,69 @@ async def invite_user(
     session: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> dict:
-    """Owner/admin creates a hub user (shared mode). Returns one-time credentials."""
-    import secrets as _secrets
+    """Owner/admin creates a hub user. Returns password + optional Telegram link_code + tokens."""
+    from ai_hub_api.services.provisioning import create_invited_user
 
-    if ctx.user.role not in {Role.OWNER, Role.ADMIN}:
-        raise HTTPException(403, "Only owner/admin can invite")
-    email = str(body.get("email") or "").strip().lower()
-    if not email or "@" not in email:
-        raise HTTPException(400, "email required")
-    display_name = str(body.get("display_name") or email.split("@")[0])[:80]
-    role_raw = str(body.get("role") or "member").lower()
-    if role_raw == "owner" and ctx.user.role != Role.OWNER:
-        raise HTTPException(403, "Only owner can invite another owner")
-    try:
-        role = Role(role_raw) if role_raw in {r.value for r in Role} else Role.MEMBER
-    except Exception:  # noqa: BLE001
-        role = Role.MEMBER
-    if role == Role.OWNER and ctx.user.role != Role.OWNER:
-        role = Role.ADMIN
-    password = str(body.get("password") or "").strip()
-    if len(password) < 8:
-        password = _secrets.token_urlsafe(10)
-    exists = await session.execute(
-        select(User).where(User.hub_id == settings.hub_id, User.email == email)
-    )
-    if exists.scalar_one_or_none():
-        raise HTTPException(400, "Email already registered")
-    user = User(
-        hub_id=settings.hub_id,
-        email=email,
-        password_hash=hash_password(password),
-        display_name=display_name,
-        role=role,
-    )
-    session.add(user)
-    await write_audit(
+    return await create_invited_user(
         session,
-        hub_id=settings.hub_id,
-        user_id=ctx.user.id,
-        action="auth.invite",
-        details={"email": email, "role": role.value},
+        settings,
+        ctx.user,
+        email=str(body.get("email") or ""),
+        password=str(body.get("password") or "") or None,
+        display_name=str(body.get("display_name") or "") or None,
+        role_raw=str(body.get("role") or "member"),
+        with_link=bool(body.get("with_link", True)),
+        with_tokens=bool(body.get("with_tokens", False)),
+        via="api",
     )
-    await session.commit()
-    return {
-        "ok": True,
-        "email": email,
-        "password": password,
-        "role": role.value,
-        "display_name": display_name,
-        "note": "Сообщите пароль пользователю один раз; он может сменить его позже.",
-    }
+
+
+@router.post("/api/v1/users/link-code")
+async def provision_link_code(
+    body: dict,
+    ctx: AuthContext = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    """Owner/admin: mint Telegram /link code for a user email (or self if email omitted)."""
+    from ai_hub_api.services.provisioning import link_code_for_email, mint_link_code
+
+    email = str(body.get("email") or "").strip()
+    if not email or email.lower() == ctx.user.email.lower():
+        code, hint, exp = mint_link_code(ctx.user.id)
+        return {
+            "ok": True,
+            "email": ctx.user.email,
+            "user_id": str(ctx.user.id),
+            "link_code": code,
+            "expires_hint": hint,
+            "expires_at": exp.isoformat(),
+            "usage": f"/link {code}",
+            "telegram_user_id": ctx.user.telegram_user_id,
+        }
+    return await link_code_for_email(session, settings, ctx.user, email, via="api")
+
+
+@router.post("/api/v1/users/tokens")
+async def provision_tokens(
+    body: dict,
+    ctx: AuthContext = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    """Owner/admin: issue access+refresh JWT pair for a user (by email)."""
+    from ai_hub_api.services.provisioning import tokens_for_email
+
+    email = str(body.get("email") or "").strip()
+    if not email:
+        raise HTTPException(400, "email required")
+    return await tokens_for_email(session, settings, ctx.user, email, via="api")
 
 
 def tokens(settings: Settings, user: User) -> TokenResponse:
-    return TokenResponse(
-        access_token=create_token(
-            settings, subject=str(user.id), hub_id=user.hub_id, role=user.role, token_type="access"
-        ),
-        refresh_token=create_token(
-            settings, subject=str(user.id), hub_id=user.hub_id, role=user.role, token_type="refresh"
-        ),
-        hub_id=user.hub_id,
-        role=user.role.value,
-    )
+    from ai_hub_api.services.provisioning import issue_tokens
+
+    return issue_tokens(settings, user)
 
 
 def _require_admin(ctx: AuthContext) -> None:

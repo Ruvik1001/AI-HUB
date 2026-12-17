@@ -2,7 +2,7 @@
   "name": "ai-hub-factory",
   "displayName": "AI Hub Factory",
   "description": "Hub continuum chat + PC bridge for AI Hub Factory",
-  "version": "0.4.3",
+  "version": "0.4.5",
   "publisher": "ai-hub-factory",
   "engines": { "vscode": "^1.90.0" },
   "os": ["win32", "linux"],
@@ -33,6 +33,11 @@
       ]
     },
     "commands": [
+      { "command": "aihub.login", "title": "AI Hub: Login" },
+      { "command": "aihub.logout", "title": "AI Hub: Logout" },
+      { "command": "aihub.importTokens", "title": "AI Hub: Import Tokens" },
+      { "command": "aihub.issueLinkCode", "title": "AI Hub: Issue Link Code" },
+      { "command": "aihub.issueTokens", "title": "AI Hub: Issue Tokens for User" },
       { "command": "aihub.openChat", "title": "AI Hub: Open Chat Panel" },
       { "command": "aihub.chat", "title": "AI Hub: Focus Chat" },
       { "command": "aihub.newChat", "title": "AI Hub: New Chat" },
@@ -66,6 +71,11 @@
         }
       ],
       "commandPalette": [
+        { "command": "aihub.login" },
+        { "command": "aihub.logout" },
+        { "command": "aihub.importTokens" },
+        { "command": "aihub.issueLinkCode" },
+        { "command": "aihub.issueTokens" },
         { "command": "aihub.openChat" },
         { "command": "aihub.newChat" },
         { "command": "aihub.chats" },
@@ -84,7 +94,11 @@
       "title": "AI Hub Factory",
       "properties": {
         "aihub.apiUrl": { "type": "string", "default": "http://localhost:8000" },
-        "aihub.token": { "type": "string", "default": "" },
+        "aihub.token": {
+          "type": "string",
+          "default": "",
+          "description": "Устарело: используйте «AI Hub: Login». Access/refresh хранятся в SecretStorage."
+        },
         "aihub.pollJobs": { "type": "boolean", "default": true },
         "aihub.sessionMode": {
           "type": "string",
