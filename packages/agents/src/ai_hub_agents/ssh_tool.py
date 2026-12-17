@@ -9,10 +9,11 @@ from pathlib import Path
 import paramiko
 
 from ai_hub_agents.approvals import (
+    ApprovalStoreUnavailable,
     create_pending,
-    is_dangerous_command,
     is_hard_banned,
 )
+from ai_hub_agents.op_categories import OpCategory, classify_command, requires_approval
 
 # Instance hosts come from SSH_ALLOWLIST env — never hardcode production IPs in git.
 DEFAULT_ALLOWLIST = [
@@ -93,11 +94,30 @@ def ssh_run(*, host: str, command: str, user: str | None = None, timeout: int = 
             "error": "Command blocked by hard safety filter (catastrophic)",
         }
 
-    user = user or os.getenv("SSH_DEFAULT_USER", "root")
+    user = (user or os.getenv("SSH_DEFAULT_USER") or "aihub").strip()
+    if user == "root" and os.getenv("SSH_ALLOW_ROOT", "").strip() not in {"1", "true", "yes"}:
+        return {
+            "ok": False,
+            "host": host,
+            "command": command,
+            "stdout": "",
+            "stderr": "",
+            "error": "SSH as root is disabled; set SSH_DEFAULT_USER or SSH_ALLOW_ROOT=1",
+        }
     password = os.getenv("SSH_PASSWORD") or None
     pkey = _load_pkey()
     client = paramiko.SSHClient()
-    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    strict = os.getenv("SSH_STRICT_HOST_KEY", "1").strip().lower() not in {"0", "false", "no"}
+    known = os.getenv("SSH_KNOWN_HOSTS", "").strip()
+    if known and Path(known).exists():
+        client.load_host_keys(known)
+    else:
+        client.load_system_host_keys()
+    if strict:
+        client.set_missing_host_key_policy(paramiko.RejectPolicy())
+    else:
+        # Dev-only escape hatch — never default in production compose.
+        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
     try:
         client.connect(
             hostname=host,
@@ -156,7 +176,7 @@ SSH_TOOL_SPEC = {
                 },
                 "user": {
                     "type": "string",
-                    "description": "SSH user (default root)",
+                    "description": "SSH user (default from SSH_DEFAULT_USER, not root)",
                 },
             },
             "required": ["host", "command"],
@@ -367,39 +387,55 @@ def execute_tool_call(
     command = str(arguments.get("command") or "")
     user = arguments.get("user")
 
-    if is_hard_banned(command):
+    category = classify_command(command)
+    if category == OpCategory.BANNED or is_hard_banned(command):
         return {
             "ok": False,
             "host": host,
             "command": command,
+            "category": category.value,
             "error": "Command blocked by hard safety filter",
         }
 
-    if is_dangerous_command(command) and not approved:
+    if requires_approval(category) and not approved:
         if not user_id or not hub_id:
             return {
                 "ok": False,
                 "host": host,
                 "command": command,
+                "category": category.value,
                 "needs_approval": True,
-                "error": "Destructive command requires approval, but no user context",
+                "error": "Command requires approval, but no user context",
             }
-        pending = create_pending(
-            user_id=user_id,
-            hub_id=hub_id,
-            tool="ssh_run",
-            host=host,
-            command=command,
-            channel=channel,
-            meta={"user": user},
-        )
+        try:
+            pending = create_pending(
+                user_id=user_id,
+                hub_id=hub_id,
+                tool="ssh_run",
+                host=host,
+                command=command,
+                channel=channel,
+                meta={"user": user, "category": category.value},
+                require_durable=True,
+            )
+        except ApprovalStoreUnavailable as exc:
+            return {
+                "ok": False,
+                "host": host,
+                "command": command,
+                "category": category.value,
+                "error": str(exc),
+            }
         return {
             "ok": False,
             "needs_approval": True,
             "approval_id": pending.id,
             "host": host,
             "command": command,
+            "category": category.value,
             "error": "Waiting for user approval",
         }
 
-    return ssh_run(host=host, command=command, user=user)
+    result = ssh_run(host=host, command=command, user=user)
+    result["category"] = category.value
+    return result

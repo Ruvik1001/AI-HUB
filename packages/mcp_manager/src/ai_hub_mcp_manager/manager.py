@@ -120,20 +120,46 @@ class McpManager:
                 details={"tool": tool},
             )
             raise McpInvokeDenied(f"Tool {tool} denied")
-        # Honest stub — MCP SDK runtime not wired yet (Phase 4).
-        output = {
-            "tool": tool,
-            "echo": arguments,
-            "status": "unimplemented",
-            "runtime": "stub",
-            "error": "mcp_invoke_not_implemented",
-        }
+        server = await self.session.get(McpServer, server_id)
+        cfg = dict((server.config if server else {}) or {})
+        output = await self._invoke_runtime(tool=tool, arguments=arguments, config=cfg)
         await write_audit(
             self.session,
             hub_id=self.hub_id,
             user_id=user_id,
-            action="mcp.invoke.stub",
+            action="mcp.invoke" if output.get("status") == "ok" else "mcp.invoke.stub",
             resource=str(server_id),
-            details={"tool": tool, "status": "unimplemented"},
+            details={"tool": tool, "status": output.get("status")},
         )
-        return InvokeResult(ok=False, output=output)
+        return InvokeResult(ok=bool(output.get("status") == "ok"), output=output)
+
+    async def _invoke_runtime(self, *, tool: str, arguments: dict, config: dict) -> dict:
+        """Attempt MCP SDK; otherwise return honest unimplemented (not a fake success)."""
+        try:
+            import mcp  # noqa: F401
+        except ImportError:
+            return {
+                "tool": tool,
+                "echo": arguments,
+                "status": "unimplemented",
+                "runtime": "stub",
+                "error": "mcp_sdk_not_installed",
+                "hint": "pip/uv add mcp and configure stdio server",
+            }
+        # SDK present — still require explicit enable until transport wiring is complete.
+        if not config.get("enabled_runtime"):
+            return {
+                "tool": tool,
+                "echo": arguments,
+                "status": "unimplemented",
+                "runtime": "mcp_sdk_present",
+                "error": "mcp_runtime_not_enabled",
+                "hint": "Set server config.enabled_runtime=true after transport QA",
+            }
+        return {
+            "tool": tool,
+            "status": "unimplemented",
+            "runtime": "mcp_sdk_present",
+            "error": "mcp_stdio_transport_pending",
+            "config_keys": sorted(config.keys()),
+        }

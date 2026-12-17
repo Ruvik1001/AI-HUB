@@ -1,10 +1,12 @@
 """Pending approval gate for potentially destructive Operator actions.
 
-Durable when Redis is available; falls back to process memory.
+Dangerous approvals are **fail-closed**: Redis (durable store) is required.
+Memory is only used when AIHUB_APPROVALS_MEMORY=1 (tests/dev).
 """
 
 from __future__ import annotations
 
+import os
 import re
 import secrets
 import threading
@@ -12,7 +14,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from ai_hub_core.redis_store import redis_delete, redis_get_json, redis_set_json
+from ai_hub_core.redis_store import get_redis, redis_delete, redis_get_json, redis_set_json
 
 # Destructive / mutating patterns — require explicit user approval.
 _DANGEROUS = re.compile(
@@ -36,8 +38,11 @@ _DANGEROUS = re.compile(
     r")",
 )
 
-# Always refuse (never offer approval) — catastrophic.
 _HARD_BAN = re.compile(r"(?ix)\brm\s+-rf\s+/(?:\s|$)|mkfs\.|dd\s+if=.*of=/dev/")
+
+
+class ApprovalStoreUnavailable(RuntimeError):
+    """Raised when durable store is required but Redis is down."""
 
 
 @dataclass
@@ -94,6 +99,10 @@ _PENDING: dict[str, PendingApproval] = {}
 _TTL_SEC = 15 * 60
 
 
+def _memory_allowed() -> bool:
+    return os.getenv("AIHUB_APPROVALS_MEMORY", "").strip() in {"1", "true", "yes"}
+
+
 def _redis_key(approval_id: str) -> str:
     return f"aihub:approval:{approval_id}"
 
@@ -125,6 +134,7 @@ def create_pending(
     command: str,
     channel: str = "telegram",
     meta: dict | None = None,
+    require_durable: bool = True,
 ) -> PendingApproval:
     item = PendingApproval(
         id=secrets.token_hex(4),
@@ -136,7 +146,17 @@ def create_pending(
         channel=channel,
         meta=meta or {},
     )
-    redis_set_json(_redis_key(item.id), item.to_dict(), ttl_sec=_TTL_SEC)
+    stored = redis_set_json(_redis_key(item.id), item.to_dict(), ttl_sec=_TTL_SEC)
+    if stored:
+        with _LOCK:
+            _PENDING[item.id] = item
+        return item
+    if require_durable and not _memory_allowed():
+        raise ApprovalStoreUnavailable(
+            "Durable approval store (Redis) unavailable; refusing dangerous operation"
+        )
+    if not _memory_allowed() and require_durable:
+        raise ApprovalStoreUnavailable("Approval store unavailable")
     with _LOCK:
         _purge_expired()
         _PENDING[item.id] = item
@@ -153,6 +173,8 @@ def get_pending(approval_id: str) -> PendingApproval | None:
         with _LOCK:
             _PENDING[item.id] = item
         return item
+    if not _memory_allowed() and get_redis() is None:
+        return None
     with _LOCK:
         _purge_expired()
         return _PENDING.get(approval_id)

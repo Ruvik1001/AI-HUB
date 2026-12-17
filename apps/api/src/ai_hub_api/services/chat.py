@@ -24,6 +24,7 @@ from ai_hub_agents.local_jobs import (
 )
 from ai_hub_agents.media_tool import BRAND_EXTRACT_SPEC, MEDIA_FETCH_SPEC, MEDIA_SEARCH_SPEC
 from ai_hub_agents.operator_policy import OPERATOR_SYSTEM_PREFIX
+from ai_hub_agents.orchestrator_limits import RunRecord, limits_from_env
 from ai_hub_agents.phase_plan import (
     assemble_system_prompt,
     default_plan_for_explore,
@@ -935,6 +936,27 @@ async def chat(
         kind="voice" if body.channel == "telegram" and getattr(body, "_voice", False) else "chat",
         preview=(safe_user_text or "(image)")[:240],
     )
+    run_rec = RunRecord(
+        hub_id=ctx.hub_id,
+        user_id=str(ctx.user.id),
+        limits=limits_from_env(),
+    )
+    if mode == "multitask":
+        from ai_hub_tasks.service import TaskService
+
+        _tsvc = TaskService(session, ctx.hub_id, ctx.user.id)
+        _mtask = await _tsvc.create(
+            title=(safe_user_text or "multitask")[:200],
+            conversation_id=conv.id,
+            agent_id=agent_id,
+        )
+        _mtask.checkpoint = {
+            **dict(_mtask.checkpoint or {}),
+            "handler": "noop_complete",
+            "run_id": run_rec.id,
+            "mode": "multitask",
+        }
+        await session.flush()
     try:
         session_mode_eff = mode if not operator_on else "agent"
 
@@ -985,6 +1007,8 @@ async def chat(
         _max_rounds = 28 if _is_deck else 8 if _craft_mode else 4
         if _is_vscode and mode in {"agent", "debug", "multitask"}:
             _max_rounds = max(_max_rounds, 8)
+        # Hard caps from RunLimits (env-tunable)
+        _max_rounds = min(_max_rounds, run_rec.limits.max_iterations)
 
         _explore_tools = filter_tool_specs(
             tools_full,

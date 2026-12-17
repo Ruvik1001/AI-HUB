@@ -59,6 +59,12 @@ async def login(
     session: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> TokenResponse:
+    from ai_hub_core.rate_limit import check_rate_limit
+
+    key = f"login:{settings.hub_id}:{body.email.lower()}"
+    allowed, _ = check_rate_limit(key, limit=20, window_sec=300)
+    if not allowed:
+        raise HTTPException(429, "Too many login attempts; try again later")
     result = await session.execute(
         select(User).where(User.hub_id == settings.hub_id, User.email == body.email)
     )
@@ -78,7 +84,9 @@ async def refresh(
     session: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> TokenResponse:
-    """Exchange a refresh JWT for a new access + refresh pair (rotation)."""
+    """Exchange a refresh JWT for a new access + refresh pair (rotation + revoke old jti)."""
+    from ai_hub_core.token_revoke import is_revoked, revoke_jti
+
     try:
         payload = decode_token(settings, body.refresh_token)
     except ValueError as exc:
@@ -87,6 +95,9 @@ async def refresh(
         raise HTTPException(401, "Invalid token type")
     if payload.get("hub_id") != settings.hub_id:
         raise HTTPException(401, "Wrong hub")
+    jti = str(payload.get("jti") or "")
+    if jti and is_revoked(jti):
+        raise HTTPException(401, "Refresh token revoked")
     try:
         user_id = uuid.UUID(str(payload["sub"]))
     except (KeyError, ValueError) as exc:
@@ -97,9 +108,29 @@ async def refresh(
     user = result.scalar_one_or_none()
     if not user or not user.is_active:
         raise HTTPException(401, "User not found or disabled")
+    if jti:
+        revoke_jti(jti, ttl_sec=max(1, settings.refresh_token_days) * 86400)
     await write_audit(session, hub_id=settings.hub_id, user_id=user.id, action="auth.refresh")
     await session.commit()
     return tokens(settings, user)
+
+
+@router.post("/api/v1/auth/logout")
+async def logout(
+    body: RefreshRequest,
+    ctx: AuthContext = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    """Revoke the presented refresh token (best-effort)."""
+    from ai_hub_core.token_revoke import revoke_jti
+
+    try:
+        payload = decode_token(settings, body.refresh_token)
+        if payload.get("type") == "refresh" and payload.get("jti"):
+            revoke_jti(str(payload["jti"]), ttl_sec=max(1, settings.refresh_token_days) * 86400)
+    except ValueError:
+        pass
+    return {"ok": True, "user_id": str(ctx.user.id)}
 
 
 @router.get("/api/v1/me", response_model=UserOut)

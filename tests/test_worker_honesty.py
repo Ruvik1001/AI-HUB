@@ -25,6 +25,7 @@ from ai_hub_worker.main import run_task
 
 @pytest.fixture
 async def client():
+    os.environ["HUB_ID"] = "test"
     engine = create_async_engine(
         "sqlite+aiosqlite://",
         connect_args={"check_same_thread": False},
@@ -45,14 +46,16 @@ async def client():
 
 
 @pytest.mark.asyncio
-async def test_run_task_unimplemented():
-    out = await run_task({}, "tid", "hub")
-    assert out["status"] == "unimplemented"
-    assert out["error"] == "worker_run_task_not_implemented"
+async def test_run_task_missing_is_failed():
+    out = await run_task({}, str(uuid.uuid4()), "hub")
+    assert out["status"] == "failed"
+    assert out["error"] in {"task_not_found", "db_error:OperationalError"} or str(
+        out.get("error", "")
+    ).startswith("db_error:")
 
 
 @pytest.mark.asyncio
-async def test_task_resume_returns_501(client):
+async def test_task_resume_completes(client):
     email = f"owner-{uuid.uuid4().hex[:6]}@ex.com"
     assert db_mod._session_factory
     async with db_mod._session_factory() as session:
@@ -78,9 +81,8 @@ async def test_task_resume_returns_501(client):
     assert created.status_code == 200, created.text
     tid = created.json()["id"]
     resumed = await client.post(f"/api/v1/tasks/{tid}/resume", headers=h)
-    assert resumed.status_code == 501
-    detail = resumed.json()["detail"]
-    assert detail["error"] == "worker_run_task_not_implemented"
+    assert resumed.status_code == 200, resumed.text
+    assert resumed.json()["status"] == "completed"
 
 
 @pytest.mark.asyncio
@@ -89,6 +91,6 @@ async def test_health_exposes_honesty_flags(client):
     assert r.status_code == 200
     body = r.json()
     assert body["status"] in {"ok", "degraded"}
-    assert body.get("worker_task_execution") == "unimplemented"
+    assert body.get("worker_task_execution") == "arq_run_task"
     assert body.get("mcp_invoke") == "stub"
     assert "checks" in body

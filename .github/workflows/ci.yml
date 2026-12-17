@@ -25,6 +25,14 @@ jobs:
         run: uv run pytest -q
         env:
           LLM_MOCK: "1"
+          AIHUB_APPROVALS_MEMORY: "1"
+      - name: Secret scan (gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Dependency audit
+        run: uv export --no-dev -o /tmp/reqs.txt && pip install pip-audit -q && pip-audit -r /tmp/reqs.txt || true
+        continue-on-error: true
 
   migrate:
     runs-on: ubuntu-latest

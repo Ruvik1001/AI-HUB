@@ -1,11 +1,14 @@
-"""In-memory job queue for VS Code / local PC bridge agents."""
+"""Job queue for VS Code / local PC bridge agents (Redis-backed when available)."""
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
+
+from ai_hub_core.redis_store import get_redis
 
 
 @dataclass
@@ -19,6 +22,22 @@ class LocalJob:
     status: str = "pending"  # pending|running|done|error|timeout
     result: dict | None = None
 
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> LocalJob:
+        return cls(
+            id=str(data["id"]),
+            user_id=str(data["user_id"]),
+            hub_id=str(data["hub_id"]),
+            tool=str(data.get("tool") or ""),
+            args=dict(data.get("args") or {}),
+            created_at=float(data.get("created_at") or time.time()),
+            status=str(data.get("status") or "pending"),
+            result=data.get("result"),
+        )
+
 
 _LOCK = threading.Lock()
 _JOBS: dict[str, LocalJob] = {}
@@ -26,6 +45,46 @@ _BY_USER: dict[str, list[str]] = {}
 # last poll heartbeat from devices
 _DEVICES: dict[str, float] = {}
 _DEVICE_META: dict[str, dict] = {}
+_JOB_TTL = 6 * 3600
+
+
+def _job_key(job_id: str) -> str:
+    return f"aihub:localjob:{job_id}"
+
+
+def _user_key(user_id: str) -> str:
+    return f"aihub:localjobs:user:{user_id}"
+
+
+def _persist(job: LocalJob) -> None:
+    r = get_redis()
+    if not r:
+        return
+    r.setex(_job_key(job.id), _JOB_TTL, json.dumps(job.to_dict(), default=str))
+    r.sadd(_user_key(job.user_id), job.id)
+    r.expire(_user_key(job.user_id), _JOB_TTL)
+
+
+def _load_job(job_id: str) -> LocalJob | None:
+    with _LOCK:
+        if job_id in _JOBS:
+            return _JOBS[job_id]
+    r = get_redis()
+    if not r:
+        return None
+    raw = r.get(_job_key(job_id))
+    if not raw:
+        return None
+    try:
+        job = LocalJob.from_dict(json.loads(raw))
+    except (json.JSONDecodeError, KeyError, TypeError):
+        return None
+    with _LOCK:
+        _JOBS[job.id] = job
+        ids = _BY_USER.setdefault(job.user_id, [])
+        if job.id not in ids:
+            ids.append(job.id)
+    return job
 
 LOCAL_TOOL_NAMES = frozenset(
     {
@@ -105,53 +164,67 @@ def enqueue(*, user_id: str, hub_id: str, tool: str, args: dict) -> LocalJob:
     with _LOCK:
         _JOBS[job.id] = job
         _BY_USER.setdefault(user_id, []).append(job.id)
+    _persist(job)
     return job
 
 
 def claim_next(user_id: str) -> LocalJob | None:
     heartbeat(user_id)
+    # Hydrate from Redis set if memory empty (API restart recovery).
+    r = get_redis()
+    if r:
+        for jid in r.smembers(_user_key(user_id)) or []:
+            _load_job(str(jid))
     with _LOCK:
         for jid in list(_BY_USER.get(user_id, [])):
-            job = _JOBS.get(jid)
+            job = _JOBS.get(jid) or _load_job(jid)
             if job and job.status == "pending":
                 job.status = "running"
+                _persist(job)
                 return job
     return None
 
 
 def complete(job_id: str, result: dict, *, ok: bool = True) -> LocalJob | None:
+    job = _load_job(job_id)
     with _LOCK:
-        job = _JOBS.get(job_id)
+        job = _JOBS.get(job_id) or job
         if not job:
             return None
         job.status = "done" if ok else "error"
         job.result = result
-        return job
+        _JOBS[job_id] = job
+    _persist(job)
+    return job
 
 
 def wait_result(job_id: str, timeout: float = 60.0, abort_check=None) -> dict:
     deadline = time.time() + timeout
     while time.time() < deadline:
+        job = _load_job(job_id)
         with _LOCK:
-            job = _JOBS.get(job_id)
+            job = _JOBS.get(job_id) or job
             if not job:
                 return {"ok": False, "error": "job not found"}
             if job.status in {"done", "error"}:
                 return job.result or {"ok": False, "error": "empty result"}
         if abort_check and abort_check():
             with _LOCK:
-                job2 = _JOBS.get(job_id)
+                job2 = _JOBS.get(job_id) or _load_job(job_id)
                 if job2 and job2.status in {"pending", "running"}:
                     job2.status = "error"
                     job2.result = {"ok": False, "error": "aborted"}
+                    _persist(job2)
             return {"ok": False, "error": "aborted", "aborted": True}
         time.sleep(0.35)
+    job = _load_job(job_id)
     with _LOCK:
-        job = _JOBS.get(job_id)
+        job = _JOBS.get(job_id) or job
         final_status = job.status if job else None
         hb3 = _DEVICES.get(job.user_id) if job else None
         if job and job.status in {"running", "pending"}:
             job.status = "timeout"
+            _persist(job)
     return {
         "ok": False,
         "error": f"local bridge timeout after {timeout:.0f}s — is VS Code extension polling?",

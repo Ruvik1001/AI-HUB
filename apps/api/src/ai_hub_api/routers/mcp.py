@@ -22,6 +22,24 @@ async def mcp_templates(
     return McpManager(session, ctx.hub_id).catalog_templates()
 
 
+@router.get("/api/v1/mcp/servers")
+async def mcp_list_servers(
+    ctx: AuthContext = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> list[dict]:
+    mgr = McpManager(session, ctx.hub_id)
+    servers = await mgr.list_servers()
+    return [
+        {
+            "id": str(s.id),
+            "name": s.name,
+            "transport": s.transport,
+            "enabled": s.enabled,
+        }
+        for s in servers
+    ]
+
+
 @router.post("/api/v1/mcp/servers")
 async def mcp_register(
     body: McpRegister,

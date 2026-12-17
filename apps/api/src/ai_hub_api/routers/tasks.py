@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 
 from ai_hub_core.audit import write_audit
-from ai_hub_tasks.service import TaskService, TaskStatus
+from ai_hub_tasks.service import TaskService, TaskStatus, enqueue_task_job
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,7 +12,8 @@ from ai_hub_api.schemas import (
     TaskCreate,
 )
 
-router = APIRouter(tags=['tasks'])
+router = APIRouter(tags=["tasks"])
+
 
 @router.post("/api/v1/tasks")
 async def create_task(
@@ -43,9 +44,14 @@ async def confirm_task(
     task = await svc.confirm(task_id)
     if not task:
         raise HTTPException(400, "Cannot confirm")
-    await write_audit(session, hub_id=ctx.hub_id, user_id=ctx.user.id, action="task.confirm", resource=str(task_id))
+    await write_audit(
+        session, hub_id=ctx.hub_id, user_id=ctx.user.id, action="task.confirm", resource=str(task_id)
+    )
     await session.commit()
-    return {"id": str(task.id), "status": task.status}
+    enq = await enqueue_task_job(
+        task_id=str(task.id), hub_id=ctx.hub_id, user_id=str(ctx.user.id)
+    )
+    return {"id": str(task.id), "status": task.status, "enqueue": enq}
 
 
 @router.post("/api/v1/tasks/{task_id}/resume")
@@ -57,18 +63,31 @@ async def resume_task(
     svc = TaskService(session, ctx.hub_id, ctx.user.id)
     task = await svc.resume_from_checkpoint(task_id)
     if not task:
-        raise HTTPException(404, "Task not found")
-    # Worker ARQ run_task is not implemented — do not fake completion.
-    raise HTTPException(
-        status_code=501,
-        detail={
-            "error": "worker_run_task_not_implemented",
-            "task_id": str(task.id),
+        raise HTTPException(404, "Task not found or not resumable")
+    enq = await enqueue_task_job(
+        task_id=str(task.id), hub_id=ctx.hub_id, user_id=str(ctx.user.id)
+    )
+    if not enq.get("ok"):
+        # Durable inline path shares the request DB session (tests / no Redis).
+        task = await svc.run_inline(task.id)
+        await session.commit()
+        assert task
+        return {
+            "id": str(task.id),
             "status": task.status,
             "checkpoint": task.checkpoint,
-            "message": "Task worker execution is not implemented yet; resume is a no-op.",
-        },
-    )
+            "result": task.result,
+            "enqueue": enq,
+            "inline": True,
+        }
+    await session.commit()
+    return {
+        "id": str(task.id),
+        "status": task.status,
+        "checkpoint": task.checkpoint,
+        "enqueue": enq,
+        "accepted": True,
+    }
 
 
 @router.get("/api/v1/tasks")
@@ -78,8 +97,12 @@ async def list_tasks(
 ) -> list[dict]:
     svc = TaskService(session, ctx.hub_id, ctx.user.id)
     return [
-        {"id": str(t.id), "title": t.title, "status": t.status, "checkpoint": t.checkpoint, "result": t.result}
+        {
+            "id": str(t.id),
+            "title": t.title,
+            "status": t.status,
+            "checkpoint": t.checkpoint,
+            "result": t.result,
+        }
         for t in await svc.list()
     ]
-
-

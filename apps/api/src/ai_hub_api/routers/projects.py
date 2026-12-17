@@ -47,12 +47,14 @@ async def index_project(
     ctx: AuthContext = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> dict:
+    from ai_hub_projects.indexer import request_index
+
     svc = ProjectService(session, ctx.hub_id, ctx.user.id)
-    p = await svc.mark_indexed(project_id)
-    if not p:
-        raise HTTPException(404, "Remote project not found")
+    out = await request_index(svc, project_id)
+    if not out.get("ok") and out.get("error") == "not_found":
+        raise HTTPException(404, "Project not found")
     await session.commit()
-    return {"id": str(p.id), "indexed": True}
+    return out
 
 
 @router.get("/api/v1/projects")

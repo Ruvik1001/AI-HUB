@@ -20,20 +20,19 @@ async def lifespan(app: FastAPI):
     except RuntimeError:
         init_db(settings)
         engine = get_engine()
-    # Prefer Alembic; keep create_all as safety net for sqlite tests / odd dialects.
+    # Alembic is authoritative for Postgres. Never hide migrate failures with create_all.
     schema_mode = os.getenv("AIHUB_SCHEMA_MODE", "alembic").lower()
     if schema_mode == "alembic" and settings.database_url.startswith("postgresql"):
         from ai_hub_core.migrate import upgrade_head
 
-        try:
-            await asyncio.to_thread(upgrade_head, settings.database_url)
-        except Exception:
-            # Fall back so a stuck alembic_version never blocks boot.
-            async with engine.begin() as conn:
-                await conn.run_sync(Base.metadata.create_all)
-    else:
+        await asyncio.to_thread(upgrade_head, settings.database_url)
+    elif schema_mode == "create_all" or settings.database_url.startswith("sqlite"):
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+    else:
+        raise RuntimeError(
+            f"Unsupported schema mode {schema_mode!r} for {settings.database_url.split('://', 1)[0]}"
+        )
     # Seed users from hub.yaml (owner + optional teammates)
     hub = settings.load_hub_config()
     from ai_hub_core.db import _session_factory
@@ -79,6 +78,9 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     application = FastAPI(title="AI Hub Factory API", version="0.1.0", lifespan=lifespan)
     settings0 = get_settings()
+    from ai_hub_api.middleware import CorrelationMiddleware
+
+    application.add_middleware(CorrelationMiddleware)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=[o.strip() for o in settings0.cors_origins.split(",") if o.strip()],
@@ -96,6 +98,7 @@ def create_app() -> FastAPI:
         mcp,
         memory,
         operator,
+        platform,
         prefs,
         projects,
         secrets,
@@ -119,6 +122,7 @@ def create_app() -> FastAPI:
         telegram,
         devices,
         prefs,
+        platform,
     ):
         application.include_router(mod.router)
     return application

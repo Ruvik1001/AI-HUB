@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import os
+
+os.environ["AIHUB_APPROVALS_MEMORY"] = "1"
+
 from ai_hub_agents.approvals import create_pending, get_pending, reject_pending, take_pending
 from ai_hub_core.hub_control import HubControl
 from ai_hub_core.redis_store import reset_redis_client

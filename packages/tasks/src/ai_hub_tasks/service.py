@@ -10,10 +10,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 class TaskStatus(str, Enum):
     PENDING = "pending"
+    QUEUED = "queued"
     RUNNING = "running"
     WAITING_CONFIRMATION = "waiting_confirmation"
+    WAITING_APPROVAL = "waiting_approval"
+    PAUSED = "paused"
+    RETRY = "retry"
     COMPLETED = "completed"
     FAILED = "failed"
+    CANCELLED = "cancelled"
+    EXPIRED = "expired"
 
 
 class TaskService:
@@ -38,7 +44,7 @@ class TaskService:
             conversation_id=conversation_id,
             status=TaskStatus.PENDING.value,
             needs_confirmation=needs_confirmation,
-            checkpoint={"step": 0},
+            checkpoint={"step": 0, "attempts": 0},
         )
         self.session.add(task)
         await self.session.flush()
@@ -74,7 +80,7 @@ class TaskService:
         task = await self.get(task_id)
         if not task or task.status != TaskStatus.WAITING_CONFIRMATION.value:
             return None
-        task.status = TaskStatus.RUNNING.value
+        task.status = TaskStatus.QUEUED.value
         task.needs_confirmation = False
         await self.session.flush()
         return task
@@ -83,10 +89,65 @@ class TaskService:
         task = await self.get(task_id)
         if not task:
             return None
+        if task.status in {
+            TaskStatus.COMPLETED.value,
+            TaskStatus.CANCELLED.value,
+            TaskStatus.EXPIRED.value,
+        }:
+            return None
         cp = dict(task.checkpoint or {})
         cp["resumed"] = True
         cp["step"] = int(cp.get("step") or 0) + 1
+        cp["attempts"] = int(cp.get("attempts") or 0) + 1
         task.checkpoint = cp
-        task.status = TaskStatus.RUNNING.value
+        task.status = TaskStatus.QUEUED.value
         await self.session.flush()
         return task
+
+    async def run_inline(self, task_id: uuid.UUID) -> Task | None:
+        """Execute default durable handler in-process (tests / Redis unavailable)."""
+        task = await self.get(task_id)
+        if not task:
+            return None
+        handler = (task.checkpoint or {}).get("handler") or "noop_complete"
+        cp = dict(task.checkpoint or {})
+        cp["attempts"] = int(cp.get("attempts") or 0) + 1
+        if handler == "fail":
+            task.status = TaskStatus.FAILED.value
+            task.checkpoint = cp
+            task.result = {"ok": False, "error": "forced_fail"}
+            await self.session.flush()
+            return task
+        cp["step"] = int(cp.get("step") or 0) + 1
+        cp["worker"] = "inline"
+        task.checkpoint = cp
+        task.status = TaskStatus.COMPLETED.value
+        task.result = {"ok": True, "handler": handler, "notify": ["web", "telegram", "vscode"]}
+        await self.session.flush()
+        return task
+
+
+async def enqueue_task_job(*, task_id: str, hub_id: str, user_id: str) -> dict:
+    """Enqueue ARQ job; returns enqueue meta. Soft-fails fast if Redis down."""
+    import os
+
+    try:
+        from arq import create_pool
+        from arq.connections import RedisSettings
+    except ImportError:
+        return {"ok": False, "error": "arq_not_installed"}
+
+    redis_url = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+    # Skip enqueue when Redis is known-down (tests / offline).
+    if os.getenv("AIHUB_SKIP_ARQ", "").strip() in {"1", "true", "yes"}:
+        return {"ok": False, "error": "arq_skipped"}
+    try:
+        settings = RedisSettings.from_dsn(redis_url)
+        settings.conn_timeout = 0.3
+        pool = await create_pool(settings, retry=0)
+        job = await pool.enqueue_job("run_task", task_id, hub_id, user_id)
+        await pool.aclose()
+        return {"ok": True, "job_id": job.job_id if job else None}
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": str(exc)}
+

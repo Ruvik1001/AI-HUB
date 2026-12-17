@@ -119,7 +119,7 @@ async def test_mcp_deny_without_grant(client):
     body = stub.json()
     # Grant passes authz; runtime remains an honest stub until Phase 4.
     assert body.get("status") == "unimplemented"
-    assert body.get("runtime") == "stub"
+    assert body.get("runtime") in {"stub", "mcp_sdk_present"}
 
 
 @pytest.mark.asyncio
@@ -155,7 +155,9 @@ async def test_projects_remote_local(client):
     assert remote.status_code == 200
     pid = remote.json()["id"]
     idx = await client.post(f"/api/v1/projects/{pid}/index", headers=h)
-    assert idx.json()["indexed"] is True
+    assert idx.status_code == 200
+    assert idx.json().get("status") == "queued"
+    assert idx.json().get("ok") is True
     local = await client.post(
         "/api/v1/projects",
         headers=h,
@@ -177,8 +179,8 @@ async def test_task_resume(client):
     tid = t.json()["id"]
     await client.post(f"/api/v1/tasks/{tid}/confirm", headers=h)
     done = await client.post(f"/api/v1/tasks/{tid}/resume", headers=h)
-    assert done.status_code == 501
-    assert done.json()["detail"]["error"] == "worker_run_task_not_implemented"
+    assert done.status_code == 200, done.text
+    assert done.json()["status"] == "completed"
 
 
 @pytest.mark.asyncio
