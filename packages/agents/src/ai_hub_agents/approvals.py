@@ -1,11 +1,10 @@
-"""Pending approval gate for potentially destructive Operator actions.
-
-Dangerous approvals are **fail-closed**: Redis (durable store) is required.
-Memory is only used when AIHUB_APPROVALS_MEMORY=1 (tests/dev).
-"""
+"""Pending approval gate — durable Redis, atomic one-shot consume, fail-closed."""
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+import json
 import os
 import re
 import secrets
@@ -14,9 +13,13 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from ai_hub_core.redis_store import get_redis, redis_delete, redis_get_json, redis_set_json
+from ai_hub_core.redis_store import (
+    get_redis,
+    redis_get_json,
+    redis_getdel_json,
+    redis_set_json,
+)
 
-# Destructive / mutating patterns — require explicit user approval.
 _DANGEROUS = re.compile(
     r"(?ix)"
     r"("
@@ -55,6 +58,8 @@ class PendingApproval:
     command: str
     channel: str = "telegram"
     created_at: float = field(default_factory=time.time)
+    expires_at: float = 0.0
+    payload_digest: str = ""
     meta: dict[str, Any] = field(default_factory=dict)
 
     def to_public(self) -> dict[str, Any]:
@@ -64,6 +69,8 @@ class PendingApproval:
             "host": self.host,
             "command": self.command,
             "created_at": self.created_at,
+            "expires_at": self.expires_at,
+            "payload_digest": self.payload_digest,
         }
 
     def to_dict(self) -> dict[str, Any]:
@@ -76,6 +83,8 @@ class PendingApproval:
             "command": self.command,
             "channel": self.channel,
             "created_at": self.created_at,
+            "expires_at": self.expires_at,
+            "payload_digest": self.payload_digest,
             "meta": self.meta,
         }
 
@@ -90,6 +99,8 @@ class PendingApproval:
             command=str(data.get("command") or ""),
             channel=str(data.get("channel") or "telegram"),
             created_at=float(data.get("created_at") or time.time()),
+            expires_at=float(data.get("expires_at") or 0),
+            payload_digest=str(data.get("payload_digest") or ""),
             meta=dict(data.get("meta") or {}),
         )
 
@@ -100,11 +111,21 @@ _TTL_SEC = 15 * 60
 
 
 def _memory_allowed() -> bool:
+    # Explicit test/dev only — production compose must not set this.
     return os.getenv("AIHUB_APPROVALS_MEMORY", "").strip() in {"1", "true", "yes"}
 
 
 def _redis_key(approval_id: str) -> str:
     return f"aihub:approval:{approval_id}"
+
+
+def payload_digest(*, tool: str, host: str, command: str, meta: dict | None = None) -> str:
+    body = json.dumps(
+        {"tool": tool, "host": host, "command": command, "meta": meta or {}},
+        sort_keys=True,
+        default=str,
+    )
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 
 def is_hard_banned(command: str) -> bool:
@@ -120,7 +141,11 @@ def is_dangerous_command(command: str) -> bool:
 
 def _purge_expired() -> None:
     now = time.time()
-    dead = [k for k, v in _PENDING.items() if now - v.created_at > _TTL_SEC]
+    dead = [
+        k
+        for k, v in _PENDING.items()
+        if (v.expires_at and now > v.expires_at) or (now - v.created_at > _TTL_SEC)
+    ]
     for k in dead:
         _PENDING.pop(k, None)
 
@@ -136,27 +161,31 @@ def create_pending(
     meta: dict | None = None,
     require_durable: bool = True,
 ) -> PendingApproval:
+    now = time.time()
+    digest = payload_digest(tool=tool, host=host, command=command, meta=meta)
     item = PendingApproval(
-        id=secrets.token_hex(4),
+        id=secrets.token_urlsafe(32),
         user_id=str(user_id),
         hub_id=hub_id,
         tool=tool,
         host=host,
         command=command,
         channel=channel,
+        created_at=now,
+        expires_at=now + _TTL_SEC,
+        payload_digest=digest,
         meta=meta or {},
     )
     stored = redis_set_json(_redis_key(item.id), item.to_dict(), ttl_sec=_TTL_SEC)
     if stored:
-        with _LOCK:
-            _PENDING[item.id] = item
+        # Verify write landed (no silent fail).
+        if redis_get_json(_redis_key(item.id)) is None:
+            raise ApprovalStoreUnavailable("Approval write not readable from Redis")
         return item
     if require_durable and not _memory_allowed():
         raise ApprovalStoreUnavailable(
             "Durable approval store (Redis) unavailable; refusing dangerous operation"
         )
-    if not _memory_allowed() and require_durable:
-        raise ApprovalStoreUnavailable("Approval store unavailable")
     with _LOCK:
         _purge_expired()
         _PENDING[item.id] = item
@@ -167,34 +196,42 @@ def get_pending(approval_id: str) -> PendingApproval | None:
     data = redis_get_json(_redis_key(approval_id))
     if data:
         item = PendingApproval.from_dict(data)
-        if time.time() - item.created_at > _TTL_SEC:
-            redis_delete(_redis_key(approval_id))
+        if item.expires_at and time.time() > item.expires_at:
             return None
-        with _LOCK:
-            _PENDING[item.id] = item
         return item
-    if not _memory_allowed() and get_redis() is None:
+    if not _memory_allowed():
         return None
     with _LOCK:
         _purge_expired()
         return _PENDING.get(approval_id)
 
 
-def take_pending(approval_id: str, *, user_id: str) -> PendingApproval | None:
-    item = get_pending(approval_id)
-    if not item or str(item.user_id) != str(user_id):
+def take_pending(approval_id: str, *, user_id: str, expected_digest: str | None = None) -> PendingApproval | None:
+    """Atomically consume approval (Redis GETDEL). Optional digest re-check."""
+    data = redis_getdel_json(_redis_key(approval_id))
+    item: PendingApproval | None = None
+    if data:
+        item = PendingApproval.from_dict(data)
+    elif _memory_allowed():
+        with _LOCK:
+            _purge_expired()
+            item = _PENDING.pop(approval_id, None)
+    if not item:
         return None
-    redis_delete(_redis_key(approval_id))
-    with _LOCK:
-        _PENDING.pop(approval_id, None)
+    if str(item.user_id) != str(user_id):
+        # Do not restore — treat as spent/invalid for safety
+        return None
+    if item.expires_at and time.time() > item.expires_at:
+        return None
+    if expected_digest and not hmac.compare_digest(item.payload_digest, expected_digest):
+        return None
     return item
 
 
 def reject_pending(approval_id: str, *, user_id: str) -> bool:
-    item = get_pending(approval_id)
-    if not item or str(item.user_id) != str(user_id):
-        return False
-    redis_delete(_redis_key(approval_id))
-    with _LOCK:
-        _PENDING.pop(approval_id, None)
-    return True
+    item = take_pending(approval_id, user_id=user_id)
+    return item is not None
+
+
+def redis_required_ok() -> bool:
+    return get_redis() is not None or _memory_allowed()

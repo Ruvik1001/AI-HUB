@@ -7,6 +7,8 @@ from ai_hub_core.models import Task
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ai_hub_tasks.handlers import run_handler
+
 
 class TaskStatus(str, Enum):
     PENDING = "pending"
@@ -35,6 +37,8 @@ class TaskService:
         agent_id: str | None = None,
         conversation_id: uuid.UUID | None = None,
         needs_confirmation: bool = False,
+        handler: str = "echo",
+        payload: dict | None = None,
     ) -> Task:
         task = Task(
             hub_id=self.hub_id,
@@ -44,7 +48,12 @@ class TaskService:
             conversation_id=conversation_id,
             status=TaskStatus.PENDING.value,
             needs_confirmation=needs_confirmation,
-            checkpoint={"step": 0, "attempts": 0},
+            checkpoint={
+                "step": 0,
+                "attempts": 0,
+                "handler": handler,
+                "payload": payload or {"message": title},
+            },
         )
         self.session.add(task)
         await self.session.flush()
@@ -105,24 +114,28 @@ class TaskService:
         return task
 
     async def run_inline(self, task_id: uuid.UUID) -> Task | None:
-        """Execute default durable handler in-process (tests / Redis unavailable)."""
+        """Execute registered handler in-process. Unknown handler → FAILED."""
         task = await self.get(task_id)
         if not task:
             return None
-        handler = (task.checkpoint or {}).get("handler") or "noop_complete"
         cp = dict(task.checkpoint or {})
+        handler = cp.get("handler")
+        payload = dict(cp.get("payload") or {})
+        payload.setdefault("title", task.title)
         cp["attempts"] = int(cp.get("attempts") or 0) + 1
-        if handler == "fail":
-            task.status = TaskStatus.FAILED.value
-            task.checkpoint = cp
-            task.result = {"ok": False, "error": "forced_fail"}
-            await self.session.flush()
-            return task
+        task.status = TaskStatus.RUNNING.value
+        task.checkpoint = cp
+        await self.session.flush()
+
+        result = await run_handler(handler if isinstance(handler, str) else None, payload)
         cp["step"] = int(cp.get("step") or 0) + 1
         cp["worker"] = "inline"
         task.checkpoint = cp
-        task.status = TaskStatus.COMPLETED.value
-        task.result = {"ok": True, "handler": handler, "notify": ["web", "telegram", "vscode"]}
+        task.result = result
+        if result.get("ok"):
+            task.status = TaskStatus.COMPLETED.value
+        else:
+            task.status = TaskStatus.FAILED.value
         await self.session.flush()
         return task
 
@@ -138,7 +151,6 @@ async def enqueue_task_job(*, task_id: str, hub_id: str, user_id: str) -> dict:
         return {"ok": False, "error": "arq_not_installed"}
 
     redis_url = os.getenv("REDIS_URL", "redis://localhost:6379/0")
-    # Skip enqueue when Redis is known-down (tests / offline).
     if os.getenv("AIHUB_SKIP_ARQ", "").strip() in {"1", "true", "yes"}:
         return {"ok": False, "error": "arq_skipped"}
     try:
@@ -150,4 +162,3 @@ async def enqueue_task_job(*, task_id: str, hub_id: str, user_id: str) -> dict:
         return {"ok": True, "job_id": job.job_id if job else None}
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": str(exc)}
-

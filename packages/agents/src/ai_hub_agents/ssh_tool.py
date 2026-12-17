@@ -153,15 +153,29 @@ def ssh_run(*, host: str, command: str, user: str | None = None, timeout: int = 
         client.close()
 
 
+STRUCTURED_SSH_OPS: dict[str, tuple[str, ...]] = {
+    "ssh_docker_ps": ("docker", "ps", "-a", "--format", "{{.Names}}\t{{.Status}}"),
+    "ssh_docker_images": ("docker", "images", "--format", "{{.Repository}}:{{.Tag}}\t{{.ID}}"),
+    "ssh_df": ("df", "-h"),
+    "ssh_free": ("free", "-m"),
+    "ssh_uptime": ("uptime"),
+    "ssh_systemctl_status": ("systemctl", "status", "--no-pager"),  # + unit arg
+}
+
+
+def _argv_command(parts: tuple[str, ...]) -> str:
+    # Fixed tokens only — no shell metacharacters from model.
+    return " ".join(parts)
+
+
 SSH_TOOL_SPEC = {
     "type": "function",
     "function": {
         "name": "ssh_run",
         "description": (
-            "Execute a shell command on an allowlisted server via SSH. "
-            "Use for docker ps, systemctl, df, free, journalctl, etc. "
-            "Destructive commands (rm, prune, stop, restart) will pause for user approval. "
-            "Credentials come from Hub secrets — never ask the user to paste passwords in chat."
+            "LEGACY free-form SSH (disabled unless AIHUB_SSH_FREEFORM=1). "
+            "Prefer structured tools: ssh_docker_ps, ssh_df, ssh_free, ssh_uptime, "
+            "ssh_systemctl_status. Destructive free-form still needs approval."
         ),
         "parameters": {
             "type": "object",
@@ -172,7 +186,7 @@ SSH_TOOL_SPEC = {
                 },
                 "command": {
                     "type": "string",
-                    "description": "Shell command to run, e.g. docker ps --format '{{.Names}}\\t{{.Status}}'",
+                    "description": "Shell command (only if AIHUB_SSH_FREEFORM=1)",
                 },
                 "user": {
                     "type": "string",
@@ -183,6 +197,25 @@ SSH_TOOL_SPEC = {
         },
     },
 }
+
+
+def _structured_ssh(name: str, arguments: dict) -> dict:
+    host = str(arguments.get("host") or "")
+    user = arguments.get("user")
+    base = STRUCTURED_SSH_OPS.get(name)
+    if not base:
+        return {"ok": False, "error": f"unknown structured op {name}"}
+    parts = list(base)
+    if name == "ssh_systemctl_status":
+        unit = str(arguments.get("unit") or "").strip()
+        if not unit or not unit.replace("-", "").replace(".", "").replace("@", "").isalnum():
+            return {"ok": False, "error": "invalid_or_missing_unit"}
+        parts = ["systemctl", "status", unit, "--no-pager"]
+    cmd = _argv_command(tuple(parts))
+    out = ssh_run(host=host, command=cmd, user=user)
+    out["structured_op"] = name
+    out["category"] = "read_only"
+    return out
 
 
 def execute_tool_call(
@@ -380,12 +413,27 @@ def execute_tool_call(
             "base64": base64.b64encode(data[: 2_000_000]).decode("ascii"),
         }
 
+    # Structured SSH ops — fixed argv, no shell interpolation.
+    if name in STRUCTURED_SSH_OPS:
+        return _structured_ssh(name, arguments)
+
     if name != "ssh_run":
         return {"ok": False, "error": f"Unknown tool: {name}"}
 
     host = str(arguments.get("host") or "")
     command = str(arguments.get("command") or "")
     user = arguments.get("user")
+
+    # Free-form shell disabled unless explicitly enabled (Operator advanced).
+    if os.getenv("AIHUB_SSH_FREEFORM", "").strip() not in {"1", "true", "yes"}:
+        return {
+            "ok": False,
+            "host": host,
+            "command": command,
+            "error": "freeform_ssh_disabled",
+            "hint": "Use structured ops (ssh_docker_ps, ssh_systemctl_status, …) "
+            "or set AIHUB_SSH_FREEFORM=1 for allowlisted free-form with approval",
+        }
 
     category = classify_command(command)
     if category == OpCategory.BANNED or is_hard_banned(command):

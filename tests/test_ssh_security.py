@@ -41,7 +41,21 @@ def test_fail_closed_approval_without_redis(monkeypatch):
         )
 
 
+def test_freeform_ssh_disabled_by_default(monkeypatch):
+    monkeypatch.delenv("AIHUB_SSH_FREEFORM", raising=False)
+    monkeypatch.setenv("SSH_ALLOWLIST", "127.0.0.1")
+    out = execute_tool_call(
+        "ssh_run",
+        {"host": "127.0.0.1", "command": "docker ps"},
+        user_id="u1",
+        hub_id="h1",
+    )
+    assert out["ok"] is False
+    assert out.get("error") == "freeform_ssh_disabled"
+
+
 def test_execute_dangerous_refuses_without_store(monkeypatch):
+    monkeypatch.setenv("AIHUB_SSH_FREEFORM", "1")
     monkeypatch.delenv("AIHUB_APPROVALS_MEMORY", raising=False)
     monkeypatch.setenv("REDIS_URL", "redis://127.0.0.1:1/0")
     monkeypatch.setenv("SSH_ALLOWLIST", "127.0.0.1")

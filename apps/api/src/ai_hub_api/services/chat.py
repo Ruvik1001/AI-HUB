@@ -952,7 +952,8 @@ async def chat(
         )
         _mtask.checkpoint = {
             **dict(_mtask.checkpoint or {}),
-            "handler": "noop_complete",
+            "handler": "echo",
+            "payload": {"message": (safe_user_text or "multitask")[:500]},
             "run_id": run_rec.id,
             "mode": "multitask",
         }

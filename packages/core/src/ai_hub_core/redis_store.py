@@ -12,6 +12,16 @@ logger = logging.getLogger(__name__)
 _client = None
 _client_failed = False
 
+# Atomic get-and-delete for one-shot tokens
+_GETDEL_LUA = """
+local v = redis.call('GET', KEYS[1])
+if v == false then
+  return false
+end
+redis.call('DEL', KEYS[1])
+return v
+"""
+
 
 def _redis_url() -> str:
     return os.getenv("REDIS_URL", "redis://localhost:6379/0")
@@ -30,12 +40,14 @@ def get_redis():
         _client_failed = True
         return None
     try:
-        client = redis.Redis.from_url(_redis_url(), decode_responses=True, socket_connect_timeout=0.5)
+        client = redis.Redis.from_url(
+            _redis_url(), decode_responses=True, socket_connect_timeout=0.5
+        )
         client.ping()
         _client = client
         return _client
-    except Exception as exc:  # noqa: BLE001 — soft fallback to memory
-        logger.debug("redis unavailable, using memory: %s", exc)
+    except Exception as exc:  # noqa: BLE001 — soft fallback probe
+        logger.debug("redis unavailable: %s", exc)
         _client_failed = True
         return None
 
@@ -71,6 +83,25 @@ def redis_set_json(key: str, value: dict[str, Any], *, ttl_sec: int | None = Non
     else:
         r.set(key, payload)
     return True
+
+
+def redis_getdel_json(key: str) -> dict[str, Any] | None:
+    """Atomically get and delete a JSON value (one-shot consumption)."""
+    r = get_redis()
+    if not r:
+        return None
+    try:
+        raw = r.eval(_GETDEL_LUA, 1, key)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("redis getdel failed: %s", exc)
+        return None
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+        return data if isinstance(data, dict) else None
+    except json.JSONDecodeError:
+        return None
 
 
 def redis_delete(key: str) -> bool:

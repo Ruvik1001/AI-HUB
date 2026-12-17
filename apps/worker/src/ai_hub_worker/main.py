@@ -5,6 +5,7 @@ import uuid
 from typing import Any
 
 from ai_hub_core.models import Task
+from ai_hub_tasks.handlers import run_handler
 from ai_hub_tasks.service import TaskStatus
 from arq import cron
 from arq.connections import RedisSettings
@@ -24,7 +25,7 @@ async def run_task(
     hub_id: str,
     user_id: str | None = None,
 ) -> dict[str, Any]:
-    """Load task from DB, advance checkpoint, mark completed/failed — no fake silent success."""
+    """Load task, run registered handler, persist result. Never fake COMPLETED."""
     _ = ctx
     engine, factory = _session_factory()
     try:
@@ -62,39 +63,28 @@ async def run_task(
                     "error": "task_not_found",
                 }
 
-            handler = (task.checkpoint or {}).get("handler") or "noop_complete"
-            task.status = TaskStatus.RUNNING.value
             cp = dict(task.checkpoint or {})
+            handler = cp.get("handler")
+            payload = dict(cp.get("payload") or {})
+            payload.setdefault("title", task.title)
             cp["attempts"] = int(cp.get("attempts") or 0) + 1
+            task.status = TaskStatus.RUNNING.value
             task.checkpoint = cp
             await session.commit()
 
-            if handler == "fail":
-                task.status = TaskStatus.FAILED.value
-                task.result = {"ok": False, "error": "forced_fail"}
-                await session.commit()
-                return {
-                    "task_id": task_id,
-                    "hub_id": hub_id,
-                    "status": "failed",
-                    "error": "forced_fail",
-                }
-
-            # Default durable handler: record completion with checkpoint bump.
+            out = await run_handler(handler if isinstance(handler, str) else None, payload)
             cp["step"] = int(cp.get("step") or 0) + 1
             cp["worker"] = "arq"
             task.checkpoint = cp
-            task.status = TaskStatus.COMPLETED.value
-            task.result = {
-                "ok": True,
-                "handler": handler,
-                "notify": ["web", "telegram", "vscode"],
-            }
+            task.result = out
+            task.status = (
+                TaskStatus.COMPLETED.value if out.get("ok") else TaskStatus.FAILED.value
+            )
             await session.commit()
             return {
                 "task_id": task_id,
                 "hub_id": hub_id,
-                "status": "completed",
+                "status": task.status,
                 "checkpoint": task.checkpoint,
                 "result": task.result,
             }
@@ -109,13 +99,13 @@ async def extract_memory(ctx: dict[str, Any], conversation_id: str, hub_id: str)
         "hub_id": hub_id,
         "extracted": 0,
         "status": "noop",
+        "ok": True,
     }
 
 
 async def startup(ctx: dict[str, Any]) -> None:
     ctx["ready"] = True
-    ctx["capabilities"] = {"run_task": True, "extract_memory": False}
-    # Heartbeat for readiness probes
+    ctx["capabilities"] = {"run_task": True, "handlers": ["echo", "http_health", "fail"]}
     try:
         from ai_hub_core.redis_store import get_redis
 
