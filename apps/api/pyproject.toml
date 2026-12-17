@@ -19,6 +19,9 @@ dependencies = [
   "python-multipart>=0.0.9",
 ]
 
+[project.optional-dependencies]
+voice = ["ai-hub-voice[runtime]"]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

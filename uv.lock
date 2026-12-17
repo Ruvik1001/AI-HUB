@@ -67,6 +67,11 @@ dependencies = [
     { name = "uvicorn", extra = ["standard"] },
 ]
 
+[package.optional-dependencies]
+voice = [
+    { name = "ai-hub-voice", extra = ["runtime"] },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "ai-hub-agents", editable = "packages/agents" },
@@ -80,10 +85,12 @@ requires-dist = [
     { name = "ai-hub-skills", editable = "packages/skills" },
     { name = "ai-hub-tasks", editable = "packages/tasks" },
     { name = "ai-hub-voice", editable = "packages/voice" },
+    { name = "ai-hub-voice", extras = ["runtime"], marker = "extra == 'voice'", editable = "packages/voice" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "python-multipart", specifier = ">=0.0.9" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30" },
 ]
+provides-extras = ["voice"]
 
 [[package]]
 name = "ai-hub-bot"
@@ -172,6 +179,11 @@ dependencies = [
     { name = "ai-hub-worker" },
 ]
 
+[package.optional-dependencies]
+voice = [
+    { name = "ai-hub-voice", extra = ["runtime"] },
+]
+
 [package.dev-dependencies]
 dev = [
     { name = "aiosqlite" },
@@ -197,8 +209,10 @@ requires-dist = [
     { name = "ai-hub-skills", editable = "packages/skills" },
     { name = "ai-hub-tasks", editable = "packages/tasks" },
     { name = "ai-hub-voice", editable = "packages/voice" },
+    { name = "ai-hub-voice", extras = ["runtime"], marker = "extra == 'voice'", editable = "packages/voice" },
     { name = "ai-hub-worker", editable = "apps/worker" },
 ]
+provides-extras = ["voice"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -331,7 +345,9 @@ requires-dist = [
 name = "ai-hub-voice"
 version = "0.1.0"
 source = { editable = "packages/voice" }
-dependencies = [
+
+[package.optional-dependencies]
+runtime = [
     { name = "av" },
     { name = "faster-whisper" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
@@ -341,11 +357,12 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "av", specifier = ">=11,<15" },
-    { name = "faster-whisper", specifier = ">=1.1.0" },
-    { name = "numpy", specifier = ">=1.26" },
-    { name = "piper-tts", specifier = ">=1.2.0" },
+    { name = "av", marker = "extra == 'runtime'", specifier = ">=11,<15" },
+    { name = "faster-whisper", marker = "extra == 'runtime'", specifier = ">=1.1.0" },
+    { name = "numpy", marker = "extra == 'runtime'", specifier = ">=1.26" },
+    { name = "piper-tts", marker = "extra == 'runtime'", specifier = ">=1.2.0" },
 ]
+provides-extras = ["runtime"]
 
 [[package]]
 name = "ai-hub-worker"

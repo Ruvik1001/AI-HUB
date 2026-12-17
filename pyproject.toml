@@ -23,6 +23,10 @@ dependencies = [
   "ai-hub-local-bridge",
 ]
 
+[project.optional-dependencies]
+# Install on API hosts that serve Telegram voice (needs FFmpeg).
+voice = ["ai-hub-voice[runtime]"]
+
 [dependency-groups]
 dev = [
   "pytest>=8.0",
