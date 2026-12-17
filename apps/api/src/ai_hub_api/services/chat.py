@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import asyncio
 import os
+from dataclasses import replace as _dc_replace
 from datetime import UTC, datetime
 from typing import Any
 
 from ai_hub_agents.catalog import route_agent
 from ai_hub_agents.doc_tool import DOC_CREATE_SPEC, HUB_FILE_WRITE_SPEC
-from ai_hub_agents.media_tool import BRAND_EXTRACT_SPEC, MEDIA_FETCH_SPEC, MEDIA_SEARCH_SPEC
 from ai_hub_agents.files_store import (
     HUB_FILE_READ_SPEC,
     describe_for_prompt,
@@ -16,6 +16,7 @@ from ai_hub_agents.files_store import (
 )
 from ai_hub_agents.http_tool import HTTP_REQUEST_SPEC
 from ai_hub_agents.local_jobs import LOCAL_TOOL_SPECS, device_info, device_online
+from ai_hub_agents.media_tool import BRAND_EXTRACT_SPEC, MEDIA_FETCH_SPEC, MEDIA_SEARCH_SPEC
 from ai_hub_agents.operator_policy import OPERATOR_SYSTEM_PREFIX
 from ai_hub_agents.phase_plan import (
     assemble_system_prompt,
@@ -30,10 +31,6 @@ from ai_hub_agents.phase_plan import (
 )
 from ai_hub_agents.ssh_tool import SSH_TOOL_SPEC, execute_tool_call, ssh_allowlist
 from ai_hub_agents.web_tool import WEB_FETCH_SPEC
-from ai_hub_api.deps import AuthContext
-from ai_hub_api.schemas import ChatRequest, ChatResponse
-from ai_hub_api.services.text_safety import looks_like_ops_request, redact_inline_secrets
-from ai_hub_api.state import AGENT_CATALOG, SKILL_CATALOG
 from ai_hub_channels.continuum import ConversationService
 from ai_hub_core.config import Settings
 from ai_hub_core.hub_control import HUB_CONTROL
@@ -45,13 +42,17 @@ from ai_hub_llm.router import (
     RequestAborted,
     UsageLedger,
 )
-from dataclasses import replace as _dc_replace
 from ai_hub_memory.context import DialogContextService
 from ai_hub_memory.service import MemoryService
 from ai_hub_memory.tools import MEMORY_SAVE_SPEC
 from ai_hub_skills.catalog import SKILLS_APPLY_SPEC, SKILLS_LIST_SPEC
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from ai_hub_api.deps import AuthContext
+from ai_hub_api.schemas import ChatRequest, ChatResponse
+from ai_hub_api.services.text_safety import looks_like_ops_request, redact_inline_secrets
+from ai_hub_api.state import AGENT_CATALOG, SKILL_CATALOG
 
 
 async def chat(

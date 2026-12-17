@@ -1261,8 +1261,8 @@ def hub_file_write(
             return {"ok": False, "error": f"file_id not found: {file_id}"}
         old_meta, _ = packed
         # overwrite blob in place
-        from pathlib import Path
         import json
+
         from ai_hub_agents.files_store import user_dir
 
         folder = user_dir(hub_id, user_id) / file_id

@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 import base64
-import uuid
 
 from ai_hub_agents.files_store import load_bytes, save_upload_for_llm
-from ai_hub_api.deps import AuthContext, get_current_user, get_db
 from ai_hub_core.config import Settings, get_settings
 from ai_hub_llm.prefs import VALID_THINKING, VALID_TIERS
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from ai_hub_api.deps import AuthContext, get_current_user, get_db
 
 router = APIRouter(tags=["prefs", "files"])
 

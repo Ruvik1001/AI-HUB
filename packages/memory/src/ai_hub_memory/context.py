@@ -23,10 +23,11 @@ from datetime import UTC, datetime
 from typing import Any, Awaitable, Callable
 
 from ai_hub_core.models import MemoryItem, Message
-from ai_hub_memory.service import MemoryService
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
+
+from ai_hub_memory.service import MemoryService
 
 logger = logging.getLogger("ai_hub_memory.context")
 

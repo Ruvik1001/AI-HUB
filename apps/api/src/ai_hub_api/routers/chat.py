@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from ai_hub_api.deps import AuthContext, get_current_user, get_db
-from ai_hub_api.schemas import ChatRequest, ChatResponse
-from ai_hub_api.services.chat import chat as run_chat
 from ai_hub_core.config import Settings, get_settings
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from ai_hub_api.deps import AuthContext, get_current_user, get_db
+from ai_hub_api.schemas import ChatRequest, ChatResponse
+from ai_hub_api.services.chat import chat as run_chat
 
 router = APIRouter(tags=["chat"])
 

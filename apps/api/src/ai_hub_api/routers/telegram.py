@@ -1,62 +1,33 @@
 from __future__ import annotations
 
-import asyncio
 import csv
 import io
 import os
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import Any
 
-from ai_hub_agents.catalog import route_agent
 from ai_hub_agents.files_store import load_bytes, save_bytes, save_upload_for_llm
-from ai_hub_agents.local_jobs import claim_next, complete, device_online, heartbeat
-from ai_hub_agents.ssh_tool import execute_tool_call, ssh_allowlist
-from ai_hub_api.deps import AuthContext, get_current_user, get_db, require_roles
-from ai_hub_api.schemas import (
-    BridgeContextPreview,
-    ChatRequest,
-    ChatResponse,
-    ConversationCreate,
-    ConversationOut,
-    DeviceSessionCreate,
-    LoginRequest,
-    McpGrantIn,
-    McpInvokeIn,
-    McpRegister,
-    MemoryUpsert,
-    OperatorEnable,
-    ProfileUpdate,
-    ProjectCreate,
-    RegisterRequest,
-    SecretCardTest,
-    TaskCreate,
-    TokenResponse,
-    UserOut,
-)
-from ai_hub_api.services.chat import chat as run_chat
-from ai_hub_api.services.text_safety import looks_like_ops_request, redact_inline_secrets
-from ai_hub_api.state import AGENT_CATALOG, LINK_CODES, SKILL_CATALOG
+from ai_hub_agents.ssh_tool import execute_tool_call
 from ai_hub_channels.continuum import ConversationService
 from ai_hub_core.audit import write_audit
-from ai_hub_core.auth import create_token, hash_password, verify_password
+from ai_hub_core.auth import verify_password
 from ai_hub_core.config import Settings, get_settings
 from ai_hub_core.hub_control import HUB_CONTROL
 from ai_hub_core.models import Role, UsageRecord, User
 from ai_hub_core.tenancy import can_enable_operator_mode
-from ai_hub_llm.router import BudgetExceeded, BudgetGuard, UsageLedger, fetch_provider_balances
-from ai_hub_mcp_manager.manager import McpInvokeDenied, McpManager
+from ai_hub_llm.router import BudgetGuard, UsageLedger
 from ai_hub_memory.context import DialogContextService
-from ai_hub_memory.service import MemoryService, WorkingProfile
-from ai_hub_privacy.redaction import is_path_allowed, preview_context, redact_secrets
-from ai_hub_projects.service import ProjectService
-from ai_hub_tasks.service import TaskService, TaskStatus
-from fastapi import Depends, Header, HTTPException, Query, Response
+from ai_hub_memory.service import MemoryService
+from fastapi import APIRouter, Depends, Header, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-
-from fastapi import APIRouter
+from ai_hub_api.deps import AuthContext, get_current_user, get_db
+from ai_hub_api.schemas import (
+    ChatRequest,
+)
+from ai_hub_api.services.chat import chat as run_chat
+from ai_hub_api.state import LINK_CODES
 
 router = APIRouter(tags=['telegram'])
 
@@ -73,34 +44,6 @@ def require_bot(secret: str | None) -> None:
     expected = os.getenv("INTERNAL_BOT_SECRET", "dev-bot-secret")
     if secret != expected:
         raise HTTPException(401, "Invalid bot secret")
-
-
-def looks_like_ops_request(text: str) -> bool:
-    t = (text or "").lower()
-    keys = (
-        "ssh",
-        "docker",
-        "контейнер",
-        "сервер",
-        "сервак",
-        "root@",
-        "systemctl",
-        "подключ",
-        "hostname",
-        "kubectl",
-    )
-    return any(k in t for k in keys)
-
-
-def redact_inline_secrets(text: str) -> str:
-    """Strip pasted passwords/keys from chat before LLM/storage."""
-    import re
-
-    out = text or ""
-    out = re.sub(r"(?i)(password|пароль|passwd)\s*[:=]\s*\S+", r"\1: ***", out)
-    out = re.sub(r"(?i)(root@[^\s]+)\s+\S+", r"\1 ***", out)
-    out = re.sub(r"(?i)(BEGIN [A-Z ]*PRIVATE KEY[\s\S]*?END [A-Z ]*PRIVATE KEY)", "***KEY***", out)
-    return out
 
 
 @router.post("/api/v1/channels/telegram/link")
@@ -598,7 +541,6 @@ async def telegram_message(
     """Telegram continuum — same Operator/tools path as Web chat."""
     require_bot(x_bot_secret)
     user = await user_by_telegram(session, settings.hub_id, str(body.get("telegram_user_id")))
-    from ai_hub_api.schemas import ChatRequest
     from ai_hub_voice import detect_voice_intent, should_reply_with_voice
 
     intent = detect_voice_intent(str(body.get("text") or ""))
@@ -664,7 +606,6 @@ async def telegram_approve(
     require_bot(x_bot_secret)
     user = await user_by_telegram(session, settings.hub_id, str(body.get("telegram_user_id")))
     from ai_hub_agents.approvals import reject_pending, take_pending
-    from ai_hub_agents.ssh_tool import execute_tool_call
 
     approval_id = str(body.get("approval_id") or "")
     decision = str(body.get("decision") or "").lower()
@@ -737,7 +678,6 @@ async def telegram_voice(
 ) -> dict:
     require_bot(x_bot_secret)
     user = await user_by_telegram(session, settings.hub_id, str(body.get("telegram_user_id")))
-    from ai_hub_api.schemas import ChatRequest
     from ai_hub_voice import detect_voice_intent, should_reply_with_voice, transcribe_audio
 
     raw_hex = str(body.get("audio_b64") or body.get("audio_hex") or "")
@@ -839,7 +779,6 @@ async def telegram_photo(
     """Vision: user sent a photo — OCR + objects via multimodal model."""
     require_bot(x_bot_secret)
     user = await user_by_telegram(session, settings.hub_id, str(body.get("telegram_user_id")))
-    from ai_hub_api.schemas import ChatRequest
     import base64
 
     raw_hex = str(body.get("image_hex") or "")
@@ -896,7 +835,6 @@ async def telegram_document(
     """User uploaded a file — store + ask model (hub_file_read)."""
     require_bot(x_bot_secret)
     user = await user_by_telegram(session, settings.hub_id, str(body.get("telegram_user_id")))
-    from ai_hub_api.schemas import ChatRequest
 
     raw_hex = str(body.get("file_hex") or "")
     try:

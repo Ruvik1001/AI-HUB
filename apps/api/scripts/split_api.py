@@ -301,7 +301,7 @@ router = APIRouter(tags=["agents", "conversations"])
 
 write(
     ROOT / "routers" / "chat.py",
-    f'''from __future__ import annotations
+    '''from __future__ import annotations
 
 from ai_hub_api.deps import AuthContext, get_current_user, get_db
 from ai_hub_api.schemas import ChatRequest, ChatResponse

@@ -15,10 +15,9 @@ os.environ["HUB_ID"] = "test"
 os.environ["HUB_MODE"] = "shared"
 
 import ai_hub_core.db as db_mod
-from ai_hub_core.config import HubMode, Settings
+from ai_hub_core.auth import hash_password
 from ai_hub_core.db import Base
 from ai_hub_core.models import Role, User
-from ai_hub_core.auth import hash_password
 
 
 @pytest.fixture
@@ -68,11 +67,7 @@ async def _seed_owner() -> tuple[str, str]:
         )
         session.add(user)
         await session.commit()
-    from ai_hub_api.main import app
-    from ai_hub_core.auth import create_token
 
-    settings = Settings(hub_id="test", hub_mode=HubMode.SHARED, jwt_secret="test-secret")
-    # login via API
     return email, "password123"
 
 
