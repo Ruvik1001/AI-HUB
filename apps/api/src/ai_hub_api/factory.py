@@ -1,6 +1,7 @@
 """FastAPI application factory."""
 from __future__ import annotations
 
+import asyncio
 import os
 
 from ai_hub_core.auth import hash_password
@@ -19,26 +20,20 @@ async def lifespan(app: FastAPI):
     except RuntimeError:
         init_db(settings)
         engine = get_engine()
-    # Create tables for compose/dev (Alembic also available)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    # Prefer Alembic; keep create_all as safety net for sqlite tests / odd dialects.
+    schema_mode = os.getenv("AIHUB_SCHEMA_MODE", "alembic").lower()
+    if schema_mode == "alembic" and settings.database_url.startswith("postgresql"):
+        from ai_hub_core.migrate import upgrade_head
 
-        def _patch_schema(sync_conn) -> None:
-            # Additive columns for existing prod DBs (create_all does not ALTER).
-            sync_conn.exec_driver_sql(
-                "ALTER TABLE users ADD COLUMN IF NOT EXISTS voice_reply_mode VARCHAR(16) DEFAULT 'mirror'"
-            )
-            sync_conn.exec_driver_sql(
-                "ALTER TABLE users ADD COLUMN IF NOT EXISTS active_conversation_id UUID"
-            )
-            sync_conn.exec_driver_sql(
-                "ALTER TABLE users ADD COLUMN IF NOT EXISTS preferred_model_tier VARCHAR(16) DEFAULT 'auto'"
-            )
-            sync_conn.exec_driver_sql(
-                "ALTER TABLE users ADD COLUMN IF NOT EXISTS thinking_level VARCHAR(16) DEFAULT 'auto'"
-            )
-
-        await conn.run_sync(_patch_schema)
+        try:
+            await asyncio.to_thread(upgrade_head, settings.database_url)
+        except Exception:
+            # Fall back so a stuck alembic_version never blocks boot.
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+    else:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
     # Seed users from hub.yaml (owner + optional teammates)
     hub = settings.load_hub_config()
     from ai_hub_core.db import _session_factory

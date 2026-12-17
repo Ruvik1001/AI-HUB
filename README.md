@@ -15,7 +15,7 @@ Replace five Cursor Pro seats (~$20×5) with controlled pay-per-token usage: har
 - **Session modes:** Plan / Ask / Agent / Debug / Multitask
 - **Working Profile** — durable work style that survives sessions
 - **Web + Telegram + VS Code** conversation continuum
-- **MCP Manager**, skills catalog, Project & Task managers
+- **MCP Manager** (catalog/grants; invoke still stub), skills catalog, Projects/Tasks APIs (worker execution not wired yet)
 - **Operator Mode** (owner-only) for authorized security testing
 - **Secrets onboarding wizard** — no DevOps required to get keys in
 - **Usage dashboard** with CSV/JSON export

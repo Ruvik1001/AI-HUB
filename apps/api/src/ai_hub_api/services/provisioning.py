@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_hub_api.schemas import TokenResponse
-from ai_hub_api.state import LINK_CODE_TTL_MINUTES, LinkCodeEntry, LINK_CODES
+from ai_hub_api.state import LINK_CODE_TTL_MINUTES, LINK_CODES, LinkCodeEntry
 
 _ADMIN_ROLES = {Role.OWNER, Role.ADMIN}
 

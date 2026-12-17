@@ -1,4 +1,7 @@
-"""Pending approval gate for potentially destructive Operator actions."""
+"""Pending approval gate for potentially destructive Operator actions.
+
+Durable when Redis is available; falls back to process memory.
+"""
 
 from __future__ import annotations
 
@@ -8,6 +11,8 @@ import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any
+
+from ai_hub_core.redis_store import redis_delete, redis_get_json, redis_set_json
 
 # Destructive / mutating patterns — require explicit user approval.
 _DANGEROUS = re.compile(
@@ -56,10 +61,41 @@ class PendingApproval:
             "created_at": self.created_at,
         }
 
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "user_id": self.user_id,
+            "hub_id": self.hub_id,
+            "tool": self.tool,
+            "host": self.host,
+            "command": self.command,
+            "channel": self.channel,
+            "created_at": self.created_at,
+            "meta": self.meta,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> PendingApproval:
+        return cls(
+            id=str(data["id"]),
+            user_id=str(data["user_id"]),
+            hub_id=str(data["hub_id"]),
+            tool=str(data.get("tool") or ""),
+            host=str(data.get("host") or ""),
+            command=str(data.get("command") or ""),
+            channel=str(data.get("channel") or "telegram"),
+            created_at=float(data.get("created_at") or time.time()),
+            meta=dict(data.get("meta") or {}),
+        )
+
 
 _LOCK = threading.Lock()
 _PENDING: dict[str, PendingApproval] = {}
 _TTL_SEC = 15 * 60
+
+
+def _redis_key(approval_id: str) -> str:
+    return f"aihub:approval:{approval_id}"
 
 
 def is_hard_banned(command: str) -> bool:
@@ -90,44 +126,53 @@ def create_pending(
     channel: str = "telegram",
     meta: dict | None = None,
 ) -> PendingApproval:
+    item = PendingApproval(
+        id=secrets.token_hex(4),
+        user_id=str(user_id),
+        hub_id=hub_id,
+        tool=tool,
+        host=host,
+        command=command,
+        channel=channel,
+        meta=meta or {},
+    )
+    redis_set_json(_redis_key(item.id), item.to_dict(), ttl_sec=_TTL_SEC)
     with _LOCK:
         _purge_expired()
-        item = PendingApproval(
-            id=secrets.token_hex(4),
-            user_id=str(user_id),
-            hub_id=hub_id,
-            tool=tool,
-            host=host,
-            command=command,
-            channel=channel,
-            meta=meta or {},
-        )
         _PENDING[item.id] = item
-        return item
+    return item
 
 
 def get_pending(approval_id: str) -> PendingApproval | None:
+    data = redis_get_json(_redis_key(approval_id))
+    if data:
+        item = PendingApproval.from_dict(data)
+        if time.time() - item.created_at > _TTL_SEC:
+            redis_delete(_redis_key(approval_id))
+            return None
+        with _LOCK:
+            _PENDING[item.id] = item
+        return item
     with _LOCK:
         _purge_expired()
         return _PENDING.get(approval_id)
 
 
 def take_pending(approval_id: str, *, user_id: str) -> PendingApproval | None:
+    item = get_pending(approval_id)
+    if not item or str(item.user_id) != str(user_id):
+        return None
+    redis_delete(_redis_key(approval_id))
     with _LOCK:
-        _purge_expired()
-        item = _PENDING.get(approval_id)
-        if not item:
-            return None
-        if str(item.user_id) != str(user_id):
-            return None
-        return _PENDING.pop(approval_id)
+        _PENDING.pop(approval_id, None)
+    return item
 
 
 def reject_pending(approval_id: str, *, user_id: str) -> bool:
+    item = get_pending(approval_id)
+    if not item or str(item.user_id) != str(user_id):
+        return False
+    redis_delete(_redis_key(approval_id))
     with _LOCK:
-        _purge_expired()
-        item = _PENDING.get(approval_id)
-        if not item or str(item.user_id) != str(user_id):
-            return False
         _PENDING.pop(approval_id, None)
-        return True
+    return True

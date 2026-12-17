@@ -26,6 +26,37 @@ jobs:
         env:
           LLM_MOCK: "1"
 
+  migrate:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: aihub
+          POSTGRES_PASSWORD: aihub
+          POSTGRES_DB: aihub
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U aihub -d aihub"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          version: "0.13.6"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Sync
+        run: uv sync
+      - name: Alembic upgrade empty DB
+        run: uv run python -c "from ai_hub_core.migrate import upgrade_head; upgrade_head('postgresql+asyncpg://aihub:aihub@localhost:5432/aihub')"
+        env:
+          DATABASE_URL: postgresql+asyncpg://aihub:aihub@localhost:5432/aihub
+
   web:
     runs-on: ubuntu-latest
     defaults:

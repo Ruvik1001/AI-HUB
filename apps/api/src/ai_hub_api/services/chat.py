@@ -8,6 +8,59 @@ from dataclasses import replace as _dc_replace
 from datetime import UTC, datetime
 from typing import Any
 
+from ai_hub_agents.catalog import route_agent
+from ai_hub_agents.doc_tool import DOC_CREATE_SPEC, HUB_FILE_WRITE_SPEC
+from ai_hub_agents.files_store import (
+    HUB_FILE_READ_SPEC,
+    describe_for_prompt,
+    load_bytes,
+)
+from ai_hub_agents.http_tool import HTTP_REQUEST_SPEC
+from ai_hub_agents.local_jobs import (
+    DEVICE_DELIVER_SPEC,
+    LOCAL_TOOL_SPECS,
+    device_info,
+    device_online,
+)
+from ai_hub_agents.media_tool import BRAND_EXTRACT_SPEC, MEDIA_FETCH_SPEC, MEDIA_SEARCH_SPEC
+from ai_hub_agents.operator_policy import OPERATOR_SYSTEM_PREFIX
+from ai_hub_agents.phase_plan import (
+    assemble_system_prompt,
+    default_plan_for_explore,
+    default_plan_for_urls,
+    extract_urls,
+    filter_tool_specs,
+    parse_plan_json,
+    planner_system_prompt,
+    should_orchestrate,
+    summarize_for_next_phase,
+    worker_system_prompt,
+)
+from ai_hub_agents.ssh_tool import SSH_TOOL_SPEC, execute_tool_call, ssh_allowlist
+from ai_hub_agents.web_tool import WEB_FETCH_SPEC
+from ai_hub_channels.continuum import ConversationService
+from ai_hub_core.config import Settings
+from ai_hub_core.hub_control import HUB_CONTROL
+from ai_hub_llm.prefs import estimate_auto_depth, format_usage_footer, resolve_prefs
+from ai_hub_llm.router import (
+    BudgetExceeded,
+    BudgetGuard,
+    ModelRouter,
+    RequestAborted,
+    UsageLedger,
+)
+from ai_hub_memory.context import DialogContextService
+from ai_hub_memory.service import MemoryService
+from ai_hub_memory.tools import MEMORY_SAVE_SPEC
+from ai_hub_skills.catalog import SKILLS_APPLY_SPEC, SKILLS_LIST_SPEC
+from fastapi import HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ai_hub_api.deps import AuthContext
+from ai_hub_api.schemas import ChatRequest, ChatResponse
+from ai_hub_api.services.text_safety import looks_like_ops_request, redact_inline_secrets
+from ai_hub_api.state import AGENT_CATALOG, SKILL_CATALOG
+
 
 def suggest_session_mode(
     message: str,
@@ -93,58 +146,6 @@ def suggest_session_mode(
         return None, None
     return suggested, reason
 
-from ai_hub_agents.catalog import route_agent
-from ai_hub_agents.doc_tool import DOC_CREATE_SPEC, HUB_FILE_WRITE_SPEC
-from ai_hub_agents.files_store import (
-    HUB_FILE_READ_SPEC,
-    describe_for_prompt,
-    load_bytes,
-)
-from ai_hub_agents.http_tool import HTTP_REQUEST_SPEC
-from ai_hub_agents.local_jobs import (
-    DEVICE_DELIVER_SPEC,
-    LOCAL_TOOL_SPECS,
-    device_info,
-    device_online,
-)
-from ai_hub_agents.media_tool import BRAND_EXTRACT_SPEC, MEDIA_FETCH_SPEC, MEDIA_SEARCH_SPEC
-from ai_hub_agents.operator_policy import OPERATOR_SYSTEM_PREFIX
-from ai_hub_agents.phase_plan import (
-    assemble_system_prompt,
-    default_plan_for_urls,
-    extract_urls,
-    filter_tool_specs,
-    parse_plan_json,
-    planner_system_prompt,
-    should_orchestrate,
-    summarize_for_next_phase,
-    worker_system_prompt,
-)
-from ai_hub_agents.ssh_tool import SSH_TOOL_SPEC, execute_tool_call, ssh_allowlist
-from ai_hub_agents.web_tool import WEB_FETCH_SPEC
-from ai_hub_channels.continuum import ConversationService
-from ai_hub_core.config import Settings
-from ai_hub_core.hub_control import HUB_CONTROL
-from ai_hub_llm.prefs import estimate_auto_depth, format_usage_footer, resolve_prefs
-from ai_hub_llm.router import (
-    BudgetExceeded,
-    BudgetGuard,
-    ModelRouter,
-    RequestAborted,
-    UsageLedger,
-)
-from ai_hub_memory.context import DialogContextService
-from ai_hub_memory.service import MemoryService
-from ai_hub_memory.tools import MEMORY_SAVE_SPEC
-from ai_hub_skills.catalog import SKILLS_APPLY_SPEC, SKILLS_LIST_SPEC
-from fastapi import HTTPException
-from sqlalchemy.ext.asyncio import AsyncSession
-
-from ai_hub_api.deps import AuthContext
-from ai_hub_api.schemas import ChatRequest, ChatResponse
-from ai_hub_api.services.text_safety import looks_like_ops_request, redact_inline_secrets
-from ai_hub_api.state import AGENT_CATALOG, SKILL_CATALOG
-
 
 async def chat(
     body: ChatRequest,
@@ -206,12 +207,13 @@ async def chat(
     for sid in auto_skills:
         if sid not in base_skills:
             base_skills.append(sid)
-    # VS Code coding agents always get navigation + craft playbooks
+    # VS Code coding / find-in-repo always get navigation (+ craft when writing)
     _chan = (body.channel or "").lower()
-    if _chan == "vscode" and mode in {"agent", "debug", "multitask"}:
-        for sid in ("codebase_nav", "coding_craft"):
-            if sid not in base_skills:
-                base_skills.append(sid)
+    if _chan == "vscode" and mode in {"agent", "debug", "multitask", "ask", "plan"}:
+        if "codebase_nav" not in base_skills:
+            base_skills.append("codebase_nav")
+        if mode in {"agent", "debug", "multitask"} and "coding_craft" not in base_skills:
+            base_skills.append("coding_craft")
     skill_block = SKILL_CATALOG.bind(base_skills)
     if auto_skills:
         skill_block += (
@@ -399,17 +401,29 @@ async def chat(
         k in _msg_l
         for k in (
             "найди",
+            "найти",
+            "поищи",
             "где ",
+            "где лежит",
             "where",
+            "locate",
+            "find ",
             "репо",
             "репа",
             "файл",
             "file",
+            "композ",
+            "compose",
+            "docker-compose",
+            "dockerfile",
+            "конфиг",
+            "config",
             "implement",
             "баг",
             "bug",
         )
     )
+    _bridge_on = device_online(str(ctx.user.id))
     _want_quality = any(
         k in _msg_l
         for k in (
@@ -580,6 +594,16 @@ async def chat(
             "\n\nCODE MODE: Match repo patterns. Read before write. "
             "No pseudo-code as the only deliverable. OS-correct shell/paths. "
             "If quality was requested — take extra review pass before finishing."
+        )
+    if _is_explore:
+        system_extra += (
+            "\n\nEXPLORE MODE (HARD): Never answer from a single keyword grep. "
+            "Expand the ask into complementary searches in ONE turn when possible:\n"
+            "1) local_glob by filename synonyms (compose→**/docker-compose*.yml, **/compose*.yaml;\n"
+            "   grafana→**/*grafana*)\n"
+            "2) local_grep for EACH concept (service name AND compose/docker keywords), with globs\n"
+            "3) local_tree depth=2–3 on promising directories, then local_read top hits\n"
+            "If the first pattern misses — try synonyms and related dirs before saying «не найдено»."
         )
     if device_online(str(ctx.user.id)):
         dev = device_info(str(ctx.user.id)) or {}
@@ -811,12 +835,19 @@ async def chat(
         has_image=bool(body.image_base64),
         has_files=bool(body.file_ids),
     )
+    _explore_orch = bool(
+        _is_explore
+        and (_bridge_on or (body.channel or "").lower() == "vscode")
+        and not _is_deck
+        and not _is_doc
+    )
     _orchestrate = should_orchestrate(
         body.message or "",
         depth_tier=tier or _depth_tier,
         is_doc=_is_doc,
         is_deck=_is_deck,
         is_code=_is_code,
+        is_explore=_explore_orch,
         want_quality=_want_quality,
     )
     _want_gost = "гост" in _msg_l or "gost" in _msg_l
@@ -955,23 +986,37 @@ async def chat(
         if _is_vscode and mode in {"agent", "debug", "multitask"}:
             _max_rounds = max(_max_rounds, 8)
 
+        _explore_tools = filter_tool_specs(
+            tools_full,
+            {
+                "local_grep",
+                "local_glob",
+                "local_tree",
+                "local_read",
+                "local_list",
+            },
+        ) or tools
+
         if not _orchestrate:
             # Fast-path: single shot with slim tools
+            _fast_think = prefs.thinking or _depth_think
+            if _is_explore and _fast_think in {"minimal", "low", "auto", None}:
+                _fast_think = "medium"
             result = await _run_chat(
                 messages=llm_messages,
-                tier_use=_run_tier,
-                thinking=prefs.thinking or _depth_think,
+                tier_use=("cheap" if _is_explore and (_run_tier or "nano") == "nano" else _run_tier),
+                thinking=_fast_think,
                 system=system_extra,
                 tools_use=tools,
-                max_rounds=_max_rounds,
+                max_rounds=max(_max_rounds, 6) if _is_explore else _max_rounds,
                 timeout=(360.0 if _is_deck else 120.0),
                 boost=prefs.boost,
             )
         else:
             # --- Planner (standard, almost no tools) ---
             plan_tier = "strong" if _want_quality else "standard"
-            plan_sys = planner_system_prompt()
-            if skill_block and _is_doc:
+            plan_sys = planner_system_prompt(explore=_explore_orch)
+            if skill_block and (_is_doc or _explore_orch):
                 plan_sys += "\n\n" + skill_block[:2500]
             plan_result = await _run_chat(
                 messages=[{"role": "user", "content": safe_user_text or "(task)"}],
@@ -983,6 +1028,8 @@ async def chat(
                 timeout=90.0,
             )
             plan = parse_plan_json(plan_result.content or "", fallback_goal=safe_user_text or "")
+            if plan is None and _explore_orch:
+                plan = default_plan_for_explore(safe_user_text or "")
             if plan is None:
                 plan = default_plan_for_urls(safe_user_text or "", _urls) if _urls else None
             if plan is None:
@@ -992,7 +1039,11 @@ async def chat(
                     tier_use=tier or "standard",
                     thinking=prefs.thinking or "medium",
                     system=system_extra,
-                    tools_use=tools_doc if _is_doc else tools_research,
+                    tools_use=(
+                        tools_doc
+                        if _is_doc
+                        else (_explore_tools if _explore_orch else tools_research)
+                    ),
                     max_rounds=10 if _craft_mode else 6,
                     timeout=180.0,
                     boost=prefs.boost,
@@ -1004,19 +1055,25 @@ async def chat(
                 for phase in plan.phases:
                     if phase.id == "synthesize" or phase.expect == "deliverable":
                         continue  # handled in assemble
-                    ptools = filter_tool_specs(tools_full, phase.tools) or tools_research
+                    default_tools = _explore_tools if _explore_orch else tools_research
+                    ptools = filter_tool_specs(tools_full, phase.tools) or default_tools
                     wsys = worker_system_prompt(
                         phase,
                         prior_notes="\n\n".join(phase_notes[-3:]),
                         user_goal=plan.goal or safe_user_text or "",
                     )
+                    if _explore_orch:
+                        wsys += (
+                            "\nSEARCH WORKER: call multiple local_glob/local_grep in parallel; "
+                            "expand synonyms; never stop after one empty hit."
+                        )
                     wres = await _run_chat(
                         messages=[{"role": "user", "content": f"Phase `{phase.id}`: {phase.goal}"}],
                         tier_use=phase.tier,
                         thinking=phase.thinking,
                         system=wsys,
                         tools_use=ptools,
-                        max_rounds=4,
+                        max_rounds=5 if _explore_orch else 4,
                         timeout=120.0,
                     )
                     result = _merge_pass(result, wres)
@@ -1033,16 +1090,25 @@ async def chat(
                 )
                 if _is_doc or _is_deck:
                     asys = system_extra[:4000] + "\n\n" + asys
+                if _explore_orch:
+                    asys = (
+                        system_extra[:2000]
+                        + "\n\n"
+                        + asys
+                        + "\nCite concrete workspace paths. If notes conflict, local_read to confirm."
+                    )
                 a_tools = tools_doc if _is_doc else (tools_full if _is_deck else tools_research)
                 if _is_deck:
                     a_tools = tools_full
+                if _explore_orch:
+                    a_tools = _explore_tools
                 ares = await _run_chat(
                     messages=[{"role": "user", "content": safe_user_text or plan.goal}],
                     tier_use=plan.assemble_tier,
                     thinking=plan.assemble_thinking,
                     system=asys,
                     tools_use=a_tools,
-                    max_rounds=8 if (_is_doc or _is_deck) else 4,
+                    max_rounds=8 if (_is_doc or _is_deck) else (5 if _explore_orch else 4),
                     timeout=180.0,
                 )
                 result = _merge_pass(result, ares)

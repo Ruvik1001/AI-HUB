@@ -110,12 +110,16 @@ async def test_mcp_deny_without_grant(client):
         headers=h,
         json={"server_id": sid, "role": "owner", "tool_allow": ["read"]},
     )
-    ok = await client.post(
+    stub = await client.post(
         "/api/v1/mcp/invoke",
         headers=h,
         json={"server_id": sid, "tool": "read", "arguments": {"path": "x"}},
     )
-    assert ok.status_code == 200
+    assert stub.status_code == 200
+    body = stub.json()
+    # Grant passes authz; runtime remains an honest stub until Phase 4.
+    assert body.get("status") == "unimplemented"
+    assert body.get("runtime") == "stub"
 
 
 @pytest.mark.asyncio
@@ -173,7 +177,8 @@ async def test_task_resume(client):
     tid = t.json()["id"]
     await client.post(f"/api/v1/tasks/{tid}/confirm", headers=h)
     done = await client.post(f"/api/v1/tasks/{tid}/resume", headers=h)
-    assert done.json()["status"] == "completed"
+    assert done.status_code == 501
+    assert done.json()["detail"]["error"] == "worker_run_task_not_implemented"
 
 
 @pytest.mark.asyncio

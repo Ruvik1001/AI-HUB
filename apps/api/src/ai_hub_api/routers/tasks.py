@@ -58,13 +58,17 @@ async def resume_task(
     task = await svc.resume_from_checkpoint(task_id)
     if not task:
         raise HTTPException(404, "Task not found")
-    await svc.set_status(
-        task_id,
-        TaskStatus.COMPLETED,
-        result={"notify": ["web", "telegram", "vscode"], "ok": True},
+    # Worker ARQ run_task is not implemented — do not fake completion.
+    raise HTTPException(
+        status_code=501,
+        detail={
+            "error": "worker_run_task_not_implemented",
+            "task_id": str(task.id),
+            "status": task.status,
+            "checkpoint": task.checkpoint,
+            "message": "Task worker execution is not implemented yet; resume is a no-op.",
+        },
     )
-    await session.commit()
-    return {"id": str(task.id), "status": "completed", "checkpoint": task.checkpoint}
 
 
 @router.get("/api/v1/tasks")

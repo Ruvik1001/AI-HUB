@@ -31,6 +31,7 @@ VALID_TOOLS = frozenset(
         "local_glob",
         "local_tree",
         "local_apply_patch",
+        "device_deliver",
         "ssh_run",
     }
 )
@@ -71,9 +72,10 @@ def should_orchestrate(
     is_doc: bool = False,
     is_deck: bool = False,
     is_code: bool = False,
+    is_explore: bool = False,
     want_quality: bool = False,
 ) -> bool:
-    """True for multi-source / craft work; False for trivial single-shot."""
+    """True for multi-source / craft / repo-explore work; False for trivial single-shot."""
     text = (message or "").strip()
     if not text:
         return False
@@ -81,6 +83,9 @@ def should_orchestrate(
     if len(urls) >= 2:
         return True
     if is_doc or is_deck or want_quality:
+        return True
+    # «найди X в репе» — planner expands angles, cheap workers search
+    if is_explore:
         return True
     if is_code and (len(text) > 120 or "рефактор" in text.lower() or "implement" in text.lower()):
         return True
@@ -211,7 +216,78 @@ def default_plan_for_urls(message: str, urls: list[str]) -> PhasePlan:
     return PhasePlan(goal=(message or "")[:500], phases=phases)
 
 
-def planner_system_prompt() -> str:
+_LOCAL_SEARCH_TOOLS = [
+    "local_glob",
+    "local_grep",
+    "local_tree",
+    "local_read",
+    "local_list",
+]
+
+
+def default_plan_for_explore(message: str) -> PhasePlan:
+    """Multi-angle repo search: filename globs + content greps + tree, then assemble."""
+    ask = (message or "").strip()[:400]
+    return PhasePlan(
+        goal=ask[:500],
+        assemble_tier="cheap",
+        assemble_thinking="medium",
+        phases=[
+            Phase(
+                id="glob_files",
+                goal=(
+                    f"Find candidate FILES by name for: «{ask}». "
+                    "Expand synonyms (compose→**/docker-compose*.{yml,yaml}, **/compose*.{yml,yaml}, "
+                    "**/*compose*; grafana→*grafana*). "
+                    "Call several local_glob in parallel. Optionally local_tree depth=2 on hits' parents. "
+                    "Return paths only — do not invent."
+                ),
+                tier="cheap",
+                thinking="low",
+                tools=list(_LOCAL_SEARCH_TOOLS),
+                expect="notes",
+            ),
+            Phase(
+                id="grep_content",
+                goal=(
+                    f"Search FILE CONTENTS for: «{ask}». "
+                    "Do NOT use only one keyword — run parallel local_grep for each concept "
+                    "(e.g. grafana AND compose/docker-compose service names). "
+                    "Use glob filters like **/*compose*.yml when useful. "
+                    "local_read the top 2–4 hits. Report path:line evidence."
+                ),
+                tier="cheap",
+                thinking="low",
+                tools=list(_LOCAL_SEARCH_TOOLS),
+                expect="notes",
+            ),
+            Phase(
+                id="synthesize",
+                goal="Answer the user with the best matching path(s) and short evidence; say if not found",
+                tier="cheap",
+                thinking="medium",
+                tools=["local_read", "local_grep", "local_glob"],
+                expect="deliverable",
+            ),
+        ],
+    )
+
+
+def planner_system_prompt(*, explore: bool = False) -> str:
+    tool_list = (
+        "web_fetch,http_request,hub_file_read,hub_file_write,doc_create,"
+        "media_fetch,brand_extract,local_read,local_list,local_run,"
+        "local_grep,local_glob,local_tree,local_apply_patch,ssh_run"
+    )
+    extra = ""
+    if explore:
+        extra = (
+            "This is a REPO FIND task. Phases MUST use local_glob/local_grep/local_tree/local_read. "
+            "Split into complementary angles (filename globs vs content greps vs nearby tree) — "
+            "never a single keyword-only phase. Expand synonyms "
+            "(compose↔docker-compose/compose.yaml; service names; config dirs). "
+            "Workers tier=cheap; assemble_tier=cheap or standard.\n"
+        )
     return (
         "You are the PLANNER only. Do NOT execute the full task. "
         "Split the user request into 2–6 cheap phases. "
@@ -221,9 +297,9 @@ def planner_system_prompt() -> str:
         '"tools":["web_fetch"],"expect":"notes"}]}\n'
         "Rules: default worker tier=cheap; use standard only for synthesize/assemble; "
         "strong only if user demanded premium quality. "
-        "tools must be from: web_fetch,http_request,hub_file_read,hub_file_write,doc_create,"
-        "media_fetch,brand_extract,local_read,local_list,local_run,ssh_run. "
-        "One URL or research source per fetch phase when possible."
+        f"tools must be from: {tool_list}. "
+        "One URL or research source per fetch phase when possible.\n"
+        f"{extra}"
     )
 
 

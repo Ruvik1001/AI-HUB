@@ -120,14 +120,20 @@ class McpManager:
                 details={"tool": tool},
             )
             raise McpInvokeDenied(f"Tool {tool} denied")
-        # Safe stub invoke — real MCP SDK wiring uses server config
-        output = {"tool": tool, "echo": arguments, "status": "ok", "runtime": "stub"}
+        # Honest stub — MCP SDK runtime not wired yet (Phase 4).
+        output = {
+            "tool": tool,
+            "echo": arguments,
+            "status": "unimplemented",
+            "runtime": "stub",
+            "error": "mcp_invoke_not_implemented",
+        }
         await write_audit(
             self.session,
             hub_id=self.hub_id,
             user_id=user_id,
-            action="mcp.invoke",
+            action="mcp.invoke.stub",
             resource=str(server_id),
-            details={"tool": tool},
+            details={"tool": tool, "status": "unimplemented"},
         )
-        return InvokeResult(ok=True, output=output)
+        return InvokeResult(ok=False, output=output)

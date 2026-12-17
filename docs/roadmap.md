@@ -8,9 +8,9 @@ Adjusted by Phase 0 audit. Master prompt themes deferred until gates.
 
 | Cycle | Focus | Registry |
 |-------|--------|----------|
-| **C001** | Phase 0 audit docs | done when accepted |
-| **C002** | Alembic + durable approvals/hub control | PR-001, PR-002, PR-003 |
-| **C003** | Worker honesty + docs truth + ruff/CI + healthcheck | PR-006, PR-008, PR-010, PR-011 |
+| **C001** | Phase 0 audit docs | **done** |
+| **C002** | Alembic + durable approvals/hub control | **done** (PR-001–003) |
+| **C003** | Worker honesty + docs truth + ruff/CI + healthcheck | **done** (PR-006,008,010,011) |
 
 ## Phases 1–10
 
