@@ -24,7 +24,7 @@ const THINK = ["auto", "minimal", "low", "medium", "high"] as const;
 
 export default function HomePage() {
   const [email, setEmail] = useState("owner@example.com");
-  const [password, setPassword] = useState("changeme123");
+  const [password, setPassword] = useState("");
   const [authed, setAuthed] = useState(false);
   const [me, setMe] = useState<{
     email: string;
@@ -515,7 +515,7 @@ export default function HomePage() {
           <div className="panel stack">
             <strong>Telegram</strong>
             <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-              Бот: <code>@YOUR_HUB_BOT</code>
+              Бот: из <code>TELEGRAM_BOT_TOKEN</code> на сервере
               <br />
               1) Код → 2) <code>/link КОД</code>
             </p>

@@ -14,11 +14,10 @@ from ai_hub_agents.approvals import (
     is_hard_banned,
 )
 
+# Instance hosts come from SSH_ALLOWLIST env — never hardcode production IPs in git.
 DEFAULT_ALLOWLIST = [
     "127.0.0.1",
     "localhost",
-    "203.0.113.10",
-    "203.0.113.11",
 ]
 
 

@@ -5,13 +5,13 @@ from ai_hub_agents.tool_parse import extract_tool_calls_from_content, strip_tool
 def test_dsml_invoke_parsed():
     raw = (
         'DSML invoke name="ssh_run"\n'
-        "parameter host is 203.0.113.11\n"
+        "parameter host is 203.0.113.10\n"
         "parameter command is docker ps -a\n"
     )
     calls = extract_tool_calls_from_content(raw)
     assert len(calls) == 1
     assert calls[0]["function"]["name"] == "ssh_run"
-    assert "203.0.113.11" in calls[0]["function"]["arguments"]
+    assert "203.0.113.10" in calls[0]["function"]["arguments"]
     assert "docker ps" in calls[0]["function"]["arguments"]
 
 

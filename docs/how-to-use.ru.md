@@ -1,35 +1,28 @@
 # Как подключаться и пользоваться AI Hub
 
 **Hub:** Shared для команды (развёрнут)  
-**API:** `http://203.0.113.10:8100`  
-**Telegram:** `@YOUR_HUB_BOT` (только allowlist)  
-**Web:** можно поднять профилем `web` на этом же хосте (диск свободный ~47 ГБ).  
-**Было:** `203.0.113.11` (Jenkins) — API/bot там остановлены после миграции.
+**API:** `http://<HUB_HOST>:8100`  
+**Telegram:** бот из вашего `TELEGRAM_BOT_TOKEN` (только allowlist)  
+**Web:** можно поднять профилем `web` на этом же хосте.
 
-> Секреты и пароли не храните в чатах. После выдачи в чате — смените пароль при первой возможности.
+> Секреты и пароли не храните в чатах и не коммитьте в git. После выдачи в чате — смените пароль при первой возможности.  
+> Хост, email и Telegram ID живут только в `instances/*/secrets.env` / `hub.yaml` на сервере.
 
 ## 1. Вход в Web / API
 
-Учётные записи создаются при старте:
-
-| Email | Роль |
-|---|---|
-| `owner@example.com` | owner |
-| `admin@example.com` | admin |
-
-Пароль — тот, что задан при развёртывании (`SEED_*` в `secrets.env`).
+Учётные записи создаются при старте из `SEED_*` в `secrets.env` (email/пароль задаёте вы на инстансе).
 
 Логин API:
 
 ```bash
-curl -s -X POST http://203.0.113.10:8100/api/v1/auth/login \
+curl -s -X POST http://<HUB_HOST>:8100/api/v1/auth/login \
   -H "Content-Type: application/json" \
   -d "{\"email\":\"owner@example.com\",\"password\":\"YOUR_PASSWORD\"}"
 ```
 
 Дальше: `Authorization: Bearer <access_token>`.
 
-Health: `GET http://203.0.113.10:8100/health`
+Health: `GET http://<HUB_HOST>:8100/health`
 
 ## 2. Режимы (как в Cursor)
 
@@ -50,8 +43,7 @@ Health: `GET http://203.0.113.10:8100/health`
 3. В боте: `/link <code>`.
 4. Пишите боту — история общая с Web.
 
-**Allowlist:** сейчас только Telegram ID `0000000000` (@example_user).  
-Добавить коллегу: в `hub.yaml` → `telegram_allowed_user_ids` + перезапуск bot, и выдать ему link-code.
+**Allowlist:** Telegram user id в `hub.yaml` → `telegram_allowed_user_ids` (+ перезапуск bot) и link-code пользователю.
 
 Команда `/balance` — остатки провайдеров (RouterAI credits).
 
@@ -90,7 +82,7 @@ Health: `GET http://203.0.113.10:8100/health`
 
 ### Owner-управление из Telegram
 
-Только роль **owner** (ваш аккаунт):
+Только роль **owner**:
 
 | Команда | Действие |
 |---|---|
@@ -111,7 +103,7 @@ Health: `GET http://203.0.113.10:8100/health`
 2. Или `POST /api/v1/operator/enable` с `{ "password": "...", "ttl_minutes": 60 }`.
 3. Сессия с TTL, всё пишется в audit.
 
-Используйте только на своих / явно разрешённых системах.
+Используйте только на своих / явно разрешённых системах. Хосты SSH — только через `SSH_ALLOWLIST` в env инстанса (в репозитории дефолт: localhost).
 
 ## 5. Бюджеты и остатки
 
@@ -133,9 +125,8 @@ QCode: смотрите кабинет https://qcode.cc (в Hub — статус
 - Повседневные Ask/Plan/hotfix → **RouterAI** (дешевле).
 - Coding / strong → приоритет **QCode**, fallback RouterAI.
 
-Ключи только в `instances/team/secrets.env` на сервере.
+Ключи только в `instances/<name>/secrets.env` на сервере (файл в `.gitignore`).
 
 ## 8. Сервер
 
-Текущий хост: `203.0.113.10` (`hub-host`) — почти свободный VPS.  
-AI Hub: **8100** (API), опционально **3100** (Web). Есть nginx `:80` и xray `:443` — не ломать.
+Хост и порты задаются на инстансе. Типично: API **8100**, опционально Web **3100**. Не ломайте уже занятые reverse-proxy / TLS порты на VPS.

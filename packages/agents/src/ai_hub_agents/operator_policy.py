@@ -22,11 +22,10 @@ OPERATOR_SYSTEM_PREFIX = (
     "If a tool fails, report the error and the next command."
 )
 
-# Placeholder allowlist — filled/overridden by SSH_ALLOWLIST env on the instance
+# Placeholder allowlist — production hosts only via SSH_ALLOWLIST / instance config
 ALLOWLIST_TARGETS: list[dict] = [
     {"type": "host", "pattern": "localhost", "note": "dev only"},
-    {"type": "host", "pattern": "203.0.113.10", "note": "AI Hub host"},
-    {"type": "host", "pattern": "203.0.113.11", "note": "ops Jenkins host"},
+    {"type": "host", "pattern": "127.0.0.1", "note": "dev only"},
     {"type": "repo", "pattern": "instances/*", "note": "own hub instances"},
 ]
 
