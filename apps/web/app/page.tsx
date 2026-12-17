@@ -4,7 +4,12 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { api, getToken, setToken } from "../lib/api";
 
 type Agent = { id: string; name: string; goal: string; model_tier: string; category: string };
-type ChatMsg = { role: "user" | "assistant"; content: string; footer?: string };
+type ChatMsg = {
+  role: "user" | "assistant" | "trace";
+  content: string;
+  footer?: string;
+  kind?: string;
+};
 type Usage = {
   daily_spend: number;
   monthly_spend: number;
@@ -233,6 +238,8 @@ export default function HomePage() {
         usage_footer?: string;
         thinking_level?: string;
         model_pref?: string;
+        reasoning?: string | null;
+        tool_trace?: Array<{ tool?: string; ok?: boolean; args?: string; result?: string }> | null;
       }>("/api/v1/chat", {
         method: "POST",
         json: {
@@ -249,8 +256,23 @@ export default function HomePage() {
       });
       setConversationId(res.conversation_id);
       setTier(res.tier);
+      const extras: ChatMsg[] = [];
+      if (res.reasoning?.trim()) {
+        extras.push({ role: "trace", kind: "reasoning", content: res.reasoning.trim() });
+      }
+      for (const step of res.tool_trace || []) {
+        const ok = step.ok !== false;
+        extras.push({
+          role: "trace",
+          kind: "tool",
+          content: `${ok ? "✅" : "❌"} ${step.tool || "?"} ${step.args || ""}${
+            step.result ? ` → ${step.result}` : ""
+          }`,
+        });
+      }
       setMessages((m) => [
         ...m,
+        ...extras,
         { role: "assistant", content: res.reply, footer: res.usage_footer || undefined },
       ]);
       setFileNote("");
@@ -536,9 +558,21 @@ export default function HomePage() {
               <p className="muted">Диалог общий с Telegram/VS Code (continuum). Можно прикрепить файл.</p>
             )}
             {messages.map((m, i) => (
-              <div key={i} className="panel" style={{ background: m.role === "user" ? "#0e1626" : "#13231f" }}>
-                <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>{m.role}</div>
-                <div style={{ whiteSpace: "pre-wrap", fontFamily: "var(--mono)", fontSize: 14 }}>{m.content}</div>
+              <div
+                key={i}
+                className="panel"
+                style={{
+                  background:
+                    m.role === "user" ? "#0e1626" : m.role === "trace" ? "#101828" : "#13231f",
+                  borderColor: m.role === "trace" ? "rgba(100,160,255,.35)" : undefined,
+                }}
+              >
+                <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>
+                  {m.role === "trace" ? (m.kind === "reasoning" ? "💭 reasoning" : "⚙️ tool") : m.role}
+                </div>
+                <div style={{ whiteSpace: "pre-wrap", fontFamily: "var(--mono)", fontSize: m.role === "trace" ? 12 : 14 }}>
+                  {m.content}
+                </div>
                 {m.footer && (
                   <div className="muted" style={{ fontSize: 11, marginTop: 8 }}>{m.footer}</div>
                 )}

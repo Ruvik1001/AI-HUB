@@ -130,6 +130,9 @@ class ChatResponse(BaseModel):
     provider: str | None = None
     usage_footer: str = ""
     attachments: list[dict] | None = None
+    # Agent visibility: tool calls + model reasoning (when provider returns it)
+    tool_trace: list[dict] | None = None
+    reasoning: str | None = None
 
 
 class MemoryUpsert(BaseModel):

@@ -464,18 +464,46 @@ async def chat(
         os_name = str(dev.get("os") or "unknown")
         shell_kind = str(dev.get("shell_kind") or dev.get("shell") or "shell")
         plat = str(dev.get("platform") or "")
+        workspace = str(dev.get("workspace") or "").strip()
         system_extra += (
             f"\n\nLocal PC bridge: ONLINE — local_read/write/list/run available. "
             f"Device OS={os_name} platform={plat} shell={shell_kind}. "
             "Use OS-native commands only (PowerShell/cmd on windows; bash on linux/Ubuntu). "
             "Paths: backslash on Windows, forward slash on Linux. Never assume the wrong OS."
         )
+        if workspace:
+            system_extra += (
+                f"\nActive workspace root: {workspace}\n"
+                "To inspect the repo: call local_list with path=\".\" or omit path "
+                "(lists workspace root). Use relative paths from that root. "
+                "Do NOT invent directory contents — always call local_list/local_read."
+            )
+        else:
+            system_extra += (
+                "\nWorkspace folder is unknown — ask the user to File→Open Folder in VS Code "
+                "or call local_list with an explicit path."
+            )
     else:
         system_extra += (
-            "\n\nLocal PC bridge: offline. If user asks to control their PC/VS Code, "
-            "tell them to open VS Code with AI Hub extension connected "
-            "(Windows or Linux/Ubuntu)."
+            "\n\nLocal PC bridge: offline. If user asks to inspect/edit their local repo or PC, "
+            "tell them (in Russian): open the folder in VS Code, AI Hub extension logged in, "
+            "Start PC Bridge, and preferably Attach Workspace. Without an online bridge "
+            "you cannot see their disk."
         )
+
+    # Attached Hub projects (metadata) — local_alias is the PC path when mode=local
+    try:
+        from ai_hub_projects.service import ProjectService
+
+        projects = await ProjectService(session, ctx.hub_id, ctx.user.id).list()
+        local_ps = [p for p in projects if p.mode == "local" and p.local_alias][:8]
+        if local_ps:
+            lines = ["\n\nAttached local projects (use bridge local_* on these paths):"]
+            for p in local_ps:
+                lines.append(f"- {p.name}: {p.local_alias}")
+            system_extra += "\n".join(lines)
+    except Exception:  # noqa: BLE001
+        pass
 
     async def _summarize_chunk(prompt: str) -> str:
         # Cheap/nano pass — never boost, no tools
@@ -714,6 +742,18 @@ async def chat(
     else:
         tools = tools_full
 
+    # Any channel: if VS Code bridge is online, expose local_* so TG/Web can inspect the PC repo.
+    if device_online(str(ctx.user.id)) and not operator_on:
+        local_names = {"local_read", "local_list", "device_deliver"}
+        if mode in {"agent", "debug", "multitask", "plan"}:
+            local_names |= {"local_write", "local_run"}
+        have = {
+            str(((t.get("function") or {}).get("name") if isinstance(t, dict) else "") or "")
+            for t in (tools or [])
+        }
+        if not local_names.issubset(have):
+            tools = filter_tool_specs(tools_full, have | local_names) or tools
+
     active = HUB_CONTROL.start(
         hub_id=ctx.hub_id,
         user_id=str(ctx.user.id),
@@ -726,11 +766,16 @@ async def chat(
         session_mode_eff = mode if not operator_on else "agent"
 
         def _merge_pass(prev, nxt):
+            prev_trace = list(prev.tool_trace or [])
+            next_trace = list(nxt.tool_trace or [])
+            reasoning_parts = [x for x in [prev.reasoning, nxt.reasoning] if x]
             return _dc_replace(
                 nxt,
                 prompt_tokens=(prev.prompt_tokens or 0) + (nxt.prompt_tokens or 0),
                 completion_tokens=(prev.completion_tokens or 0) + (nxt.completion_tokens or 0),
                 cost_usd=(prev.cost_usd or 0.0) + (nxt.cost_usd or 0.0),
+                tool_trace=(prev_trace + next_trace) or None,
+                reasoning=("\n\n".join(reasoning_parts)[:12000] if reasoning_parts else None),
             )
 
         async def _run_chat(
@@ -956,6 +1001,8 @@ async def chat(
             provider=result.provider,
             pending_approvals=result.pending_approvals,
             thinking_level=result.thinking_level,
+            tool_trace=result.tool_trace,
+            reasoning=result.reasoning,
         )
 
     conv.model_tier = result.tier.value
@@ -1020,5 +1067,7 @@ async def chat(
         provider=result.provider,
         usage_footer=footer,
         attachments=outbound_files or None,
+        tool_trace=result.tool_trace,
+        reasoning=result.reasoning,
     )
 

@@ -757,6 +757,8 @@ async def telegram_message(
         "cost_usd": resp.cost_usd,
         "usage_footer": resp.usage_footer,
         "attachments": resp.attachments or [],
+        "tool_trace": resp.tool_trace or [],
+        "reasoning": resp.reasoning,
     }
     # Don't TTS approval prompts — text + buttons only
     if not (resp.pending_approvals or []):
@@ -909,6 +911,8 @@ async def telegram_voice(
         "completion_tokens": resp.completion_tokens,
         "cost_usd": resp.cost_usd,
         "usage_footer": resp.usage_footer,
+        "tool_trace": resp.tool_trace or [],
+        "reasoning": resp.reasoning,
     }
     if not (resp.pending_approvals or []):
         out.update(voice_reply_payload(resp.reply, want_voice=want_voice))
@@ -936,6 +940,8 @@ def tg_chat_out(resp, *, mode: str, op_on: bool, user: User) -> dict:
         "cost_usd": resp.cost_usd,
         "usage_footer": resp.usage_footer,
         "attachments": resp.attachments or [],
+        "tool_trace": getattr(resp, "tool_trace", None) or [],
+        "reasoning": getattr(resp, "reasoning", None),
         "voice": False,
     }
 

@@ -19,7 +19,7 @@ import { pathLooksSensitive, resolveInWorkspace } from "./paths";
 import { deviceMeta, runShellCommand, type ShellPref } from "./shell";
 
 const CONV_KEY = "aihub.conversationId";
-const EXT_VERSION = "0.4.5";
+const EXT_VERSION = "0.4.6";
 
 function workspaceRoot(): string | undefined {
   return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
@@ -122,6 +122,15 @@ async function pollOnce() {
     });
     const job = data?.job;
     if (!job?.id) return;
+    const toolName = String(job.tool || "?");
+    const argsPreview = JSON.stringify(job.args || {}).slice(0, 180);
+    if (chatProviderRef) {
+      chatProviderRef.post({
+        type: "trace",
+        kind: "tool",
+        text: `⚙️ ${toolName} ${argsPreview}`,
+      });
+    }
     let result: Record<string, unknown>;
     if (job.tool === "device_deliver") {
       const args = (job.args || {}) as Record<string, unknown>;
@@ -145,6 +154,17 @@ async function pollOnce() {
     } else {
       result = await runLocalTool(job.tool, job.args || {});
     }
+    if (chatProviderRef) {
+      const ok = !!result.ok;
+      const detail = ok
+        ? JSON.stringify(result).slice(0, 400)
+        : String(result.error || JSON.stringify(result)).slice(0, 400);
+      chatProviderRef.post({
+        type: "trace",
+        kind: "tool",
+        text: `${ok ? "✅" : "❌"} ${toolName} → ${detail}`,
+      });
+    }
     await api("POST", `/api/v1/devices/jobs/${job.id}/result`, {
       ok: !!result.ok,
       result,
@@ -159,9 +179,10 @@ async function pollOnce() {
 function startPolling() {
   stopPolling();
   if (!cfg().get<boolean>("pollJobs", true)) return;
+  // Faster poll so local_* jobs during /chat don't time out waiting on the bridge
   pollTimer = setInterval(() => {
     void pollOnce();
-  }, 2500);
+  }, 1200);
   void pollOnce();
 }
 
@@ -442,18 +463,30 @@ export function activate(context: vscode.ExtensionContext) {
       if (!ensureToken()) return;
       const folder = workspaceRoot();
       if (!folder) {
-        vscode.window.showErrorMessage("No workspace folder");
+        vscode.window.showErrorMessage("Откройте папку: File → Open Folder");
         return;
       }
-      const name = await vscode.window.showInputBox({ prompt: "Project name", value: "local-workspace" });
+      const name = await vscode.window.showInputBox({
+        prompt: "Project name",
+        value: path.basename(folder) || "local-workspace",
+      });
       try {
+        startPolling();
+        // Heartbeat once so Hub sees workspace path before next chat
+        await api("POST", "/api/v1/devices/jobs/poll", { device: currentDeviceMeta() });
         await api("POST", "/api/v1/projects", {
           name: name || "local-workspace",
           mode: "local",
           local_alias: folder,
           upload_mode: cfg().get("uploadMode") || "snippets",
         });
-        vscode.window.showInformationMessage(`Attached local project (metadata only): ${folder}`);
+        const st = await api("GET", "/api/v1/devices/status");
+        const online = st?.online ? "online" : "offline";
+        const msg =
+          `Attached: ${folder}\nPC bridge: ${online}\n` +
+          `Дальше: Mode=Agent (или Ask), спроси «что в репе» — агент вызовет local_list.`;
+        vscode.window.showInformationMessage(`Attached · bridge ${online}: ${folder}`);
+        chatProvider.post({ type: "system", text: msg });
       } catch (err: any) {
         vscode.window.showErrorMessage(String(err?.message || err));
       }

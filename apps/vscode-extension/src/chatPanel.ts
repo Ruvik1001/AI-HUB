@@ -668,6 +668,23 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
           "Модель попыталась вызвать инструмент, но ответ пришёл как текст. " +
           "Включи Mode=Agent, нажми «AI Hub: Start PC Bridge», повтори.";
       }
+      const reasoning = String(data.reasoning || "").trim();
+      if (reasoning) {
+        this.post({ type: "trace", kind: "reasoning", text: reasoning.slice(0, 8000) });
+      }
+      const trace = Array.isArray(data.tool_trace) ? data.tool_trace : [];
+      for (const step of trace) {
+        if (!step || typeof step !== "object") continue;
+        const ok = (step as any).ok !== false;
+        const tool = String((step as any).tool || "?");
+        const args = String((step as any).args || "");
+        const result = String((step as any).result || "");
+        this.post({
+          type: "trace",
+          kind: "tool",
+          text: `${ok ? "✅" : "❌"} ${tool} ${args}${result ? ` → ${result}` : ""}`.slice(0, 1200),
+        });
+      }
       const footer = data.usage_footer ? String(data.usage_footer) : "";
       this.post({
         type: "assistant",
@@ -772,6 +789,12 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     align-self: stretch; color: var(--muted); font-size: 11.5px;
     border: 1px dashed var(--border); background: transparent;
   }
+  .bubble.trace {
+    align-self: stretch; font-size: 11px; line-height: 1.35; white-space: pre-wrap;
+    font-family: var(--vscode-editor-font-family, ui-monospace, Consolas, monospace);
+    border: 1px solid rgba(100,160,255,.3); background: rgba(80,120,200,.08); color: var(--fg);
+  }
+  .bubble.trace .tag { color: var(--muted); font-size: 10px; margin-bottom: 3px; }
   .meta { margin-top: 6px; font-size: 10px; color: var(--muted); }
   .composer {
     border-top: 1px solid var(--border); padding: 8px; display: flex; flex-direction: column; gap: 6px;
@@ -898,6 +921,20 @@ function addBubble(role, content, meta, channel) {
   msgs.scrollTop = msgs.scrollHeight;
 }
 
+function addTrace(kind, text) {
+  const div = document.createElement('div');
+  div.className = 'bubble trace';
+  const tag = document.createElement('div');
+  tag.className = 'tag';
+  tag.textContent = kind === 'reasoning' ? '💭 reasoning' : '⚙️ tool';
+  div.appendChild(tag);
+  const body = document.createElement('div');
+  body.textContent = text || '';
+  div.appendChild(body);
+  msgs.appendChild(div);
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
 function clearMsgs() { msgs.innerHTML = ''; }
 
 function renderChats(list, active) {
@@ -999,6 +1036,9 @@ window.addEventListener('message', (event) => {
       break;
     case 'system':
       addBubble('system', m.text);
+      break;
+    case 'trace':
+      addTrace(m.kind || 'tool', m.text || '');
       break;
     case 'status':
       setStatus(m.text, { error: m.error, busy: m.busy });

@@ -78,6 +78,9 @@ class ChatResult:
     provider: str = "mock"
     pending_approvals: list[dict] | None = None
     thinking_level: str = "auto"
+    # Visible agent traces for UI (VS Code / Web / TG)
+    tool_trace: list[dict] | None = None
+    reasoning: str | None = None
 
 
 class BudgetExceeded(Exception):
@@ -353,6 +356,8 @@ class ModelRouter:
         total_pt = total_ct = 0
         total_cost = 0.0
         pending_approvals: list[dict] = []
+        tool_trace: list[dict] = []
+        reasoning_chunks: list[str] = []
 
         def _collect_approval(result: dict) -> None:
             if result.get("needs_approval") and result.get("approval_id"):
@@ -364,6 +369,42 @@ class ModelRouter:
                         "tool": "ssh_run",
                     }
                 )
+
+        def _clip(val: object, n: int = 400) -> str:
+            s = val if isinstance(val, str) else json.dumps(val, ensure_ascii=False, default=str)
+            s = s.replace("\n", " ").strip()
+            return s if len(s) <= n else s[: n - 1] + "…"
+
+        def _capture_reasoning(msg: dict) -> None:
+            for key in ("reasoning_content", "reasoning", "thinking"):
+                raw = msg.get(key)
+                if isinstance(raw, str) and raw.strip():
+                    reasoning_chunks.append(raw.strip())
+                    return
+            # Some providers nest reasoning under message.reasoning.summary
+            nested = msg.get("reasoning")
+            if isinstance(nested, dict):
+                for key in ("content", "summary", "text"):
+                    raw = nested.get(key)
+                    if isinstance(raw, str) and raw.strip():
+                        reasoning_chunks.append(raw.strip())
+                        return
+
+        def _finish(content: str, *, provider: str, model: str) -> ChatResult:
+            return ChatResult(
+                content=content,
+                model=f"{provider}:{model}",
+                tier=resolved,
+                prompt_tokens=total_pt,
+                completion_tokens=total_ct,
+                cost_usd=total_cost,
+                mocked=False,
+                provider=provider,
+                pending_approvals=pending_approvals or None,
+                thinking_level=think,
+                tool_trace=tool_trace or None,
+                reasoning="\n\n".join(reasoning_chunks)[:12000] if reasoning_chunks else None,
+            )
 
         for provider, base_url, model in chain:
             try:
@@ -403,6 +444,7 @@ class ModelRouter:
                         resp.raise_for_status()
                         data = resp.json()
                         msg = data["choices"][0]["message"]
+                        _capture_reasoning(msg)
                         usage = data.get("usage") or {}
                         step_pt = int(usage.get("prompt_tokens") or 0)
                         step_ct = int(usage.get("completion_tokens") or 0)
@@ -447,18 +489,7 @@ class ModelRouter:
                                         f"⚠️ `{p.get('host')}`:\n```\n{p.get('command')}\n```"
                                     )
                                 content = "\n".join(lines)
-                            return ChatResult(
-                                content=content,
-                                model=f"{provider}:{model}",
-                                tier=resolved,
-                                prompt_tokens=total_pt,
-                                completion_tokens=total_ct,
-                                cost_usd=total_cost,
-                                mocked=False,
-                                provider=provider,
-                                pending_approvals=pending_approvals or None,
-                                thinking_level=think,
-                            )
+                            return _finish(content, provider=provider, model=model)
                         working.append(
                             {
                                 "role": "assistant",
@@ -477,10 +508,21 @@ class ModelRouter:
                                 args = {}
                             _check_abort()
                             result = tool_executor(name, args)
+                            ok = True
                             if isinstance(result, dict):
                                 _collect_approval(result)
                                 if result.get("needs_approval"):
                                     stopped_for_approval = True
+                                if result.get("ok") is False or result.get("error"):
+                                    ok = False
+                            tool_trace.append(
+                                {
+                                    "tool": name,
+                                    "ok": ok,
+                                    "args": _clip(args, 280),
+                                    "result": _clip(result, 500),
+                                }
+                            )
                             working.append(
                                 {
                                     "role": "tool",
@@ -497,18 +539,7 @@ class ModelRouter:
                                     f"\n⚠️ Хост `{p.get('host')}`:\n```\n{p.get('command')}\n```"
                                 )
                             lines.append("\nНажмите «Одобрить» или «Отклонить» в Telegram.")
-                            return ChatResult(
-                                content="\n".join(lines),
-                                model=f"{provider}:{model}",
-                                tier=resolved,
-                                prompt_tokens=total_pt,
-                                completion_tokens=total_ct,
-                                cost_usd=total_cost,
-                                mocked=False,
-                                provider=provider,
-                                pending_approvals=pending_approvals or None,
-                                thinking_level=think,
-                            )
+                            return _finish("\n".join(lines), provider=provider, model=model)
                     # exhausted rounds — ask once more without tools
                     resp = await client.post(
                         f"{base_url.rstrip('/')}/chat/completions",
@@ -517,25 +548,16 @@ class ModelRouter:
                     )
                     resp.raise_for_status()
                     data = resp.json()
-                    content = data["choices"][0]["message"].get("content") or ""
+                    msg = data["choices"][0]["message"]
+                    _capture_reasoning(msg)
+                    content = msg.get("content") or ""
                     try:
                         from ai_hub_agents.tool_parse import strip_tool_markup
 
                         content = strip_tool_markup(content) or content
                     except Exception:  # noqa: BLE001
                         pass
-                    return ChatResult(
-                        content=content,
-                        model=f"{provider}:{model}",
-                        tier=resolved,
-                        prompt_tokens=total_pt,
-                        completion_tokens=total_ct,
-                        cost_usd=total_cost,
-                        mocked=False,
-                        provider=provider,
-                        pending_approvals=pending_approvals or None,
-                        thinking_level=think,
-                    )
+                    return _finish(content, provider=provider, model=model)
             except Exception as exc:  # noqa: BLE001
                 last_error = exc
                 continue

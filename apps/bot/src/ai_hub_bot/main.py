@@ -267,6 +267,23 @@ async def _send_reply(message: Message, data: dict, *, show_transcript: str | No
     if show_transcript:
         await message.answer(f"🗣 <i>{show_transcript}</i>", parse_mode="HTML")
 
+    reasoning = str(data.get("reasoning") or "").strip()
+    if reasoning:
+        short = reasoning if len(reasoning) < 1500 else reasoning[:1490] + "…"
+        await message.answer(f"💭 <b>Рассуждение</b>\n{short}", parse_mode="HTML")
+
+    trace = data.get("tool_trace") or []
+    if isinstance(trace, list) and trace:
+        lines = ["⚙️ <b>Вызовы</b>"]
+        for step in trace[:12]:
+            if not isinstance(step, dict):
+                continue
+            mark = "✅" if step.get("ok", True) else "❌"
+            tool = step.get("tool") or "?"
+            args = str(step.get("args") or "")[:120]
+            lines.append(f"{mark} <code>{tool}</code> {args}".rstrip())
+        await message.answer("\n".join(lines), parse_mode="HTML")
+
     prefix = ""
     if data.get("operator"):
         prefix = "🛠 Operator · "
