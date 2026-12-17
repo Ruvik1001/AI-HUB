@@ -170,6 +170,8 @@ class TaskCreate(BaseModel):
     agent_id: str | None = None
     conversation_id: uuid.UUID | None = None
     needs_confirmation: bool = False
+    handler: str = "echo"
+    payload: dict[str, Any] | None = None
 
 
 class McpRegister(BaseModel):

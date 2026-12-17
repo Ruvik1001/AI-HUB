@@ -94,6 +94,23 @@ def ssh_run(*, host: str, command: str, user: str | None = None, timeout: int = 
             "error": "Command blocked by hard safety filter (catastrophic)",
         }
 
+    from ai_hub_core.env_safety import assert_ssh_production_safe, is_production
+
+    if is_production():
+        # Force strict host keys in production regardless of env typo.
+        os.environ["SSH_STRICT_HOST_KEY"] = "1"
+        viol = assert_ssh_production_safe()
+        if viol:
+            return {
+                "ok": False,
+                "host": host,
+                "command": command,
+                "stdout": "",
+                "stderr": "",
+                "error": "production_ssh_policy",
+                "violations": viol,
+            }
+
     user = (user or os.getenv("SSH_DEFAULT_USER") or "aihub").strip()
     if user == "root" and os.getenv("SSH_ALLOW_ROOT", "").strip() not in {"1", "true", "yes"}:
         return {
@@ -227,7 +244,39 @@ def execute_tool_call(
     channel: str = "telegram",
     approved: bool = False,
     abort_check=None,
+    role: str = "member",
+    operator_mode: bool = False,
+    granted_tools: list[str] | None = None,
 ) -> dict:
+    from ai_hub_core.env_safety import assert_ssh_production_safe
+
+    from ai_hub_agents.policy_engine import Decision, PolicyRequest, evaluate
+
+    if name.startswith("ssh") or name == "ssh_run":
+        viol = assert_ssh_production_safe()
+        if viol:
+            return {"ok": False, "error": "production_ssh_policy", "violations": viol}
+
+    policy = evaluate(
+        PolicyRequest(
+            hub_id=str(hub_id or ""),
+            user_id=str(user_id or ""),
+            role=role,
+            tool=name,
+            command=str((arguments or {}).get("command") or ""),
+            operator_mode=operator_mode,
+            granted_tools=granted_tools,
+        )
+    )
+    if policy.decision == Decision.DENY:
+        return {
+            "ok": False,
+            "error": "policy_denied",
+            "reason": policy.reason,
+            "category": policy.category,
+        }
+    needs_policy_approval = policy.decision == Decision.REQUIRE_APPROVAL and not approved
+
     if name == "doc_create":
         from ai_hub_agents.doc_tool import doc_create
 
@@ -445,7 +494,7 @@ def execute_tool_call(
             "error": "Command blocked by hard safety filter",
         }
 
-    if requires_approval(category) and not approved:
+    if (needs_policy_approval or requires_approval(category)) and not approved:
         if not user_id or not hub_id:
             return {
                 "ok": False,

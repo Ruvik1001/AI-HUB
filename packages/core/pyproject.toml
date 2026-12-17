@@ -9,7 +9,7 @@ dependencies = [
   "asyncpg>=0.29",
   "alembic>=1.13",
   "pyyaml>=6.0",
-  "python-jose[cryptography]>=3.3",
+  "PyJWT>=2.8",
   "passlib[bcrypt]>=1.7",
   "bcrypt<4.1",
   "email-validator>=2.1",

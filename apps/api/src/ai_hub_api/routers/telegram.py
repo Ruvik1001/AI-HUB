@@ -810,6 +810,12 @@ async def telegram_approve(
         hub_id=settings.hub_id,
         channel="telegram",
         approved=True,
+        role=user.role.value if hasattr(user.role, "value") else str(user.role),
+        operator_mode=bool(
+            user.operator_mode_enabled
+            and user.operator_mode_until
+            and user.operator_mode_until > datetime.now(UTC)
+        ),
     )
     await write_audit(
         session,

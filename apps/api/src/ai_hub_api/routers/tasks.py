@@ -3,14 +3,16 @@ from __future__ import annotations
 import uuid
 
 from ai_hub_core.audit import write_audit
-from ai_hub_tasks.service import TaskService, TaskStatus, enqueue_task_job
+from ai_hub_tasks.service import (
+    TaskService,
+    allow_inline_execution,
+    enqueue_task_job,
+)
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_hub_api.deps import AuthContext, get_current_user, get_db
-from ai_hub_api.schemas import (
-    TaskCreate,
-)
+from ai_hub_api.schemas import TaskCreate
 
 router = APIRouter(tags=["tasks"])
 
@@ -22,16 +24,47 @@ async def create_task(
     session: AsyncSession = Depends(get_db),
 ) -> dict:
     svc = TaskService(session, ctx.hub_id, ctx.user.id)
-    task = await svc.create(
-        body.title,
-        agent_id=body.agent_id,
-        conversation_id=body.conversation_id,
-        needs_confirmation=body.needs_confirmation,
-    )
-    if body.needs_confirmation:
-        await svc.set_status(task.id, TaskStatus.WAITING_CONFIRMATION)
+    handler = getattr(body, "handler", None) or "echo"
+    payload = getattr(body, "payload", None)
+    try:
+        task = await svc.create(
+            body.title,
+            agent_id=body.agent_id,
+            conversation_id=body.conversation_id,
+            needs_confirmation=body.needs_confirmation,
+            handler=handler,
+            payload=payload,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+    enq: dict = {"ok": False, "error": "not_queued"}
+    if not body.needs_confirmation:
+        await svc.queue(task.id)
+        await session.commit()
+        enq = await enqueue_task_job(
+            task_id=str(task.id), hub_id=ctx.hub_id, user_id=str(ctx.user.id)
+        )
+        if not enq.get("ok"):
+            # Leave QUEUED — do not fake complete. Client can POST /resume or /run.
+            await session.refresh(task)
+            return {
+                "id": str(task.id),
+                "status": task.status,
+                "title": task.title,
+                "handler": (task.checkpoint or {}).get("handler"),
+                "enqueue": enq,
+                "queued": True,
+                "message": "Task queued in DB; worker enqueue unavailable — call /resume when Redis is up",
+            }
     await session.commit()
-    return {"id": str(task.id), "status": task.status, "title": task.title}
+    return {
+        "id": str(task.id),
+        "status": task.status,
+        "title": task.title,
+        "handler": (task.checkpoint or {}).get("handler"),
+        "enqueue": enq,
+    }
 
 
 @router.post("/api/v1/tasks/{task_id}/confirm")
@@ -51,7 +84,7 @@ async def confirm_task(
     enq = await enqueue_task_job(
         task_id=str(task.id), hub_id=ctx.hub_id, user_id=str(ctx.user.id)
     )
-    return {"id": str(task.id), "status": task.status, "enqueue": enq}
+    return {"id": str(task.id), "status": task.status, "enqueue": enq, "queued": True}
 
 
 @router.post("/api/v1/tasks/{task_id}/resume")
@@ -64,11 +97,19 @@ async def resume_task(
     task = await svc.resume_from_checkpoint(task_id)
     if not task:
         raise HTTPException(404, "Task not found or not resumable")
+    await session.commit()
     enq = await enqueue_task_job(
         task_id=str(task.id), hub_id=ctx.hub_id, user_id=str(ctx.user.id)
     )
-    if not enq.get("ok"):
-        # Durable inline path shares the request DB session (tests / no Redis).
+    if enq.get("ok"):
+        return {
+            "id": str(task.id),
+            "status": task.status,
+            "checkpoint": task.checkpoint,
+            "enqueue": enq,
+            "accepted": True,
+        }
+    if allow_inline_execution():
         task = await svc.run_inline(task.id)
         await session.commit()
         assert task
@@ -80,14 +121,48 @@ async def resume_task(
             "enqueue": enq,
             "inline": True,
         }
+    # Honest: queued in DB, not executed
+    raise HTTPException(
+        status_code=503,
+        detail={
+            "error": "worker_enqueue_unavailable",
+            "task_id": str(task.id),
+            "status": task.status,
+            "enqueue": enq,
+            "message": "Task remains queued; start worker/Redis or set AIHUB_ALLOW_INLINE_TASKS=1 for dev",
+        },
+    )
+
+
+@router.post("/api/v1/tasks/{task_id}/run")
+async def run_task_now(
+    task_id: uuid.UUID,
+    ctx: AuthContext = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> dict:
+    """Explicit run: enqueue, or inline only when AIHUB_ALLOW_INLINE_TASKS=1."""
+    svc = TaskService(session, ctx.hub_id, ctx.user.id)
+    task = await svc.queue(task_id)
+    if not task:
+        raise HTTPException(404, "Task not found or not runnable")
     await session.commit()
-    return {
-        "id": str(task.id),
-        "status": task.status,
-        "checkpoint": task.checkpoint,
-        "enqueue": enq,
-        "accepted": True,
-    }
+    enq = await enqueue_task_job(
+        task_id=str(task.id), hub_id=ctx.hub_id, user_id=str(ctx.user.id)
+    )
+    if enq.get("ok"):
+        return {"id": str(task.id), "status": task.status, "enqueue": enq, "accepted": True}
+    if allow_inline_execution():
+        task = await svc.run_inline(task.id)
+        await session.commit()
+        assert task
+        return {
+            "id": str(task.id),
+            "status": task.status,
+            "result": task.result,
+            "inline": True,
+            "enqueue": enq,
+        }
+    raise HTTPException(503, detail={"error": "worker_enqueue_unavailable", "enqueue": enq})
 
 
 @router.get("/api/v1/tasks")

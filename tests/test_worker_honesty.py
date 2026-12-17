@@ -12,7 +12,7 @@ from sqlalchemy.pool import StaticPool
 
 os.environ["LLM_MOCK"] = "1"
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite://"
-os.environ["JWT_SECRET"] = "test-secret"
+os.environ["JWT_SECRET"] = "test-secret-at-least-32-bytes-long!!"
 os.environ["HUB_ID"] = "test"
 os.environ["HUB_MODE"] = "shared"
 
@@ -46,12 +46,23 @@ async def client():
 
 
 @pytest.mark.asyncio
-async def test_run_task_missing_is_failed():
+async def test_run_task_missing_user_id_fails_closed():
     out = await run_task({}, str(uuid.uuid4()), "hub")
     assert out["status"] == "failed"
-    assert out["error"] in {"task_not_found", "db_error:OperationalError"} or str(
-        out.get("error", "")
-    ).startswith("db_error:")
+    assert out["error"] == "user_id_required"
+
+
+@pytest.mark.asyncio
+async def test_run_task_missing_is_failed():
+    out = await run_task({}, str(uuid.uuid4()), "hub", str(uuid.uuid4()))
+    assert out["status"] == "failed"
+    err = str(out.get("error") or "")
+    assert (
+        err in {"task_not_found_or_not_claimable", "invalid_ids"}
+        or err.startswith("db_error:")
+        or err.startswith("worker_error:")
+        or out.get("error") is None  # claim miss may return status failed with error set
+    )
 
 
 @pytest.mark.asyncio
@@ -81,8 +92,10 @@ async def test_task_resume_completes(client):
     assert created.status_code == 200, created.text
     tid = created.json()["id"]
     resumed = await client.post(f"/api/v1/tasks/{tid}/resume", headers=h)
+    # With AIHUB_ALLOW_INLINE_TASKS=1 (conftest) resume executes via same registry
     assert resumed.status_code == 200, resumed.text
     assert resumed.json()["status"] == "completed"
+    assert resumed.json().get("result", {}).get("ok") is True
 
 
 @pytest.mark.asyncio
@@ -92,5 +105,5 @@ async def test_health_exposes_honesty_flags(client):
     body = r.json()
     assert body["status"] in {"ok", "degraded"}
     assert body.get("worker_task_execution") == "arq_run_task"
-    assert body.get("mcp_invoke") == "stub"
+    assert body.get("mcp_invoke") in {"stub", "stdio_when_enabled"}
     assert "checks" in body

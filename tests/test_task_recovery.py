@@ -12,7 +12,7 @@ from sqlalchemy.pool import StaticPool
 
 os.environ["LLM_MOCK"] = "1"
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite://"
-os.environ["JWT_SECRET"] = "test-secret"
+os.environ["JWT_SECRET"] = "test-secret-at-least-32-bytes-long!!"
 os.environ["HUB_ID"] = "test"
 os.environ["HUB_MODE"] = "shared"
 os.environ["AIHUB_APPROVALS_MEMORY"] = "1"
@@ -70,11 +70,11 @@ async def test_resume_completes_inline(client):
     tid = created.json()["id"]
 
     # First resume — worker runs inline when enqueue fails
-    r1 = await client.post(f"/api/v1/tasks/{tid}/resume", headers=h)
+    r1 = await client.post(f"/api/v1/tasks/{tid}/run", headers=h)
     assert r1.status_code == 200, r1.text
     body = r1.json()
     assert body["status"] == "completed"
-    assert body.get("inline") is True or body.get("accepted") is True
+    assert body.get("result", {}).get("echo") == "durable"
 
     listed = await client.get("/api/v1/tasks", headers=h)
     assert listed.status_code == 200

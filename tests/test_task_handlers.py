@@ -35,7 +35,7 @@ async def test_unknown_handler_fails():
 
 
 @pytest.mark.asyncio
-async def test_inline_unknown_marks_failed():
+async def test_create_rejects_unknown_handler():
     eng = create_async_engine(
         "sqlite+aiosqlite://",
         connect_args={"check_same_thread": False},
@@ -56,7 +56,16 @@ async def test_inline_unknown_marks_failed():
         session.add(u)
         await session.flush()
         svc = TaskService(session, "test", u.id)
-        task = await svc.create("x", handler="does_not_exist")
+        with pytest.raises(ValueError, match="unknown_handler"):
+            await svc.create("x", handler="does_not_exist")
+        # Corrupt checkpoint path: create echo then force bad handler → FAILED
+        task = await svc.create("x", handler="echo")
+        await svc.queue(task.id)
+        await session.flush()
+        cp = dict(task.checkpoint or {})
+        cp["handler"] = "noop_complete"
+        task.checkpoint = cp
+        await session.flush()
         done = await svc.run_inline(task.id)
         assert done is not None
         assert done.status == "failed"

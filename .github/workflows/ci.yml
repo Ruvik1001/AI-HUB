@@ -9,33 +9,6 @@ on:
 jobs:
   python:
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v4
-        with:
-          version: "0.13.6"
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Sync
-        run: uv sync
-      - name: Ruff
-        run: uv run ruff check .
-      - name: Pytest
-        run: uv run pytest -q
-        env:
-          LLM_MOCK: "1"
-          AIHUB_APPROVALS_MEMORY: "1"
-      - name: Secret scan (gitleaks)
-        uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Dependency audit
-        run: uv export --no-dev -o /tmp/reqs.txt && pip install pip-audit -q && pip-audit -r /tmp/reqs.txt || true
-        continue-on-error: true
-
-  migrate:
-    runs-on: ubuntu-latest
     services:
       postgres:
         image: postgres:16-alpine
@@ -50,6 +23,15 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v4
@@ -60,10 +42,51 @@ jobs:
           python-version: "3.12"
       - name: Sync
         run: uv sync
-      - name: Alembic upgrade empty DB
+      - name: Ruff
+        run: uv run ruff check .
+      - name: Pytest (sqlite unit)
+        run: uv run pytest -q
+        env:
+          LLM_MOCK: "1"
+          AIHUB_APPROVALS_MEMORY: "1"
+          AIHUB_SKIP_ARQ: "1"
+          AIHUB_ALLOW_INLINE_TASKS: "1"
+      - name: Alembic upgrade
         run: uv run python -c "from ai_hub_core.migrate import upgrade_head; upgrade_head('postgresql+asyncpg://aihub:aihub@localhost:5432/aihub')"
         env:
           DATABASE_URL: postgresql+asyncpg://aihub:aihub@localhost:5432/aihub
+      - name: Integration claim/execute on Postgres+Redis
+        run: uv run pytest -q tests/test_task_handlers.py tests/test_policy_engine.py tests/test_redis_reconnect.py tests/test_ssh_security.py
+        env:
+          LLM_MOCK: "1"
+          REDIS_URL: redis://localhost:6379/0
+          DATABASE_URL: postgresql+asyncpg://aihub:aihub@localhost:5432/aihub
+          AIHUB_ALLOW_INLINE_TASKS: "1"
+          AIHUB_SKIP_ARQ: "1"
+      - name: Secret scan (gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Dependency audit
+        run: |
+          uv export --no-dev --no-emit-workspace -o /tmp/reqs.txt
+          grep -v '^-e ' /tmp/reqs.txt > /tmp/reqs-audit.txt || true
+          pip install pip-audit -q
+          pip-audit -r /tmp/reqs-audit.txt
+
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compose config
+        run: |
+          if [ -f deploy/docker/docker-compose.yml ]; then
+            docker compose -f deploy/docker/docker-compose.yml config
+          elif [ -f docker-compose.yml ]; then
+            docker compose -f docker-compose.yml config
+          else
+            echo "No compose file found" && exit 1
+          fi
 
   web:
     runs-on: ubuntu-latest

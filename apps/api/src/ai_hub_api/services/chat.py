@@ -760,6 +760,8 @@ async def chat(
             channel=body.channel or "web",
             approved=False,
             abort_check=lambda: HUB_CONTROL.is_aborted(active.id),
+            role=ctx.role.value if hasattr(ctx.role, "value") else str(ctx.role),
+            operator_mode=operator_on,
         )
         if (
             _is_deck

@@ -9,7 +9,7 @@ from sqlalchemy.pool import StaticPool
 
 os.environ["LLM_MOCK"] = "1"
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite://"
-os.environ["JWT_SECRET"] = "test-secret"
+os.environ["JWT_SECRET"] = "test-secret-at-least-32-bytes-long!!"
 os.environ["HUB_ID"] = "test"
 os.environ["HUB_MODE"] = "shared"
 

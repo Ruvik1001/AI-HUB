@@ -11,7 +11,7 @@ from sqlalchemy.pool import StaticPool
 
 os.environ["LLM_MOCK"] = "1"
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite://"
-os.environ["JWT_SECRET"] = "test-secret"
+os.environ["JWT_SECRET"] = "test-secret-at-least-32-bytes-long!!"
 os.environ["HUB_MODE"] = "shared"
 os.environ["AIHUB_APPROVALS_MEMORY"] = "1"
 
@@ -86,7 +86,7 @@ async def test_jwt_hub_mismatch_rejected(engine):
     async with db_mod._session_factory() as session:
         a = await _user(session, hub_id="hub-a", email="jwt-a@ex.com")
         await session.commit()
-        settings = Settings(hub_id="hub-b", jwt_secret="test-secret")
+        settings = Settings(hub_id="hub-b", jwt_secret="test-secret-at-least-32-bytes-long!!")
         tok = create_token(settings, subject=str(a.id), hub_id="hub-a", role=Role.OWNER)
         prev = os.environ.get("HUB_ID")
         os.environ["HUB_ID"] = "hub-b"

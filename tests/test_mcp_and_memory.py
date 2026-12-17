@@ -10,7 +10,7 @@ from sqlalchemy.pool import StaticPool
 
 os.environ["LLM_MOCK"] = "1"
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite://"
-os.environ["JWT_SECRET"] = "test-secret"
+os.environ["JWT_SECRET"] = "test-secret-at-least-32-bytes-long!!"
 os.environ["HUB_ID"] = "test"
 os.environ["HUB_MODE"] = "shared"
 
@@ -117,9 +117,10 @@ async def test_mcp_deny_without_grant(client):
     )
     assert stub.status_code == 200
     body = stub.json()
-    # Grant passes authz; runtime remains an honest stub until Phase 4.
+    # Grant passes authz; runtime stays honest until enabled_runtime + command.
     assert body.get("status") == "unimplemented"
-    assert body.get("runtime") in {"stub", "mcp_sdk_present"}
+    assert body.get("runtime") in {"disabled", "stub", "mcp_sdk_present"}
+    assert body.get("ok") is not True or body.get("status") != "ok"
 
 
 @pytest.mark.asyncio
@@ -156,8 +157,11 @@ async def test_projects_remote_local(client):
     pid = remote.json()["id"]
     idx = await client.post(f"/api/v1/projects/{pid}/index", headers=h)
     assert idx.status_code == 200
-    assert idx.json().get("status") == "queued"
-    assert idx.json().get("ok") is True
+    body = idx.json()
+    # example.com is not allowlisted — must fail closed, not fake indexed
+    assert body.get("ok") is False
+    assert body.get("status") in {"denied", "clone_failed", "unavailable", "error", "failed"}
+    assert "host_not_allowlisted" in str(body.get("error") or "") or body.get("runtime") == "clone_analyze"
     local = await client.post(
         "/api/v1/projects",
         headers=h,
@@ -178,7 +182,7 @@ async def test_task_resume(client):
     )
     tid = t.json()["id"]
     await client.post(f"/api/v1/tasks/{tid}/confirm", headers=h)
-    done = await client.post(f"/api/v1/tasks/{tid}/resume", headers=h)
+    done = await client.post(f"/api/v1/tasks/{tid}/run", headers=h)
     assert done.status_code == 200, done.text
     assert done.json()["status"] == "completed"
 

@@ -134,32 +134,31 @@ class McpManager:
         return InvokeResult(ok=bool(output.get("status") == "ok"), output=output)
 
     async def _invoke_runtime(self, *, tool: str, arguments: dict, config: dict) -> dict:
-        """Attempt MCP SDK; otherwise return honest unimplemented (not a fake success)."""
-        try:
-            import mcp  # noqa: F401
-        except ImportError:
-            return {
-                "tool": tool,
-                "echo": arguments,
-                "status": "unimplemented",
-                "runtime": "stub",
-                "error": "mcp_sdk_not_installed",
-                "hint": "pip/uv add mcp and configure stdio server",
-            }
-        # SDK present — still require explicit enable until transport wiring is complete.
+        """STDIO runtime when enabled; otherwise honest unimplemented (not fake success)."""
         if not config.get("enabled_runtime"):
             return {
                 "tool": tool,
                 "echo": arguments,
                 "status": "unimplemented",
-                "runtime": "mcp_sdk_present",
+                "runtime": "disabled",
                 "error": "mcp_runtime_not_enabled",
-                "hint": "Set server config.enabled_runtime=true after transport QA",
+                "hint": "Set server config.enabled_runtime=true and command/args for STDIO",
             }
-        return {
-            "tool": tool,
-            "status": "unimplemented",
-            "runtime": "mcp_sdk_present",
-            "error": "mcp_stdio_transport_pending",
-            "config_keys": sorted(config.keys()),
-        }
+        command = str(config.get("command") or "").strip()
+        args = config.get("args") if isinstance(config.get("args"), list) else []
+        if not command:
+            return {
+                "tool": tool,
+                "status": "unimplemented",
+                "runtime": "stdio",
+                "error": "missing_stdio_command",
+            }
+        from ai_hub_mcp_manager.stdio_runtime import run_stdio_tool
+
+        return run_stdio_tool(
+            command=command,
+            args=[str(a) for a in args],
+            tool=tool,
+            arguments=arguments if isinstance(arguments, dict) else {},
+            timeout=float(config.get("timeout") or 60),
+        )

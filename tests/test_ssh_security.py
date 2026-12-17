@@ -49,6 +49,8 @@ def test_freeform_ssh_disabled_by_default(monkeypatch):
         {"host": "127.0.0.1", "command": "docker ps"},
         user_id="u1",
         hub_id="h1",
+        role="owner",
+        operator_mode=True,
     )
     assert out["ok"] is False
     assert out.get("error") == "freeform_ssh_disabled"
@@ -65,6 +67,29 @@ def test_execute_dangerous_refuses_without_store(monkeypatch):
         {"host": "127.0.0.1", "command": "docker rm -f x"},
         user_id="u1",
         hub_id="h1",
+        role="owner",
+        operator_mode=True,
     )
     assert out["ok"] is False
     assert "unavailable" in (out.get("error") or "").lower() or "Durable" in (out.get("error") or "")
+
+
+def test_production_blocks_disabled_strict_host_key(monkeypatch):
+    monkeypatch.setenv("AIHUB_ENV", "production")
+    monkeypatch.setenv("SSH_STRICT_HOST_KEY", "0")
+    monkeypatch.delenv("AIHUB_UNSAFE_OPERATOR", raising=False)
+    from ai_hub_core.env_safety import assert_ssh_production_safe
+
+    viol = assert_ssh_production_safe()
+    assert any("SSH_STRICT_HOST_KEY" in v for v in viol)
+
+
+def test_production_blocks_freeform_without_unsafe(monkeypatch):
+    monkeypatch.setenv("AIHUB_ENV", "production")
+    monkeypatch.setenv("SSH_STRICT_HOST_KEY", "1")
+    monkeypatch.setenv("AIHUB_SSH_FREEFORM", "1")
+    monkeypatch.delenv("AIHUB_UNSAFE_OPERATOR", raising=False)
+    from ai_hub_core.env_safety import assert_ssh_production_safe
+
+    viol = assert_ssh_production_safe()
+    assert any("AIHUB_SSH_FREEFORM" in v for v in viol)
