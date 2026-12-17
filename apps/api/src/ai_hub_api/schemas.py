@@ -33,6 +33,8 @@ class UserOut(BaseModel):
     role: str
     default_session_mode: str
     operator_mode_enabled: bool
+    preferred_model_tier: str = "auto"
+    thinking_level: str = "auto"
 
 
 class ConversationCreate(BaseModel):
@@ -54,13 +56,18 @@ class ConversationOut(BaseModel):
 
 class ChatRequest(BaseModel):
     conversation_id: uuid.UUID | None = None
-    message: str
+    message: str = ""
     session_mode: str | None = None
     agent_id: str | None = None
     model_tier: str | None = None
+    thinking_level: str | None = None
     boost: bool = False
     channel: str = "web"
     auto_route: bool = True
+    # Multimodal / files
+    image_base64: str | None = None
+    image_mime: str | None = "image/jpeg"
+    file_ids: list[str] | None = None
 
 
 class ChatResponse(BaseModel):
@@ -72,6 +79,14 @@ class ChatResponse(BaseModel):
     tier: str
     cost_usd: float
     mocked: bool = False
+    pending_approvals: list[dict] | None = None
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    thinking_level: str = "auto"
+    model_pref: str = "auto"
+    provider: str | None = None
+    usage_footer: str = ""
+    attachments: list[dict] | None = None
 
 
 class MemoryUpsert(BaseModel):
