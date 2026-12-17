@@ -7,7 +7,7 @@ import { pathLooksSensitive, resolveInWorkspace } from "./paths";
 import { deviceMeta, runShellCommand, type ShellPref } from "./shell";
 
 const CONV_KEY = "aihub.conversationId";
-const EXT_VERSION = "0.4.1";
+const EXT_VERSION = "0.4.2";
 
 function workspaceRoot(): string | undefined {
   return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
@@ -94,6 +94,7 @@ async function runLocalTool(tool: string, args: Record<string, unknown>): Promis
 let pollTimer: NodeJS.Timeout | undefined;
 let polling = false;
 let output: vscode.OutputChannel | undefined;
+let chatProviderRef: ChatViewProvider | undefined;
 
 function log(line: string) {
   if (!output) output = vscode.window.createOutputChannel("AI Hub");
@@ -109,7 +110,29 @@ async function pollOnce() {
     });
     const job = data?.job;
     if (!job?.id) return;
-    const result = await runLocalTool(job.tool, job.args || {});
+    let result: Record<string, unknown>;
+    if (job.tool === "device_deliver") {
+      const args = (job.args || {}) as Record<string, unknown>;
+      const title = String(args.title || "AI Hub");
+      const text = String(args.text || "");
+      const dest = args.path ? String(args.path) : "";
+      if (dest) {
+        result = await runLocalTool("local_write", { path: dest, content: text });
+      } else {
+        result = { ok: true, delivered: true };
+      }
+      void vscode.window.showInformationMessage(
+        `${title}: ${text.slice(0, 180)}${text.length > 180 ? "…" : ""}`
+      );
+      if (chatProviderRef) {
+        chatProviderRef.post({
+          type: "system",
+          text: `📥 На устройство: ${title}\n${text.slice(0, 4000)}`,
+        });
+      }
+    } else {
+      result = await runLocalTool(job.tool, job.args || {});
+    }
     await api("POST", `/api/v1/devices/jobs/${job.id}/result`, {
       ok: !!result.ok,
       result,
@@ -145,6 +168,7 @@ export function activate(context: vscode.ExtensionContext) {
   const setConv = (id: string | undefined) => context.workspaceState.update(CONV_KEY, id);
 
   const chatProvider = new ChatViewProvider(context, { getConv, setConv });
+  chatProviderRef = chatProvider;
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider(ChatViewProvider.viewType, chatProvider, {
       webviewOptions: { retainContextWhenHidden: true },
@@ -170,15 +194,21 @@ export function activate(context: vscode.ExtensionContext) {
       if (!ensureToken()) return;
       try {
         const mode = cfg().get<string>("sessionMode") || "ask";
+        const title =
+          (await vscode.window.showInputBox({
+            prompt: "Название чата (как в Telegram)",
+            value: "Новый чат",
+          })) || "Новый чат";
         const c = await api("POST", "/api/v1/conversations", {
-          title: `VS Code ${new Date().toISOString().slice(0, 16)}`,
+          title,
           session_mode: mode,
+          channel: "vscode",
         });
         await setConv(String(c.id));
         chatProvider.post({
           type: "conversation",
           id: String(c.id),
-          title: c.title || "New chat",
+          title: c.title || title,
           messages: [],
         });
         vscode.window.showInformationMessage(`New chat: ${c.title || c.id}`);
@@ -346,6 +376,43 @@ export function activate(context: vscode.ExtensionContext) {
       } catch (err: any) {
         vscode.window.showWarningMessage(`Bridge polling on; Hub check failed: ${err?.message || err}`);
       }
+    }),
+
+    vscode.commands.registerCommand("aihub.renameChat", async () => {
+      chatProvider.reveal();
+      chatProvider.post({ type: "rename", title: "" });
+    }),
+
+    vscode.commands.registerCommand("aihub.inviteUser", async () => {
+      if (!ensureToken()) return;
+      const email = await vscode.window.showInputBox({ prompt: "Email нового пользователя" });
+      if (!email) return;
+      const password = await vscode.window.showInputBox({
+        prompt: "Пароль (пусто = сгенерировать)",
+        password: true,
+      });
+      try {
+        const data = await api("POST", "/api/v1/users/invite", {
+          email,
+          password: password || null,
+          role: "member",
+        });
+        chatProvider.reveal();
+        chatProvider.post({
+          type: "system",
+          text: `✅ ${data.email} · pass ${data.password} · role ${data.role}`,
+        });
+        vscode.window.showInformationMessage(`Invited ${data.email}`);
+      } catch (err: any) {
+        vscode.window.showErrorMessage(String(err?.message || err));
+      }
+    }),
+
+    vscode.commands.registerCommand("aihub.sendToDevice", async () => {
+      if (!ensureToken()) return;
+      const text = await vscode.window.showInputBox({ prompt: "Текст для уведомления на это устройство" });
+      if (!text) return;
+      chatProvider.post({ type: "deliver", text });
     })
   );
 }

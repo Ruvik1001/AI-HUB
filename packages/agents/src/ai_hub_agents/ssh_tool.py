@@ -307,7 +307,7 @@ def execute_tool_call(
             allow_private=bool(arguments.get("_allow_private")),
         )
 
-    if name in {"local_read", "local_write", "local_list", "local_run"}:
+    if name in {"local_read", "local_write", "local_list", "local_run", "device_deliver"}:
         from ai_hub_agents.local_jobs import run_local_tool
 
         if not user_id or not hub_id:

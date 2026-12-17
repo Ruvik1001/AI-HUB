@@ -2,7 +2,7 @@
   "name": "ai-hub-factory",
   "displayName": "AI Hub Factory",
   "description": "Hub continuum chat + PC bridge for AI Hub Factory",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "publisher": "ai-hub-factory",
   "engines": { "vscode": "^1.90.0" },
   "os": ["win32", "linux"],
@@ -42,7 +42,10 @@
       { "command": "aihub.operator", "title": "AI Hub: Operator Mode" },
       { "command": "aihub.attachWorkspace", "title": "AI Hub: Attach Workspace" },
       { "command": "aihub.privacyPreview", "title": "AI Hub: Preview Context Privacy" },
-      { "command": "aihub.startBridge", "title": "AI Hub: Start PC Bridge" }
+      { "command": "aihub.startBridge", "title": "AI Hub: Start PC Bridge" },
+      { "command": "aihub.renameChat", "title": "AI Hub: Rename Chat" },
+      { "command": "aihub.inviteUser", "title": "AI Hub: Invite User" },
+      { "command": "aihub.sendToDevice", "title": "AI Hub: Send to This Device" }
     ],
     "menus": {
       "view/title": [
@@ -50,7 +53,31 @@
           "command": "aihub.newChat",
           "when": "view == aihub.chatView",
           "group": "navigation"
+        },
+        {
+          "command": "aihub.chats",
+          "when": "view == aihub.chatView",
+          "group": "navigation"
+        },
+        {
+          "command": "aihub.startBridge",
+          "when": "view == aihub.chatView",
+          "group": "navigation"
         }
+      ],
+      "commandPalette": [
+        { "command": "aihub.openChat" },
+        { "command": "aihub.newChat" },
+        { "command": "aihub.chats" },
+        { "command": "aihub.renameChat" },
+        { "command": "aihub.inviteUser" },
+        { "command": "aihub.sendToDevice" },
+        { "command": "aihub.prefs" },
+        { "command": "aihub.usage" },
+        { "command": "aihub.operator" },
+        { "command": "aihub.startBridge" },
+        { "command": "aihub.attachWorkspace" },
+        { "command": "aihub.privacyPreview" }
       ]
     },
     "configuration": {

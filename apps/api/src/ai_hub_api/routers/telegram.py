@@ -270,6 +270,85 @@ async def telegram_control(
         await session.commit()
         return {"ok": True, "thinking": level}
 
+    if action == "invite":
+        if user.role not in {Role.OWNER, Role.ADMIN}:
+            raise HTTPException(403, "Только owner/admin")
+        import secrets as _secrets
+
+        from ai_hub_core.auth import hash_password
+
+        email = str(body.get("email") or "").strip().lower()
+        if not email or "@" not in email:
+            raise HTTPException(400, "email required: /invite user@ex.com [password]")
+        display_name = str(body.get("display_name") or email.split("@")[0])[:80]
+        role_raw = str(body.get("role") or "member").lower()
+        role = Role.ADMIN if role_raw == "admin" else Role.MEMBER
+        if role_raw == "owner" and user.role == Role.OWNER:
+            role = Role.OWNER
+        password = str(body.get("password") or "").strip()
+        if len(password) < 8:
+            password = _secrets.token_urlsafe(10)
+        exists = await session.execute(
+            select(User).where(User.hub_id == settings.hub_id, User.email == email)
+        )
+        if exists.scalar_one_or_none():
+            raise HTTPException(400, "Email already registered")
+        new_user = User(
+            hub_id=settings.hub_id,
+            email=email,
+            password_hash=hash_password(password),
+            display_name=display_name,
+            role=role,
+        )
+        session.add(new_user)
+        await write_audit(
+            session,
+            hub_id=settings.hub_id,
+            user_id=user.id,
+            action="auth.invite",
+            details={"email": email, "role": role.value, "via": "telegram"},
+        )
+        await session.commit()
+        return {
+            "ok": True,
+            "email": email,
+            "password": password,
+            "role": role.value,
+            "display_name": display_name,
+        }
+
+    if action == "deliver":
+        from ai_hub_agents.local_jobs import run_local_tool
+
+        text = str(body.get("text") or "").strip()
+        if not text:
+            raise HTTPException(400, "text required")
+        return run_local_tool(
+            "device_deliver",
+            {
+                "title": str(body.get("title") or "AI Hub · Telegram"),
+                "text": text[:20000],
+                "path": body.get("path"),
+            },
+            user_id=str(user.id),
+            hub_id=settings.hub_id,
+        )
+
+    if action == "rename":
+        conv_svc = ConversationService(session, settings.hub_id, user.id)
+        ref = str(body.get("ref") or "").strip()
+        title = str(body.get("title") or "").strip()[:120]
+        if not title:
+            raise HTTPException(400, "title required")
+        conv = await conv_svc.find_by_ref(ref) if ref else None
+        if not conv and user.active_conversation_id:
+            conv = await conv_svc.get(user.active_conversation_id)
+        if not conv:
+            raise HTTPException(404, "Chat not found")
+        conv.title = title
+        await session.commit()
+        return {"ok": True, "conversation_id": str(conv.id), "title": conv.title}
+
     if action == "newchat":
         conv_svc = ConversationService(session, settings.hub_id, user.id)
         title = str(body.get("title") or "").strip() or "Новый чат"

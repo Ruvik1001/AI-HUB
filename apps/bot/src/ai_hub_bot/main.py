@@ -53,6 +53,9 @@ BOT_COMMANDS = [
     BotCommand(command="whoami", description="Текущий режим и Operator"),
     BotCommand(command="balance", description="Баланс RouterAI / QCode"),
     BotCommand(command="status", description="Статус Hub API"),
+    BotCommand(command="invite", description="Owner/admin: /invite email [password]"),
+    BotCommand(command="send", description="Прислать текст на VS Code: /send …"),
+    BotCommand(command="rename", description="Переименовать чат: /rename Новое имя"),
 ]
 
 HELP_TEXT = (
@@ -80,7 +83,10 @@ HELP_TEXT = (
     "/operator off — выключить\n"
     "/whoami — кто я / режим / operator / voice / lock\n"
     "/balance — остатки провайдеров\n"
-    "/status — health API\n\n"
+    "/status — health API\n"
+    "/send текст — отправить на онлайн VS Code / ПК\n"
+    "/rename Новое имя — переименовать активный чат (общее с Web/VS Code)\n"
+    "/invite email [password] — owner/admin: создать пользователя Hub\n\n"
     "Owner (управление):\n"
     "/usage [дней] — сводка spend + CSV-файл\n"
     "/active — активные запросы сейчас\n"
@@ -489,6 +495,66 @@ async def cmd_new(message: Message) -> None:
         )
     except Exception as exc:
         await message.answer(f"new chat failed: {exc}")
+
+
+@dp.message(AllowedUsersFilter(), Command("rename"))
+async def cmd_rename(message: Message) -> None:
+    parts = (message.text or "").split(maxsplit=1)
+    title = parts[1].strip() if len(parts) > 1 else ""
+    if not title:
+        await message.answer("Использование: /rename Новое название чата")
+        return
+    try:
+        data = await control(message, "rename", title=title)
+        await message.answer(
+            f"✏️ Чат переименован → <b>{data.get('title')}</b>",
+            parse_mode="HTML",
+        )
+    except Exception as exc:
+        await message.answer(f"rename failed: {exc}")
+
+
+@dp.message(AllowedUsersFilter(), Command("send"))
+async def cmd_send(message: Message) -> None:
+    parts = (message.text or "").split(maxsplit=1)
+    text = parts[1].strip() if len(parts) > 1 else ""
+    if not text:
+        await message.answer("Использование: /send текст для VS Code на ПК")
+        return
+    try:
+        data = await control(message, "deliver", text=text, title="AI Hub · Telegram")
+        if data.get("ok"):
+            await message.answer("✅ Отправлено на онлайн VS Code / bridge")
+        else:
+            await message.answer(f"Не удалось: {data.get('error') or data}")
+    except Exception as exc:
+        await message.answer(f"send failed: {exc}")
+
+
+@dp.message(AllowedUsersFilter(), Command("invite"))
+async def cmd_invite(message: Message) -> None:
+    parts = (message.text or "").split()
+    if len(parts) < 2:
+        await message.answer("Использование: /invite user@email.com [password]")
+        return
+    email = parts[1].strip()
+    password = parts[2].strip() if len(parts) > 2 else ""
+    try:
+        data = await control(message, "invite", email=email, password=password or None)
+        await message.answer(
+            "✅ Пользователь создан\n"
+            f"Email: <code>{data.get('email')}</code>\n"
+            f"Пароль: <code>{data.get('password')}</code>\n"
+            f"Роль: {data.get('role')}\n"
+            "Передайте пароль один раз (Web / VS Code login).",
+            parse_mode="HTML",
+        )
+        try:
+            await message.delete()
+        except Exception:
+            pass
+    except Exception as exc:
+        await message.answer(f"invite failed: {exc}")
 
 
 @dp.message(AllowedUsersFilter(), Command("memory"))

@@ -95,6 +95,30 @@ async def devices_status(ctx: AuthContext = Depends(get_current_user)) -> dict:
     }
 
 
+@router.post("/api/v1/devices/deliver")
+async def devices_deliver(
+    body: dict,
+    ctx: AuthContext = Depends(get_current_user),
+) -> dict:
+    """Explicit push to online VS Code (slash /send or UI)."""
+    from ai_hub_agents.local_jobs import run_local_tool
+
+    text = str(body.get("text") or "").strip()
+    if not text:
+        raise HTTPException(400, "text required")
+    return run_local_tool(
+        "device_deliver",
+        {
+            "title": str(body.get("title") or "AI Hub"),
+            "text": text[:20000],
+            "path": body.get("path"),
+            "file_id": body.get("file_id"),
+        },
+        user_id=str(ctx.user.id),
+        hub_id=ctx.hub_id,
+    )
+
+
 @router.post("/api/v1/bridge/preview")
 async def bridge_preview(
     body: BridgeContextPreview,

@@ -35,6 +35,7 @@ class UserOut(BaseModel):
     operator_mode_enabled: bool
     preferred_model_tier: str = "auto"
     thinking_level: str = "auto"
+    active_conversation_id: uuid.UUID | None = None
 
 
 class ConversationCreate(BaseModel):
@@ -42,6 +43,18 @@ class ConversationCreate(BaseModel):
     session_mode: str = "ask"
     agent_id: str | None = None
     model_tier: str | None = None
+    channel: str | None = None
+
+
+class ConversationUpdate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+
+
+class InviteUserRequest(BaseModel):
+    email: EmailStr
+    password: str | None = Field(default=None, min_length=8)
+    display_name: str = ""
+    role: str = "member"
 
 
 class ConversationOut(BaseModel):

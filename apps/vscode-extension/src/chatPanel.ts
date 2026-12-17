@@ -55,13 +55,23 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       return;
     }
     try {
+      const me = await api("GET", "/api/v1/me").catch(() => null);
       const prefs = await api("GET", "/api/v1/me/prefs").catch(() => null);
-      const mode = prefs?.default_session_mode || cfg().get("sessionMode") || "ask";
-      const model = prefs?.preferred_model_tier || cfg().get("modelPref") || "auto";
-      const think = prefs?.thinking_level || cfg().get("thinking") || "auto";
-      this.post({ type: "prefs", mode, model, think });
+      const mode = prefs?.default_session_mode || me?.default_session_mode || cfg().get("sessionMode") || "ask";
+      const model = prefs?.preferred_model_tier || me?.preferred_model_tier || cfg().get("modelPref") || "auto";
+      const think = prefs?.thinking_level || me?.thinking_level || cfg().get("thinking") || "auto";
+      this.post({
+        type: "prefs",
+        mode,
+        model,
+        think,
+        role: me?.role || "",
+        email: me?.email || "",
+      });
       await this.refreshChats();
-      const cid = this.host.getConv();
+      // Sticky chat is shared with Telegram/Web — prefer Hub over local cache
+      const sticky = me?.active_conversation_id ? String(me.active_conversation_id) : "";
+      const cid = sticky || this.host.getConv();
       if (cid) {
         await this.loadConversation(cid);
       } else {
@@ -91,13 +101,22 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
 
   private async loadConversation(id: string) {
     await this.host.setConv(id);
-    let messages: Array<{ role: string; content: string }> = [];
     try {
-      const rows = (await api("GET", `/api/v1/conversations/${id}/messages?limit=80`)) as Array<{
-        role: string;
-        content: string;
-      }>;
-      messages = rows.map((m) => ({ role: m.role, content: m.content || "" }));
+      await api("POST", `/api/v1/conversations/${id}/activate`);
+    } catch {
+      /* older API */
+    }
+    let messages: Array<{ role: string; content: string; channel?: string }> = [];
+    try {
+      const rows = (await api(
+        "GET",
+        `/api/v1/conversations/${id}/messages?limit=500`
+      )) as Array<{ role: string; content: string; channel?: string }>;
+      messages = rows.map((m) => ({
+        role: m.role,
+        content: m.content || "",
+        channel: m.channel || "",
+      }));
     } catch {
       // older API without messages endpoint — empty until next send
     }
@@ -128,7 +147,19 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       return;
     }
     if (type === "newChat") {
-      await this.newChat();
+      await this.newChat(typeof msg.title === "string" ? msg.title : undefined);
+      return;
+    }
+    if (type === "rename") {
+      await this.renameChat(String(msg.title || ""));
+      return;
+    }
+    if (type === "invite") {
+      await this.inviteUser(String(msg.email || ""), msg.password ? String(msg.password) : undefined);
+      return;
+    }
+    if (type === "deliver") {
+      await this.deliverToDevice(String(msg.text || ""));
       return;
     }
     if (type === "setPrefs") {
@@ -153,23 +184,93 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     }
   }
 
-  private async newChat() {
+  private async newChat(titleHint?: string) {
     if (!ensureToken()) return;
     try {
+      const title =
+        titleHint ||
+        (await vscode.window.showInputBox({
+          prompt: "Название чата (общее с Telegram/Web)",
+          value: "Новый чат",
+        })) ||
+        "Новый чат";
       const mode = cfg().get<string>("sessionMode") || "ask";
       const c = await api("POST", "/api/v1/conversations", {
-        title: `VS Code ${new Date().toISOString().slice(0, 16)}`,
+        title: title.trim().slice(0, 120),
         session_mode: mode,
+        channel: "vscode",
       });
       await this.host.setConv(String(c.id));
       this.post({
         type: "conversation",
         id: String(c.id),
-        title: c.title || "New chat",
+        title: c.title || title,
         messages: [],
       });
       await this.refreshChats();
       this.post({ type: "status", text: `Новый чат: ${c.title || c.id}` });
+    } catch (err: any) {
+      this.post({ type: "status", text: String(err?.message || err), error: true });
+    }
+  }
+
+  private async renameChat(title: string) {
+    if (!ensureToken()) return;
+    const id = this.host.getConv();
+    if (!id) {
+      this.post({ type: "status", text: "Нет активного чата", error: true });
+      return;
+    }
+    const name =
+      title.trim() ||
+      (await vscode.window.showInputBox({ prompt: "Новое название чата" })) ||
+      "";
+    if (!name.trim()) return;
+    try {
+      const c = await api("PATCH", `/api/v1/conversations/${id}`, { title: name.trim() });
+      this.post({ type: "status", text: `Переименовано: ${c.title}` });
+      await this.refreshChats();
+      this.post({ type: "conversationTitle", title: c.title });
+    } catch (err: any) {
+      this.post({ type: "status", text: String(err?.message || err), error: true });
+    }
+  }
+
+  private async inviteUser(email: string, password?: string) {
+    if (!ensureToken()) return;
+    try {
+      const data = await api("POST", "/api/v1/users/invite", {
+        email,
+        password: password || null,
+        role: "member",
+      });
+      this.post({
+        type: "system",
+        text:
+          `✅ Пользователь создан\nemail: ${data.email}\npassword: ${data.password}\nrole: ${data.role}\n` +
+          `Передайте пароль один раз.`,
+      });
+    } catch (err: any) {
+      this.post({ type: "status", text: String(err?.message || err), error: true });
+    }
+  }
+
+  private async deliverToDevice(text: string) {
+    if (!ensureToken()) return;
+    try {
+      const data = await api("POST", "/api/v1/devices/deliver", {
+        title: "AI Hub",
+        text,
+      });
+      if (data?.ok === false || data?.device_online === false) {
+        this.post({
+          type: "status",
+          text: String(data?.error || "Bridge offline"),
+          error: true,
+        });
+        return;
+      }
+      this.post({ type: "system", text: "✅ Отправлено на это устройство (notification)" });
     } catch (err: any) {
       this.post({ type: "status", text: String(err?.message || err), error: true });
     }
@@ -249,22 +350,54 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   private async handleSlash(cmd: string, arg: string) {
     const c = cmd.toLowerCase().replace(/^\//, "");
     if (c === "help" || c === "?") {
+      this.post({ type: "showHelp" });
       this.post({
         type: "system",
         text:
-          "Команды: /chats · /new · /usage · /prefs · /operator [on|off|status] · /help\n" +
-          "Обычный текст уходит в Hub. /chats больше не отправляется модели.",
+          "Команды:\n" +
+          "/chats — список (общий с TG)\n" +
+          "/new [название] — новый чат\n" +
+          "/rename имя — переименовать\n" +
+          "/send текст — на это устройство\n" +
+          "/invite email [password] — новый пользователь (owner/admin)\n" +
+          "/usage · /prefs · /operator [on|off|status] · /bridge · /help",
       });
       return;
     }
     if (c === "chats" || c === "chat") {
       await this.refreshChats();
       this.post({ type: "showChats" });
-      this.post({ type: "system", text: "Список чатов слева — кликните, чтобы переключить." });
+      this.post({ type: "system", text: "Список чатов слева — кликните, чтобы переключить (★ sticky общий с TG)." });
       return;
     }
     if (c === "new" || c === "newchat") {
-      await this.newChat();
+      await this.newChat(arg || undefined);
+      return;
+    }
+    if (c === "rename") {
+      await this.renameChat(arg);
+      return;
+    }
+    if (c === "send" || c === "deliver") {
+      if (!arg.trim()) {
+        this.post({ type: "system", text: "Использование: /send текст для уведомления на ПК" });
+        return;
+      }
+      await this.deliverToDevice(arg);
+      return;
+    }
+    if (c === "invite") {
+      const parts = arg.trim().split(/\s+/);
+      if (!parts[0]) {
+        this.post({ type: "system", text: "Использование: /invite user@email.com [password]" });
+        return;
+      }
+      await this.inviteUser(parts[0], parts[1]);
+      return;
+    }
+    if (c === "bridge") {
+      void vscode.commands.executeCommand("aihub.startBridge");
+      this.post({ type: "system", text: "PC Bridge polling включён." });
       return;
     }
     if (c === "usage") {
@@ -462,6 +595,13 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   #status { font-size: 11px; color: var(--muted); min-height: 14px; }
   #status.err { color: var(--vscode-errorForeground, #f44747); }
   .hint { font-size: 10px; color: var(--muted); }
+  .chan { font-size: 9px; color: var(--muted); margin-bottom: 4px; text-transform: uppercase; }
+  #help {
+    display: none; padding: 8px 10px; border-bottom: 1px solid var(--border);
+    font-size: 11px; line-height: 1.45; color: var(--muted); max-height: 40%; overflow-y: auto;
+  }
+  #help.open { display: block; }
+  #help b { color: var(--fg); }
 </style>
 </head>
 <body>
@@ -469,6 +609,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   <div class="toolbar">
     <button class="ghost" id="btnChats" title="Чаты">Чаты</button>
     <button id="btnNew" title="Новый">+</button>
+    <button class="ghost" id="btnHelp" title="Команды">☰</button>
     <select id="mode" title="Mode">
       <option value="ask">ask</option>
       <option value="plan">plan</option>
@@ -492,7 +633,19 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     </select>
     <button class="ghost" id="btnUsage">$</button>
     <button class="ghost" id="btnOp">Op</button>
+    <button class="ghost" id="btnRename" title="Rename">✎</button>
+    <button class="ghost" id="btnBridge" title="Bridge">PC</button>
     <button class="ghost" id="btnRefresh">↻</button>
+  </div>
+  <div id="help">
+    <b>Команды панели</b> (и slash в поле ввода)<br/>
+    /chats — список чатов (общий с Telegram)<br/>
+    /new [название] — новый чат<br/>
+    /rename имя — переименовать (видно в TG)<br/>
+    /send текст — прислать на это устройство<br/>
+    /invite email [password] — новый пользователь Hub<br/>
+    /usage · /prefs · /operator · /bridge · /help<br/>
+    История и ★-чат синхронизируются с Web/Telegram.
   </div>
   <div class="body">
     <aside id="chats"></aside>
@@ -529,10 +682,18 @@ function setStatus(text, opts) {
   if (opts && opts.busy !== undefined) sending = !!opts.busy;
 }
 
-function addBubble(role, content, meta) {
+function addBubble(role, content, meta, channel) {
   const div = document.createElement('div');
   div.className = 'bubble ' + role;
-  div.textContent = content || '';
+  if (channel) {
+    const ch = document.createElement('div');
+    ch.className = 'chan';
+    ch.textContent = channel;
+    div.appendChild(ch);
+  }
+  const body = document.createElement('div');
+  body.textContent = content || '';
+  div.appendChild(body);
   if (meta) {
     const m = document.createElement('div');
     m.className = 'meta';
@@ -584,6 +745,9 @@ document.getElementById('btnNew').onclick = () => vscode.postMessage({ type: 'ne
 document.getElementById('btnRefresh').onclick = () => vscode.postMessage({ type: 'refresh' });
 document.getElementById('btnUsage').onclick = () => vscode.postMessage({ type: 'usage' });
 document.getElementById('btnOp').onclick = () => vscode.postMessage({ type: 'operator', action: 'status' });
+document.getElementById('btnRename').onclick = () => vscode.postMessage({ type: 'rename', title: '' });
+document.getElementById('btnBridge').onclick = () => vscode.postMessage({ type: 'slash', cmd: 'bridge' });
+document.getElementById('btnHelp').onclick = () => document.getElementById('help').classList.toggle('open');
 document.getElementById('btnChats').onclick = () => {
   chatsEl.classList.toggle('open');
   if (chatsEl.classList.contains('open')) vscode.postMessage({ type: 'slash', cmd: 'chats' });
@@ -613,7 +777,18 @@ window.addEventListener('message', (event) => {
       activeId = m.id;
       titleEl.textContent = m.title || m.id || 'Чат';
       clearMsgs();
-      (m.messages || []).forEach(x => addBubble(x.role === 'user' ? 'user' : (x.role === 'system' ? 'system' : 'assistant'), x.content));
+      (m.messages || []).forEach(x => addBubble(
+        x.role === 'user' ? 'user' : (x.role === 'system' ? 'system' : 'assistant'),
+        x.content,
+        '',
+        x.channel || ''
+      ));
+      break;
+    case 'conversationTitle':
+      titleEl.textContent = m.title || titleEl.textContent;
+      break;
+    case 'showHelp':
+      document.getElementById('help').classList.add('open');
       break;
     case 'ready':
       titleEl.textContent = m.title || 'Новый чат';

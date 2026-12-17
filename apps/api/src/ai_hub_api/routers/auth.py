@@ -79,7 +79,67 @@ async def me(ctx: AuthContext = Depends(get_current_user)) -> UserOut:
         operator_mode_enabled=bool(u.operator_mode_enabled),
         preferred_model_tier=getattr(u, "preferred_model_tier", None) or "auto",
         thinking_level=getattr(u, "thinking_level", None) or "auto",
+        active_conversation_id=getattr(u, "active_conversation_id", None),
     )
+
+
+@router.post("/api/v1/users/invite")
+async def invite_user(
+    body: dict,
+    ctx: AuthContext = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    """Owner/admin creates a hub user (shared mode). Returns one-time credentials."""
+    import secrets as _secrets
+
+    if ctx.user.role not in {Role.OWNER, Role.ADMIN}:
+        raise HTTPException(403, "Only owner/admin can invite")
+    email = str(body.get("email") or "").strip().lower()
+    if not email or "@" not in email:
+        raise HTTPException(400, "email required")
+    display_name = str(body.get("display_name") or email.split("@")[0])[:80]
+    role_raw = str(body.get("role") or "member").lower()
+    if role_raw == "owner" and ctx.user.role != Role.OWNER:
+        raise HTTPException(403, "Only owner can invite another owner")
+    try:
+        role = Role(role_raw) if role_raw in {r.value for r in Role} else Role.MEMBER
+    except Exception:  # noqa: BLE001
+        role = Role.MEMBER
+    if role == Role.OWNER and ctx.user.role != Role.OWNER:
+        role = Role.ADMIN
+    password = str(body.get("password") or "").strip()
+    if len(password) < 8:
+        password = _secrets.token_urlsafe(10)
+    exists = await session.execute(
+        select(User).where(User.hub_id == settings.hub_id, User.email == email)
+    )
+    if exists.scalar_one_or_none():
+        raise HTTPException(400, "Email already registered")
+    user = User(
+        hub_id=settings.hub_id,
+        email=email,
+        password_hash=hash_password(password),
+        display_name=display_name,
+        role=role,
+    )
+    session.add(user)
+    await write_audit(
+        session,
+        hub_id=settings.hub_id,
+        user_id=ctx.user.id,
+        action="auth.invite",
+        details={"email": email, "role": role.value},
+    )
+    await session.commit()
+    return {
+        "ok": True,
+        "email": email,
+        "password": password,
+        "role": role.value,
+        "display_name": display_name,
+        "note": "Сообщите пароль пользователю один раз; он может сменить его позже.",
+    }
 
 
 def tokens(settings: Settings, user: User) -> TokenResponse:

@@ -15,7 +15,12 @@ from ai_hub_agents.files_store import (
     load_bytes,
 )
 from ai_hub_agents.http_tool import HTTP_REQUEST_SPEC
-from ai_hub_agents.local_jobs import LOCAL_TOOL_SPECS, device_info, device_online
+from ai_hub_agents.local_jobs import (
+    DEVICE_DELIVER_SPEC,
+    LOCAL_TOOL_SPECS,
+    device_info,
+    device_online,
+)
 from ai_hub_agents.media_tool import BRAND_EXTRACT_SPEC, MEDIA_FETCH_SPEC, MEDIA_SEARCH_SPEC
 from ai_hub_agents.operator_policy import OPERATOR_SYSTEM_PREFIX
 from ai_hub_agents.phase_plan import (
@@ -168,6 +173,7 @@ async def chat(
         "- skills_list / skills_apply: propose & load playbooks when useful\n"
         "- web_fetch / http_request: internet & APIs\n"
         "- local_*: PC via VS Code bridge when online\n"
+        "- device_deliver: push text/file to online VS Code («пришли на комп»)\n"
         "- ssh_run: Operator Mode only\n"
         "For presentations/docs: call doc_create, don't only paste the whole deck in chat. "
         "On revisions: regenerate/update the file. "
@@ -625,6 +631,7 @@ async def chat(
         BRAND_EXTRACT_SPEC,
         HUB_FILE_READ_SPEC,
         HUB_FILE_WRITE_SPEC,
+        DEVICE_DELIVER_SPEC,
         DOC_CREATE_SPEC,
         SKILLS_LIST_SPEC,
         SKILLS_APPLY_SPEC,
@@ -678,6 +685,7 @@ async def chat(
             "local_write",
             "local_list",
             "local_run",
+            "device_deliver",
         },
     )
     if _is_deck:

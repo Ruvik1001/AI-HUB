@@ -12,6 +12,7 @@ from ai_hub_api.deps import AuthContext, get_current_user, get_db
 from ai_hub_api.schemas import (
     ConversationCreate,
     ConversationOut,
+    ConversationUpdate,
     MessageOut,
 )
 from ai_hub_api.state import AGENT_CATALOG
@@ -47,12 +48,16 @@ async def create_conversation(
     session: AsyncSession = Depends(get_db),
 ) -> ConversationOut:
     svc = ConversationService(session, ctx.hub_id, ctx.user.id)
+    channel = (body.channel or "web").strip().lower() or "web"
+    if channel not in {"web", "vscode", "telegram", "api"}:
+        channel = "web"
+    title = (body.title or "New chat").strip()[:120] or "New chat"
     conv = await svc.create(
-        title=body.title or "New chat",
+        title=title,
         session_mode=body.session_mode,
         agent_id=body.agent_id,
         model_tier=body.model_tier or "cheap",
-        channel="web",
+        channel=channel,
         sticky=True,
     )
     await session.commit()
@@ -65,6 +70,46 @@ async def create_conversation(
         channel=conv.channel,
         created_at=conv.created_at,
     )
+
+
+@router.patch("/api/v1/conversations/{conversation_id}", response_model=ConversationOut)
+async def rename_conversation(
+    conversation_id: uuid.UUID,
+    body: ConversationUpdate,
+    ctx: AuthContext = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> ConversationOut:
+    svc = ConversationService(session, ctx.hub_id, ctx.user.id)
+    conv = await svc.get(conversation_id)
+    if not conv:
+        raise HTTPException(404, "Conversation not found")
+    conv.title = body.title.strip()[:120]
+    await session.commit()
+    return ConversationOut(
+        id=conv.id,
+        title=conv.title,
+        session_mode=conv.session_mode,
+        agent_id=conv.agent_id,
+        model_tier=conv.model_tier,
+        channel=conv.channel,
+        created_at=conv.created_at,
+    )
+
+
+@router.post("/api/v1/conversations/{conversation_id}/activate")
+async def activate_conversation(
+    conversation_id: uuid.UUID,
+    ctx: AuthContext = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> dict:
+    """Set sticky active chat for this user (shared across Web/TG/VS Code)."""
+    svc = ConversationService(session, ctx.hub_id, ctx.user.id)
+    conv = await svc.get(conversation_id)
+    if not conv:
+        raise HTTPException(404, "Conversation not found")
+    await svc.set_sticky(conversation_id)
+    await session.commit()
+    return {"ok": True, "conversation_id": str(conv.id), "title": conv.title}
 
 
 @router.get("/api/v1/conversations", response_model=list[ConversationOut])
@@ -99,7 +144,7 @@ async def list_conversation_messages(
     conv = await svc.get(conversation_id)
     if not conv:
         raise HTTPException(404, "Conversation not found")
-    rows = await svc.messages_for_ui(conversation_id, limit=min(max(limit, 1), 200))
+    rows = await svc.messages_for_ui(conversation_id, limit=min(max(limit, 1), 500))
     return [
         MessageOut(
             id=m.id,

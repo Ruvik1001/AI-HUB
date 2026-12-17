@@ -122,6 +122,34 @@ def wait_result(job_id: str, timeout: float = 60.0) -> dict:
     return {"ok": False, "error": f"local bridge timeout after {timeout:.0f}s — is VS Code extension polling?"}
 
 
+DEVICE_DELIVER_SPEC = {
+    "type": "function",
+    "function": {
+        "name": "device_deliver",
+        "description": (
+            "Push a result to the user's online VS Code / PC bridge: notification + optional "
+            "file write. Use when user asks «пришли на комп», «сохрани на устройство», "
+            "«отправь в VS Code». Requires bridge online."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "title": {"type": "string", "description": "Short notification title"},
+                "text": {"type": "string", "description": "Body / content to show or save"},
+                "path": {
+                    "type": "string",
+                    "description": "Optional workspace-relative path to write text/content",
+                },
+                "file_id": {
+                    "type": "string",
+                    "description": "Optional Hub file_id to download onto the PC (needs path)",
+                },
+            },
+            "required": ["text"],
+        },
+    },
+}
+
 LOCAL_TOOL_SPECS = [
     {
         "type": "function",
@@ -198,7 +226,7 @@ def run_local_tool(
     user_id: str,
     hub_id: str,
 ) -> dict:
-    if name not in {"local_read", "local_write", "local_list", "local_run"}:
+    if name not in {"local_read", "local_write", "local_list", "local_run", "device_deliver"}:
         return {"ok": False, "error": f"unknown local tool {name}"}
     if not device_online(user_id):
         return {
@@ -209,5 +237,6 @@ def run_local_tool(
             ),
             "device_online": False,
         }
+    timeout = 45.0 if name == "device_deliver" else 90.0
     job = enqueue(user_id=user_id, hub_id=hub_id, tool=name, args=arguments or {})
-    return wait_result(job.id, timeout=90.0)
+    return wait_result(job.id, timeout=timeout)
