@@ -420,14 +420,24 @@ class ModelRouter:
                                 tool_calls = []
                         if not tool_calls or not tool_executor:
                             content = msg.get("content") or ""
-                            if pending_approvals:
-                                # Prefer a clear approval prompt over raw tool markup
-                                try:
-                                    from ai_hub_agents.tool_parse import strip_tool_markup
+                            # Never dump raw DSML / <tool_call> into the user chat
+                            try:
+                                from ai_hub_agents.tool_parse import (
+                                    looks_like_tool_markup,
+                                    strip_tool_markup,
+                                )
 
-                                    content = strip_tool_markup(content)
-                                except Exception:  # noqa: BLE001
-                                    pass
+                                if looks_like_tool_markup(content):
+                                    cleaned = strip_tool_markup(content)
+                                    content = cleaned or (
+                                        "Модель попыталась вызвать инструмент, но вызов "
+                                        "не удалось разобрать. Повтори запрос или смени mode на Agent."
+                                    )
+                                else:
+                                    content = strip_tool_markup(content) or content
+                            except Exception:  # noqa: BLE001
+                                pass
+                            if pending_approvals:
                                 lines = [
                                     content.strip() or "Нужно ваше одобрение на опасные действия:",
                                     "",
@@ -508,6 +518,12 @@ class ModelRouter:
                     resp.raise_for_status()
                     data = resp.json()
                     content = data["choices"][0]["message"].get("content") or ""
+                    try:
+                        from ai_hub_agents.tool_parse import strip_tool_markup
+
+                        content = strip_tool_markup(content) or content
+                    except Exception:  # noqa: BLE001
+                        pass
                     return ChatResult(
                         content=content,
                         model=f"{provider}:{model}",

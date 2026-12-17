@@ -2,7 +2,7 @@
   "name": "ai-hub-factory",
   "displayName": "AI Hub Factory",
   "description": "Hub continuum chat + PC bridge for AI Hub Factory",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "publisher": "ai-hub-factory",
   "engines": { "vscode": "^1.90.0" },
   "os": ["win32", "linux"],

@@ -7,7 +7,7 @@ import { pathLooksSensitive, resolveInWorkspace } from "./paths";
 import { deviceMeta, runShellCommand, type ShellPref } from "./shell";
 
 const CONV_KEY = "aihub.conversationId";
-const EXT_VERSION = "0.4.0";
+const EXT_VERSION = "0.4.1";
 
 function workspaceRoot(): string | undefined {
   return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
@@ -150,6 +150,8 @@ export function activate(context: vscode.ExtensionContext) {
       webviewOptions: { retainContextWhenHidden: true },
     })
   );
+  // Keep PC bridge alive whenever the chat panel is used
+  startPolling();
 
   context.subscriptions.push(
     vscode.commands.registerCommand("aihub.openChat", () => {

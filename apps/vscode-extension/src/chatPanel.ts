@@ -330,7 +330,20 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         thinking_level: thinking === "auto" ? null : thinking,
       });
       if (data.conversation_id) await this.host.setConv(String(data.conversation_id));
-      const reply = String(data.reply || data.detail || "No reply");
+      let reply = String(data.reply || data.detail || "No reply");
+      // Client safety net: never show raw tool markup if API missed a strip
+      reply = reply
+        .replace(/```(?:tool|function|tool_call)?[\s\S]*?```/gi, "")
+        .replace(/(?:DSML\s*)?invoke\s+name=["']\w+["'][\s\S]*?(?=(?:(?:DSML\s*)?invoke\s+name=)|$)/gi, "")
+        .replace(/<tool_call>[\s\S]*?<\/tool_call>/gi, "")
+        .replace(/\b(?:call|run|tool)\s+[a-z_][\w]*\s*\([^)]*\)/gi, "")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
+      if (!reply) {
+        reply =
+          "Модель попыталась вызвать инструмент, но ответ пришёл как текст. " +
+          "Включи Mode=Agent, нажми «AI Hub: Start PC Bridge», повтори.";
+      }
       const footer = data.usage_footer ? String(data.usage_footer) : "";
       this.post({
         type: "assistant",

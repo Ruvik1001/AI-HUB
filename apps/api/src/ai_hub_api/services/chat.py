@@ -144,11 +144,19 @@ async def chat(
 
     # Mode tool policy note
     if mode == "ask" and not operator_on:
-        system_extra += "\n\nMODE=Ask: read-only, no code edits. You MAY use web_fetch for public URLs."
+        system_extra += (
+            "\n\nMODE=Ask: read-only, no code edits. You MAY use web_fetch for public URLs. "
+            "On VS Code you MAY use local_read/local_list (not local_write/local_run)."
+        )
     elif mode == "plan":
         system_extra += "\n\nMODE=Plan: research and plan only; do not apply changes. Use web_fetch when facts from the web are needed."
     elif mode == "debug":
         system_extra += "\n\nMODE=Debug: hypothesize → reproduce → minimal fix → verify."
+    elif mode == "agent":
+        system_extra += (
+            "\n\nMODE=Agent: use real tools via function calls — never paste DSML/XML/`call tool(...)` "
+            "as the answer. For PC files/shell use local_* (VS Code bridge must be online)."
+        )
 
     system_extra += (
         "\n\nTOOLS — use them, never invent results:\n"
@@ -655,10 +663,44 @@ async def chat(
     _want_gost = "гост" in _msg_l or "gost" in _msg_l
 
     # Fast-path toolset: weather/simple → research-ish; docs without orchestration → doc tools
+    # VS Code channel always gets local_* so the model can drive the PC bridge (not dump fake calls).
+    _is_vscode = (body.channel or "").lower() == "vscode"
+    tools_vscode = filter_tool_specs(
+        tools_full,
+        {
+            "web_fetch",
+            "http_request",
+            "hub_file_read",
+            "hub_file_write",
+            "doc_create",
+            "memory_save",
+            "local_read",
+            "local_write",
+            "local_list",
+            "local_run",
+        },
+    )
     if _is_deck:
         tools = tools_full
     elif _is_doc:
         tools = tools_doc
+    elif _is_vscode:
+        if operator_on or mode in {"agent", "debug", "multitask"}:
+            tools = tools_full if operator_on else tools_vscode
+        elif mode == "ask":
+            tools = filter_tool_specs(
+                tools_full,
+                {
+                    "web_fetch",
+                    "http_request",
+                    "hub_file_read",
+                    "memory_save",
+                    "local_read",
+                    "local_list",
+                },
+            )
+        else:
+            tools = tools_vscode
     elif (tier or _depth_tier) in {"nano", "cheap"} and not _orchestrate:
         tools = tools_fast
     else:
