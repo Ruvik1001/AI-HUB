@@ -133,6 +133,9 @@ class ChatResponse(BaseModel):
     # Agent visibility: tool calls + model reasoning (when provider returns it)
     tool_trace: list[dict] | None = None
     reasoning: str | None = None
+    request_id: str | None = None
+    suggested_mode: str | None = None
+    suggested_mode_reason: str | None = None
 
 
 class MemoryUpsert(BaseModel):

@@ -142,7 +142,12 @@ export async function tryRefresh(): Promise<boolean> {
   return refreshInFlight;
 }
 
-async function rawFetch(method: string, pathName: string, body?: unknown): Promise<Response> {
+async function rawFetch(
+  method: string,
+  pathName: string,
+  body?: unknown,
+  signal?: AbortSignal
+): Promise<Response> {
   return fetch(`${apiUrl()}${pathName}`, {
     method,
     headers: {
@@ -150,15 +155,21 @@ async function rawFetch(method: string, pathName: string, body?: unknown): Promi
       Authorization: `Bearer ${token()}`,
     },
     body: body === undefined ? undefined : JSON.stringify(body),
+    signal,
   });
 }
 
-export async function api(method: string, pathName: string, body?: unknown): Promise<any> {
-  let res = await rawFetch(method, pathName, body);
+export async function api(
+  method: string,
+  pathName: string,
+  body?: unknown,
+  opts?: { signal?: AbortSignal }
+): Promise<any> {
+  let res = await rawFetch(method, pathName, body, opts?.signal);
   if (res.status === 401 && cachedRefresh) {
     const ok = await tryRefresh();
     if (ok) {
-      res = await rawFetch(method, pathName, body);
+      res = await rawFetch(method, pathName, body, opts?.signal);
     }
   }
   const data = await res.json().catch(() => ({}));

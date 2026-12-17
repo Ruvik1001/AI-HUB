@@ -410,12 +410,15 @@ async def telegram_control(
         return await tokens_for_email(session, settings, user, email, via="telegram")
 
     if action == "deliver":
+        import asyncio
+
         from ai_hub_agents.local_jobs import run_local_tool
 
         text = str(body.get("text") or "").strip()
         if not text:
             raise HTTPException(400, "text required")
-        return run_local_tool(
+        return await asyncio.to_thread(
+            run_local_tool,
             "device_deliver",
             {
                 "title": str(body.get("title") or "AI Hub · Telegram"),
@@ -759,6 +762,8 @@ async def telegram_message(
         "attachments": resp.attachments or [],
         "tool_trace": resp.tool_trace or [],
         "reasoning": resp.reasoning,
+        "suggested_mode": getattr(resp, "suggested_mode", None),
+        "suggested_mode_reason": getattr(resp, "suggested_mode_reason", None),
     }
     # Don't TTS approval prompts — text + buttons only
     if not (resp.pending_approvals or []):
@@ -913,6 +918,8 @@ async def telegram_voice(
         "usage_footer": resp.usage_footer,
         "tool_trace": resp.tool_trace or [],
         "reasoning": resp.reasoning,
+        "suggested_mode": getattr(resp, "suggested_mode", None),
+        "suggested_mode_reason": getattr(resp, "suggested_mode_reason", None),
     }
     if not (resp.pending_approvals or []):
         out.update(voice_reply_payload(resp.reply, want_voice=want_voice))
@@ -942,6 +949,8 @@ def tg_chat_out(resp, *, mode: str, op_on: bool, user: User) -> dict:
         "attachments": resp.attachments or [],
         "tool_trace": getattr(resp, "tool_trace", None) or [],
         "reasoning": getattr(resp, "reasoning", None),
+        "suggested_mode": getattr(resp, "suggested_mode", None),
+        "suggested_mode_reason": getattr(resp, "suggested_mode_reason", None),
         "voice": False,
     }
 

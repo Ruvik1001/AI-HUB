@@ -263,6 +263,19 @@ def _approval_keyboard(approvals: list) -> InlineKeyboardMarkup | None:
     return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
 
 
+def _mode_suggest_keyboard(data: dict) -> InlineKeyboardMarkup | None:
+    mode = str(data.get("suggested_mode") or "").strip().lower()
+    if mode not in {"ask", "plan", "agent", "debug", "multitask"}:
+        return None
+    reason = str(data.get("suggested_mode_reason") or "")[:40]
+    label = f"→ Mode {mode}" + (f" · {reason}" if reason else "")
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text=label[:64], callback_data=f"mode:{mode}")]
+        ]
+    )
+
+
 async def _send_reply(message: Message, data: dict, *, show_transcript: str | None = None) -> None:
     if show_transcript:
         await message.answer(f"🗣 <i>{show_transcript}</i>", parse_mode="HTML")
@@ -296,6 +309,23 @@ async def _send_reply(message: Message, data: dict, *, show_transcript: str | No
     if len(text) > 4000:
         text = text[:3990] + "…"
     kb = _approval_keyboard(list(data.get("pending_approvals") or []))
+    if kb is None:
+        kb = _mode_suggest_keyboard(data)
+
+    writes = [
+        s
+        for s in (data.get("tool_trace") or [])
+        if isinstance(s, dict) and s.get("tool") in {"local_write", "local_apply_patch"}
+    ]
+    if writes:
+        paths = []
+        for s in writes[:8]:
+            args = str(s.get("args") or "")[:80]
+            paths.append(f"• {s.get('tool')} {args}")
+        await message.answer(
+            "📝 Правки на PC (diff/rollback — в VS Code):\n" + "\n".join(paths),
+            parse_mode="HTML",
+        )
 
     if data.get("voice") and data.get("audio_hex") and not kb:
         try:
@@ -1022,6 +1052,24 @@ async def cmd_status(message: Message) -> None:
         await message.answer(f"API OK: <code>{data}</code>", parse_mode="HTML")
     except Exception as exc:
         await message.answer(f"API недоступен: {exc}")
+
+
+@dp.callback_query(F.data.startswith("mode:"))
+async def on_mode_suggest_callback(query: CallbackQuery) -> None:
+    mode = (query.data or "").split(":", 1)[-1].strip().lower()
+    if mode not in {"ask", "plan", "agent", "debug", "multitask"}:
+        await query.answer("bad mode", show_alert=True)
+        return
+    try:
+        # reuse control helper — needs a Message-like object
+        if not query.message:
+            await query.answer("no message")
+            return
+        data = await control(query.message, "mode", mode=mode)
+        await query.answer(f"Mode → {data.get('mode')}")
+        await query.message.answer(f"Режим: <b>{data.get('mode')}</b>", parse_mode="HTML")
+    except Exception as exc:
+        await query.answer(str(exc)[:180], show_alert=True)
 
 
 @dp.callback_query(F.data.startswith("appr:") | F.data.startswith("rej:"))

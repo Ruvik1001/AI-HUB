@@ -57,3 +57,77 @@ async def operator_disable(
     return {"enabled": False}
 
 
+@router.get("/api/v1/hub/active")
+async def hub_active(ctx: AuthContext = Depends(get_current_user)) -> dict:
+    """List in-flight requests for this user (owner/admin see hub-wide)."""
+    from ai_hub_core.hub_control import HUB_CONTROL
+    from ai_hub_core.models import Role
+
+    items = HUB_CONTROL.list_active(hub_id=ctx.hub_id)
+    if ctx.user.role not in {Role.OWNER, Role.ADMIN}:
+        items = [x for x in items if x.get("user_id") == str(ctx.user.id)]
+    return {"ok": True, "active": items}
+
+
+@router.post("/api/v1/hub/abort")
+async def hub_abort(
+    body: dict | None = None,
+    ctx: AuthContext = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> dict:
+    """Abort own in-flight chat (or specific id). Owner/admin may abort any/all."""
+    from ai_hub_core.hub_control import HUB_CONTROL
+    from ai_hub_core.models import Role
+
+    body = body or {}
+    target = str(body.get("request_id") or body.get("id") or "mine").strip().lower()
+    is_admin = ctx.user.role in {Role.OWNER, Role.ADMIN}
+
+    if target in {"all", "*"}:
+        if not is_admin:
+            raise HTTPException(403, "Only owner/admin can abort all")
+        out = HUB_CONTROL.abort_all(hub_id=ctx.hub_id)
+        await write_audit(
+            session,
+            hub_id=ctx.hub_id,
+            user_id=ctx.user.id,
+            action="hub.abort_all",
+            details={"count": out.get("count")},
+        )
+        await session.commit()
+        return out
+
+    if target in {"mine", "me", ""}:
+        mine = [
+            x
+            for x in HUB_CONTROL.list_active(hub_id=ctx.hub_id)
+            if x.get("user_id") == str(ctx.user.id)
+        ]
+        results = [HUB_CONTROL.abort(str(x["id"])) for x in mine]
+        await write_audit(
+            session,
+            hub_id=ctx.hub_id,
+            user_id=ctx.user.id,
+            action="hub.abort_mine",
+            details={"count": len(results)},
+        )
+        await session.commit()
+        return {"ok": True, "count": len(results), "results": results}
+
+    req = HUB_CONTROL.get(target)
+    if not req:
+        raise HTTPException(404, "request not found")
+    if req.user_id != str(ctx.user.id) and not is_admin:
+        raise HTTPException(403, "Not your request")
+    out = HUB_CONTROL.abort(target)
+    await write_audit(
+        session,
+        hub_id=ctx.hub_id,
+        user_id=ctx.user.id,
+        action="hub.abort",
+        details={"request_id": target},
+    )
+    await session.commit()
+    return out
+
+

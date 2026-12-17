@@ -1,6 +1,20 @@
 import * as vscode from "vscode";
 import { api, cfg, ensureToken, loadStoredAuth, token } from "./api";
+import { markBridgeBusy } from "./bridgeBusy";
+import {
+  acceptAllEdits,
+  acceptEdit,
+  listPendingEdits,
+  publicEdit,
+  rejectAllEdits,
+  rejectEdit,
+  rejectHunksInWorkspace,
+} from "./editReview";
 import { pathLooksSensitive } from "./paths";
+
+function workspaceRoot(): string | undefined {
+  return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+}
 
 const CONV_KEY = "aihub.conversationId";
 
@@ -14,6 +28,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
 
   private view?: vscode.WebviewView;
   private busy = false;
+  private chatAbort?: AbortController;
 
   constructor(
     private readonly context: vscode.ExtensionContext,
@@ -172,6 +187,10 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       await this.deleteChat();
       return;
     }
+    if (type === "abort") {
+      await this.abortChat();
+      return;
+    }
     if (type === "context") {
       await this.showContext();
       return;
@@ -196,6 +215,59 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       await this.operator(String(msg.action || "status"));
       return;
     }
+    if (type === "acceptEdit") {
+      acceptEdit(String(msg.id || ""));
+      this.postPendingEdits();
+      return;
+    }
+    if (type === "rejectEdit") {
+      const r = rejectEdit(String(msg.id || ""));
+      if (!r.ok) this.post({ type: "system", text: `Rollback failed: ${r.error}` });
+      else this.post({ type: "system", text: "↩️ Файл откатан" });
+      this.postPendingEdits();
+      return;
+    }
+    if (type === "acceptAllEdits") {
+      acceptAllEdits();
+      this.post({ type: "system", text: "✅ Все правки приняты" });
+      this.postPendingEdits();
+      return;
+    }
+    if (type === "rejectAllEdits") {
+      const r = rejectAllEdits();
+      if (!r.ok) this.post({ type: "system", text: `Rollback failed: ${r.error}` });
+      else this.post({ type: "system", text: `↩️ Откат ${r.rejected} файл(ов)` });
+      this.postPendingEdits();
+      return;
+    }
+    if (type === "rejectHunks") {
+      const root = workspaceRoot();
+      if (!root) return;
+      const indices = Array.isArray(msg.hunks) ? msg.hunks.map((n: any) => Number(n)) : [];
+      const r = rejectHunksInWorkspace(String(msg.id || ""), indices, root);
+      if (!r.ok) this.post({ type: "system", text: `Hunk reject failed: ${r.error}` });
+      this.postPendingEdits();
+      return;
+    }
+    if (type === "switchMode") {
+      const mode = String(msg.mode || "");
+      if (!["ask", "plan", "agent", "debug", "multitask"].includes(mode)) return;
+      await cfg().update("sessionMode", mode, vscode.ConfigurationTarget.Global);
+      try {
+        await api("PATCH", "/api/v1/me/prefs", { default_session_mode: mode });
+      } catch {
+        /* older API */
+      }
+      this.post({ type: "prefs", mode });
+      this.post({ type: "system", text: `Mode → ${mode}` });
+      const resend = String(msg.resend || "").trim();
+      if (resend) await this.send(resend);
+      return;
+    }
+  }
+
+  private postPendingEdits() {
+    this.post({ type: "pendingEdits", edits: listPendingEdits().map(publicEdit) });
   }
 
   private async newChat(titleHint?: string) {
@@ -641,18 +713,28 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       : text;
 
     this.busy = true;
+    this.chatAbort?.abort();
+    this.chatAbort = new AbortController();
+    const signal = this.chatAbort.signal;
+    markBridgeBusy();
     this.post({ type: "user", content: text });
     this.post({ type: "status", text: "Думаю…", busy: true });
+    this.post({ type: "busy", busy: true });
     try {
-      const data = await api("POST", "/api/v1/chat", {
-        conversation_id: this.host.getConv() || null,
-        message,
-        session_mode: mode,
-        channel: "vscode",
-        auto_route: true,
-        model_tier: modelPref === "auto" ? null : modelPref,
-        thinking_level: thinking === "auto" ? null : thinking,
-      });
+      const data = await api(
+        "POST",
+        "/api/v1/chat",
+        {
+          conversation_id: this.host.getConv() || null,
+          message,
+          session_mode: mode,
+          channel: "vscode",
+          auto_route: true,
+          model_tier: modelPref === "auto" ? null : modelPref,
+          thinking_level: thinking === "auto" ? null : thinking,
+        },
+        { signal }
+      );
       if (data.conversation_id) await this.host.setConv(String(data.conversation_id));
       let reply = String(data.reply || data.detail || "No reply");
       // Client safety net: never show raw tool markup if API missed a strip
@@ -693,13 +775,41 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         tier: data.tier,
         conversationId: data.conversation_id ? String(data.conversation_id) : null,
       });
+      this.postPendingEdits();
+      const suggested = String(data.suggested_mode || "").trim();
+      if (suggested && suggested !== mode) {
+        this.post({
+          type: "suggestMode",
+          mode: suggested,
+          reason: String(data.suggested_mode_reason || ""),
+          resend: text,
+        });
+      }
       await this.refreshChats();
       this.post({ type: "status", text: "", busy: false });
     } catch (err: any) {
-      this.post({ type: "status", text: String(err?.message || err), error: true, busy: false });
+      if (signal.aborted || err?.name === "AbortError") {
+        this.post({ type: "system", text: "⏹ Прервано" });
+        this.post({ type: "status", text: "", busy: false });
+      } else {
+        this.post({ type: "status", text: String(err?.message || err), error: true, busy: false });
+      }
     } finally {
       this.busy = false;
+      this.chatAbort = undefined;
+      this.post({ type: "busy", busy: false });
     }
+  }
+
+  private async abortChat() {
+    this.chatAbort?.abort();
+    this.post({ type: "status", text: "Прерываю…", busy: true });
+    try {
+      await api("POST", "/api/v1/hub/abort", { request_id: "mine" });
+    } catch {
+      /* best-effort */
+    }
+    this.post({ type: "system", text: "⏹ Запрос на прерывание отправлен" });
   }
 
   private html(webview: vscode.Webview): string {
@@ -796,6 +906,28 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   }
   .bubble.trace .tag { color: var(--muted); font-size: 10px; margin-bottom: 3px; }
   .meta { margin-top: 6px; font-size: 10px; color: var(--muted); }
+  .bubble.edits, .bubble.suggest {
+    align-self: stretch; border: 1px solid rgba(120,180,120,.35); background: rgba(80,140,80,.08);
+    padding: 8px 10px; border-radius: 8px; font-size: 11.5px;
+  }
+  .bubble.suggest { border-color: rgba(100,160,255,.4); background: rgba(80,120,200,.1); }
+  .edit-file { margin: 6px 0; padding: 6px; border: 1px solid var(--border); border-radius: 4px; }
+  .edit-file summary { cursor: pointer; font-weight: 600; }
+  .edit-diff {
+    margin-top: 6px; max-height: 180px; overflow: auto; white-space: pre-wrap;
+    font-family: var(--vscode-editor-font-family, ui-monospace, Consolas, monospace);
+    font-size: 10.5px; line-height: 1.35;
+  }
+  .edit-actions, .suggest-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  .edit-actions button, .suggest-actions button, .hunk-actions button {
+    font: inherit; font-size: 11px; cursor: pointer;
+    background: var(--btn); color: var(--btnFg); border: none; border-radius: 4px; padding: 3px 8px;
+  }
+  .edit-actions button.ghost, .suggest-actions button.ghost, .hunk-actions button.ghost {
+    background: transparent; color: var(--fg); border: 1px solid var(--border);
+  }
+  .hunk { margin-top: 4px; padding: 4px; border-left: 2px solid var(--border); }
+  .hunk-actions { display: flex; gap: 4px; margin-top: 2px; }
   .composer {
     border-top: 1px solid var(--border); padding: 8px; display: flex; flex-direction: column; gap: 6px;
   }
@@ -873,6 +1005,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         <textarea id="input" placeholder="Сообщение…  /chats  /new  /help"></textarea>
         <div class="row">
           <button id="btnSend">Отправить</button>
+          <button id="btnStop" class="ghost" style="display:none" title="Прервать">⏹ Стоп</button>
           <span class="hint">Enter — отправить · Shift+Enter — строка · /команды локально</span>
         </div>
         <div id="status"></div>
@@ -893,10 +1026,18 @@ const thinkEl = document.getElementById('think');
 let activeId = null;
 let sending = false;
 
+function setBusyUi(on) {
+  sending = !!on;
+  const stop = document.getElementById('btnStop');
+  const send = document.getElementById('btnSend');
+  if (stop) stop.style.display = on ? '' : 'none';
+  if (send) send.disabled = !!on;
+}
+
 function setStatus(text, opts) {
   statusEl.textContent = text || '';
   statusEl.className = opts && opts.error ? 'err' : '';
-  if (opts && opts.busy !== undefined) sending = !!opts.busy;
+  if (opts && opts.busy !== undefined) setBusyUi(!!opts.busy);
 }
 
 function addBubble(role, content, meta, channel) {
@@ -935,7 +1076,98 @@ function addTrace(kind, text) {
   msgs.scrollTop = msgs.scrollHeight;
 }
 
-function clearMsgs() { msgs.innerHTML = ''; }
+let editsEl = null;
+function renderPendingEdits(edits) {
+  if (editsEl && editsEl.parentNode) editsEl.parentNode.removeChild(editsEl);
+  editsEl = null;
+  if (!edits || !edits.length) return;
+  const wrap = document.createElement('div');
+  wrap.className = 'bubble edits';
+  editsEl = wrap;
+  const title = document.createElement('div');
+  title.innerHTML = '<b>Changes</b> · review / rollback';
+  wrap.appendChild(title);
+  const top = document.createElement('div');
+  top.className = 'edit-actions';
+  const accAll = document.createElement('button');
+  accAll.textContent = 'Accept all';
+  accAll.onclick = () => vscode.postMessage({ type: 'acceptAllEdits' });
+  const rejAll = document.createElement('button');
+  rejAll.className = 'ghost';
+  rejAll.textContent = 'Reject all';
+  rejAll.onclick = () => vscode.postMessage({ type: 'rejectAllEdits' });
+  top.appendChild(accAll);
+  top.appendChild(rejAll);
+  wrap.appendChild(top);
+  edits.forEach((e) => {
+    const det = document.createElement('details');
+    det.className = 'edit-file';
+    det.open = edits.length === 1;
+    const sum = document.createElement('summary');
+    sum.textContent = (e.created ? '+ ' : '± ') + (e.path || e.id);
+    det.appendChild(sum);
+    const diff = document.createElement('div');
+    diff.className = 'edit-diff';
+    diff.textContent = e.diff || '';
+    det.appendChild(diff);
+    const acts = document.createElement('div');
+    acts.className = 'edit-actions';
+    const acc = document.createElement('button');
+    acc.textContent = 'Accept file';
+    acc.onclick = () => vscode.postMessage({ type: 'acceptEdit', id: e.id });
+    const rej = document.createElement('button');
+    rej.className = 'ghost';
+    rej.textContent = 'Reject file';
+    rej.onclick = () => vscode.postMessage({ type: 'rejectEdit', id: e.id });
+    acts.appendChild(acc);
+    acts.appendChild(rej);
+    det.appendChild(acts);
+    (e.hunks || []).forEach((h) => {
+      const hk = document.createElement('div');
+      hk.className = 'hunk';
+      const prev = document.createElement('div');
+      prev.className = 'edit-diff';
+      prev.textContent = 'hunk #' + h.index + '\\n' + (h.preview || '');
+      hk.appendChild(prev);
+      const ha = document.createElement('div');
+      ha.className = 'hunk-actions';
+      const rh = document.createElement('button');
+      rh.className = 'ghost';
+      rh.textContent = 'Reject hunk';
+      rh.onclick = () => vscode.postMessage({ type: 'rejectHunks', id: e.id, hunks: [h.index] });
+      ha.appendChild(rh);
+      hk.appendChild(ha);
+      det.appendChild(hk);
+    });
+    wrap.appendChild(det);
+  });
+  msgs.appendChild(wrap);
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+function renderSuggestMode(mode, reason, resend) {
+  const wrap = document.createElement('div');
+  wrap.className = 'bubble suggest';
+  const t = document.createElement('div');
+  t.textContent = 'Лучше Mode=' + mode + (reason ? ' — ' + reason : '');
+  wrap.appendChild(t);
+  const acts = document.createElement('div');
+  acts.className = 'suggest-actions';
+  const go = document.createElement('button');
+  go.textContent = 'Переключить в ' + mode;
+  go.onclick = () => vscode.postMessage({ type: 'switchMode', mode, resend: resend || '' });
+  const goOnly = document.createElement('button');
+  goOnly.className = 'ghost';
+  goOnly.textContent = 'Только сменить';
+  goOnly.onclick = () => vscode.postMessage({ type: 'switchMode', mode, resend: '' });
+  acts.appendChild(go);
+  acts.appendChild(goOnly);
+  wrap.appendChild(acts);
+  msgs.appendChild(wrap);
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+function clearMsgs() { msgs.innerHTML = ''; editsEl = null; }
 
 function renderChats(list, active) {
   chatsEl.innerHTML = '';
@@ -972,6 +1204,7 @@ function send() {
 }
 
 document.getElementById('btnSend').onclick = send;
+document.getElementById('btnStop').onclick = () => vscode.postMessage({ type: 'abort' });
 document.getElementById('btnNew').onclick = () => vscode.postMessage({ type: 'newChat' });
 document.getElementById('btnRefresh').onclick = () => vscode.postMessage({ type: 'refresh' });
 document.getElementById('btnUsage').onclick = () => vscode.postMessage({ type: 'usage' });
@@ -1040,8 +1273,17 @@ window.addEventListener('message', (event) => {
     case 'trace':
       addTrace(m.kind || 'tool', m.text || '');
       break;
+    case 'pendingEdits':
+      renderPendingEdits(m.edits || []);
+      break;
+    case 'suggestMode':
+      renderSuggestMode(m.mode || '', m.reason || '', m.resend || '');
+      break;
     case 'status':
       setStatus(m.text, { error: m.error, busy: m.busy });
+      break;
+    case 'busy':
+      setBusyUi(!!m.busy);
       break;
   }
 });

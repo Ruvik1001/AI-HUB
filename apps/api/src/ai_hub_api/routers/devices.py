@@ -101,12 +101,15 @@ async def devices_deliver(
     ctx: AuthContext = Depends(get_current_user),
 ) -> dict:
     """Explicit push to online VS Code (slash /send or UI)."""
+    import asyncio
+
     from ai_hub_agents.local_jobs import run_local_tool
 
     text = str(body.get("text") or "").strip()
     if not text:
         raise HTTPException(400, "text required")
-    return run_local_tool(
+    return await asyncio.to_thread(
+        run_local_tool,
         "device_deliver",
         {
             "title": str(body.get("title") or "AI Hub"),

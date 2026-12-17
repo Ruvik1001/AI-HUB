@@ -2,7 +2,7 @@
   "name": "ai-hub-factory",
   "displayName": "AI Hub Factory",
   "description": "Hub continuum chat + PC bridge for AI Hub Factory",
-  "version": "0.4.6",
+  "version": "0.4.8",
   "publisher": "ai-hub-factory",
   "engines": { "vscode": "^1.90.0" },
   "os": ["win32", "linux"],
@@ -50,7 +50,9 @@
       { "command": "aihub.startBridge", "title": "AI Hub: Start PC Bridge" },
       { "command": "aihub.renameChat", "title": "AI Hub: Rename Chat" },
       { "command": "aihub.inviteUser", "title": "AI Hub: Invite User" },
-      { "command": "aihub.sendToDevice", "title": "AI Hub: Send to This Device" }
+      { "command": "aihub.sendToDevice", "title": "AI Hub: Send to This Device" },
+      { "command": "aihub.acceptAllEdits", "title": "AI Hub: Accept All Pending Edits" },
+      { "command": "aihub.rejectAllEdits", "title": "AI Hub: Reject All Pending Edits" }
     ],
     "menus": {
       "view/title": [

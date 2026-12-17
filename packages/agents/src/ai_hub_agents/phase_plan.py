@@ -27,6 +27,10 @@ VALID_TOOLS = frozenset(
         "local_write",
         "local_list",
         "local_run",
+        "local_grep",
+        "local_glob",
+        "local_tree",
+        "local_apply_patch",
         "ssh_run",
     }
 )

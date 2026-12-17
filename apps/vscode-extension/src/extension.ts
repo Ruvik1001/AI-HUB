@@ -14,12 +14,29 @@ import {
   token,
   tryRefresh,
 } from "./api";
+import { localApplyPatch } from "./applyPatch";
+import { isBridgeBusy, markBridgeBusy, setBridgeBusyListener } from "./bridgeBusy";
 import { ChatViewProvider } from "./chatPanel";
+import {
+  acceptAllEdits,
+  acceptEdit,
+  checkpointBeforeWrite,
+  clearEdits,
+  listPendingEdits,
+  publicEdit,
+  recordEdit,
+  rejectAllEdits,
+  rejectEdit,
+} from "./editReview";
+import { localGlob, localGrep, localTree } from "./localSearch";
 import { pathLooksSensitive, resolveInWorkspace } from "./paths";
 import { deviceMeta, runShellCommand, type ShellPref } from "./shell";
 
 const CONV_KEY = "aihub.conversationId";
-const EXT_VERSION = "0.4.6";
+const EXT_VERSION = "0.4.8";
+const POLL_IDLE_MS = 1200;
+const POLL_BUSY_MS = 400;
+const POLL_DRAIN_N = 5;
 
 function workspaceRoot(): string | undefined {
   return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
@@ -37,6 +54,12 @@ function resolveSafe(p: string): string {
 
 function currentDeviceMeta() {
   return deviceMeta(workspaceRoot(), shellPref(), EXT_VERSION);
+}
+
+function pushPendingEdits() {
+  if (!chatProviderRef) return;
+  const edits = listPendingEdits().map(publicEdit);
+  chatProviderRef.post({ type: "pendingEdits", edits });
 }
 
 async function runLocalTool(tool: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -65,15 +88,59 @@ async function runLocalTool(tool: string, args: Record<string, unknown>): Promis
         chars: text.length,
       };
     }
+    if (tool === "local_grep") {
+      return { ...localGrep(root, args), os: meta.os };
+    }
+    if (tool === "local_glob") {
+      return { ...localGlob(root, args), os: meta.os };
+    }
+    if (tool === "local_tree") {
+      return { ...localTree(root, args), os: meta.os };
+    }
     if (tool === "local_write") {
       const filePath = resolveSafe(String(args.path || ""));
+      const content = String(args.content ?? "");
+      const cp = checkpointBeforeWrite(filePath, root);
       fs.mkdirSync(path.dirname(filePath), { recursive: true });
-      fs.writeFileSync(filePath, String(args.content ?? ""), "utf8");
+      fs.writeFileSync(filePath, content, "utf8");
+      const edit = recordEdit({
+        absPath: filePath,
+        root,
+        before: cp.before,
+        after: content,
+        created: cp.created,
+      });
+      pushPendingEdits();
       return {
         ok: true,
         path: filePath,
         os: meta.os,
-        bytes: Buffer.byteLength(String(args.content ?? ""), "utf8"),
+        bytes: Buffer.byteLength(content, "utf8"),
+        edit_id: edit.id,
+        reviewable: true,
+      };
+    }
+    if (tool === "local_apply_patch") {
+      const filePath = resolveSafe(String(args.path || ""));
+      const cp = checkpointBeforeWrite(filePath, root);
+      const result = localApplyPatch(root, args);
+      if (!result.ok) return { ...result, os: meta.os };
+      const after = result.after ?? fs.readFileSync(filePath, "utf8");
+      const edit = recordEdit({
+        absPath: filePath,
+        root,
+        before: cp.before,
+        after,
+        created: cp.created || !!result.created,
+      });
+      pushPendingEdits();
+      return {
+        ok: true,
+        path: result.path || filePath,
+        os: meta.os,
+        bytes: result.bytes,
+        edit_id: edit.id,
+        reviewable: true,
       };
     }
     if (tool === "local_run") {
@@ -113,76 +180,99 @@ function log(line: string) {
   output.appendLine(line);
 }
 
+async function processOneJob(job: {
+  id: string;
+  tool?: string;
+  args?: Record<string, unknown>;
+}): Promise<boolean> {
+  const toolName = String(job.tool || "?");
+  const argsPreview = JSON.stringify(job.args || {}).slice(0, 180);
+  if (chatProviderRef) {
+    chatProviderRef.post({
+      type: "trace",
+      kind: "tool",
+      text: `⚙️ ${toolName} ${argsPreview}`,
+    });
+  }
+  let result: Record<string, unknown>;
+  if (job.tool === "device_deliver") {
+    const args = (job.args || {}) as Record<string, unknown>;
+    const title = String(args.title || "AI Hub");
+    const text = String(args.text || "");
+    const dest = args.path ? String(args.path) : "";
+    if (dest) {
+      result = await runLocalTool("local_write", { path: dest, content: text });
+    } else {
+      result = { ok: true, delivered: true };
+    }
+    void vscode.window.showInformationMessage(
+      `${title}: ${text.slice(0, 180)}${text.length > 180 ? "…" : ""}`
+    );
+    if (chatProviderRef) {
+      chatProviderRef.post({
+        type: "system",
+        text: `📥 На устройство: ${title}\n${text.slice(0, 4000)}`,
+      });
+    }
+  } else {
+    result = await runLocalTool(String(job.tool || ""), job.args || {});
+  }
+  if (chatProviderRef) {
+    const ok = !!result.ok;
+    const detail = ok
+      ? JSON.stringify(result).slice(0, 400)
+      : String(result.error || JSON.stringify(result)).slice(0, 400);
+    chatProviderRef.post({
+      type: "trace",
+      kind: "tool",
+      text: `${ok ? "✅" : "❌"} ${toolName} → ${detail}`,
+    });
+  }
+  await api("POST", `/api/v1/devices/jobs/${job.id}/result`, {
+    ok: !!result.ok,
+    result,
+  });
+  return true;
+}
+
 async function pollOnce() {
   if (polling || !token()) return;
   polling = true;
+  let gotJob = false;
   try {
-    const data = await api("POST", "/api/v1/devices/jobs/poll", {
-      device: currentDeviceMeta(),
-    });
-    const job = data?.job;
-    if (!job?.id) return;
-    const toolName = String(job.tool || "?");
-    const argsPreview = JSON.stringify(job.args || {}).slice(0, 180);
-    if (chatProviderRef) {
-      chatProviderRef.post({
-        type: "trace",
-        kind: "tool",
-        text: `⚙️ ${toolName} ${argsPreview}`,
+    for (let n = 0; n < POLL_DRAIN_N; n++) {
+      const data = await api("POST", "/api/v1/devices/jobs/poll", {
+        device: currentDeviceMeta(),
       });
+      const job = data?.job;
+      if (!job?.id) break;
+      gotJob = true;
+      markBridgeBusy();
+      await processOneJob(job);
     }
-    let result: Record<string, unknown>;
-    if (job.tool === "device_deliver") {
-      const args = (job.args || {}) as Record<string, unknown>;
-      const title = String(args.title || "AI Hub");
-      const text = String(args.text || "");
-      const dest = args.path ? String(args.path) : "";
-      if (dest) {
-        result = await runLocalTool("local_write", { path: dest, content: text });
-      } else {
-        result = { ok: true, delivered: true };
-      }
-      void vscode.window.showInformationMessage(
-        `${title}: ${text.slice(0, 180)}${text.length > 180 ? "…" : ""}`
-      );
-      if (chatProviderRef) {
-        chatProviderRef.post({
-          type: "system",
-          text: `📥 На устройство: ${title}\n${text.slice(0, 4000)}`,
-        });
-      }
-    } else {
-      result = await runLocalTool(job.tool, job.args || {});
-    }
-    if (chatProviderRef) {
-      const ok = !!result.ok;
-      const detail = ok
-        ? JSON.stringify(result).slice(0, 400)
-        : String(result.error || JSON.stringify(result)).slice(0, 400);
-      chatProviderRef.post({
-        type: "trace",
-        kind: "tool",
-        text: `${ok ? "✅" : "❌"} ${toolName} → ${detail}`,
-      });
-    }
-    await api("POST", `/api/v1/devices/jobs/${job.id}/result`, {
-      ok: !!result.ok,
-      result,
-    });
   } catch {
     // Hub offline / auth — quiet
   } finally {
     polling = false;
+    if (!gotJob && !isBridgeBusy()) {
+      restartPollInterval();
+    }
   }
+}
+
+function restartPollInterval() {
+  if (!cfg().get<boolean>("pollJobs", true)) return;
+  if (pollTimer) clearInterval(pollTimer);
+  const ms = isBridgeBusy() ? POLL_BUSY_MS : POLL_IDLE_MS;
+  pollTimer = setInterval(() => {
+    void pollOnce();
+  }, ms);
 }
 
 function startPolling() {
   stopPolling();
   if (!cfg().get<boolean>("pollJobs", true)) return;
-  // Faster poll so local_* jobs during /chat don't time out waiting on the bridge
-  pollTimer = setInterval(() => {
-    void pollOnce();
-  }, 1200);
+  restartPollInterval();
   void pollOnce();
 }
 
@@ -196,6 +286,7 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push({ dispose: stopPolling });
   output = vscode.window.createOutputChannel("AI Hub");
   context.subscriptions.push(output);
+  setBridgeBusyListener(() => restartPollInterval());
 
   const getConv = () => context.workspaceState.get<string>(CONV_KEY);
   const setConv = (id: string | undefined) => context.workspaceState.update(CONV_KEY, id);
@@ -563,9 +654,39 @@ export function activate(context: vscode.ExtensionContext) {
       const text = await vscode.window.showInputBox({ prompt: "Текст для уведомления на это устройство" });
       if (!text) return;
       chatProvider.post({ type: "deliver", text });
+    }),
+
+    vscode.commands.registerCommand("aihub.acceptEdit", async (editId?: string) => {
+      const id = editId || (await vscode.window.showInputBox({ prompt: "Edit id" }));
+      if (!id) return;
+      acceptEdit(id);
+      pushPendingEdits();
+    }),
+    vscode.commands.registerCommand("aihub.rejectEdit", async (editId?: string) => {
+      const id = editId || (await vscode.window.showInputBox({ prompt: "Edit id" }));
+      if (!id) return;
+      const r = rejectEdit(id);
+      if (!r.ok) vscode.window.showErrorMessage(r.error || "reject failed");
+      pushPendingEdits();
+    }),
+    vscode.commands.registerCommand("aihub.acceptAllEdits", () => {
+      acceptAllEdits();
+      pushPendingEdits();
+      vscode.window.showInformationMessage("AI Hub: all edits accepted");
+    }),
+    vscode.commands.registerCommand("aihub.rejectAllEdits", () => {
+      const r = rejectAllEdits();
+      if (!r.ok) vscode.window.showErrorMessage(r.error || "reject all failed");
+      else vscode.window.showInformationMessage(`AI Hub: rolled back ${r.rejected} file(s)`);
+      pushPendingEdits();
+    }),
+    vscode.commands.registerCommand("aihub.clearEditReview", () => {
+      clearEdits();
+      pushPendingEdits();
     })
   );
 }
+
 
 export function deactivate() {
   stopPolling();

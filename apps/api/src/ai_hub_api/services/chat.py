@@ -3,9 +3,95 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 from dataclasses import replace as _dc_replace
 from datetime import UTC, datetime
 from typing import Any
+
+
+def suggest_session_mode(
+    message: str,
+    *,
+    current: str,
+    tool_trace: list[dict] | None = None,
+) -> tuple[str | None, str | None]:
+    """Heuristic mode CTA — no extra LLM call."""
+    low = (message or "").lower()
+    cur = (current or "ask").lower()
+    write_intent = any(
+        k in low
+        for k in (
+            "implement",
+            "почини",
+            "исправ",
+            "правь",
+            "поправ",
+            "сделай",
+            "создай файл",
+            "напиши код",
+            "apply",
+            "commit",
+            "закоммить",
+            "отрефактор",
+            "refactor",
+            "добавь",
+            "удали файл",
+            "fix",
+            "patch",
+            "патч",
+        )
+    )
+    debug_intent = any(
+        k in low
+        for k in (
+            "отладь",
+            "debug",
+            "stacktrace",
+            "traceback",
+            "почему падает",
+            "reproduce",
+            "не работает",
+            "падает с",
+        )
+    )
+    execute_plan = any(
+        k in low
+        for k in (
+            "делай",
+            "выполняй",
+            "выполни план",
+            "go ahead",
+            "implement the plan",
+            "примени план",
+        )
+    )
+    ask_intent = bool(
+        re.search(r"\b(что такое|объясни|сравни|what is|explain|compare)\b", low)
+    ) and not write_intent and not debug_intent
+
+    had_writes = False
+    for step in tool_trace or []:
+        if not isinstance(step, dict):
+            continue
+        name = str(step.get("tool") or "")
+        if name in {"local_write", "local_apply_patch", "local_run", "hub_file_write", "doc_create"}:
+            had_writes = True
+            break
+
+    suggested: str | None = None
+    reason: str | None = None
+    if cur in {"ask", "plan"} and debug_intent:
+        suggested, reason = "debug", "похоже на отладку — Debug удобнее"
+    elif cur in {"ask", "plan"} and (write_intent or execute_plan):
+        suggested, reason = "agent", "нужны правки в репо — переключись в Agent"
+    elif cur == "plan" and execute_plan:
+        suggested, reason = "agent", "пора выполнять план"
+    elif cur in {"agent", "debug"} and ask_intent and not had_writes:
+        suggested, reason = "ask", "вопрос без правок — Ask дешевле"
+
+    if not suggested or suggested == cur:
+        return None, None
+    return suggested, reason
 
 from ai_hub_agents.catalog import route_agent
 from ai_hub_agents.doc_tool import DOC_CREATE_SPEC, HUB_FILE_WRITE_SPEC
@@ -120,6 +206,12 @@ async def chat(
     for sid in auto_skills:
         if sid not in base_skills:
             base_skills.append(sid)
+    # VS Code coding agents always get navigation + craft playbooks
+    _chan = (body.channel or "").lower()
+    if _chan == "vscode" and mode in {"agent", "debug", "multitask"}:
+        for sid in ("codebase_nav", "coding_craft"):
+            if sid not in base_skills:
+                base_skills.append(sid)
     skill_block = SKILL_CATALOG.bind(base_skills)
     if auto_skills:
         skill_block += (
@@ -151,16 +243,25 @@ async def chat(
     if mode == "ask" and not operator_on:
         system_extra += (
             "\n\nMODE=Ask: read-only, no code edits. You MAY use web_fetch for public URLs. "
-            "On VS Code you MAY use local_read/local_list (not local_write/local_run)."
+            "On VS Code you MAY use local_read/local_list/local_grep/local_glob/local_tree "
+            "(not local_write/local_run/local_apply_patch). "
+            "If the user clearly asks to implement/fix/edit files, say Agent mode is better "
+            "(the Hub will also suggest switching)."
         )
     elif mode == "plan":
-        system_extra += "\n\nMODE=Plan: research and plan only; do not apply changes. Use web_fetch when facts from the web are needed."
+        system_extra += (
+            "\n\nMODE=Plan: research and plan only; do not apply changes. "
+            "Use web_fetch / local_grep/glob when facts from the web or repo are needed. "
+            "If the user says to execute the plan, suggest switching to Agent."
+        )
     elif mode == "debug":
         system_extra += "\n\nMODE=Debug: hypothesize → reproduce → minimal fix → verify."
     elif mode == "agent":
         system_extra += (
             "\n\nMODE=Agent: use real tools via function calls — never paste DSML/XML/`call tool(...)` "
-            "as the answer. For PC files/shell use local_* (VS Code bridge must be online)."
+            "as the answer. For PC files/shell use local_* (VS Code bridge must be online). "
+            "Search with local_grep/local_glob first; parallelize independent read-only calls; "
+            "prefer local_apply_patch for surgical edits."
         )
 
     system_extra += (
@@ -286,6 +387,27 @@ async def chat(
             "класс ",
             "api ",
             "endpoint",
+            "найди",
+            "репо",
+            "репа",
+            "файл",
+            "where",
+            "grep",
+        )
+    )
+    _is_explore = any(
+        k in _msg_l
+        for k in (
+            "найди",
+            "где ",
+            "where",
+            "репо",
+            "репа",
+            "файл",
+            "file",
+            "implement",
+            "баг",
+            "bug",
         )
     )
     _want_quality = any(
@@ -466,7 +588,7 @@ async def chat(
         plat = str(dev.get("platform") or "")
         workspace = str(dev.get("workspace") or "").strip()
         system_extra += (
-            f"\n\nLocal PC bridge: ONLINE — local_read/write/list/run available. "
+            f"\n\nLocal PC bridge: ONLINE — local_read/write/list/run/grep/glob/tree/apply_patch available. "
             f"Device OS={os_name} platform={plat} shell={shell_kind}. "
             "Use OS-native commands only (PowerShell/cmd on windows; bash on linux/Ubuntu). "
             "Paths: backslash on Windows, forward slash on Linux. Never assume the wrong OS."
@@ -474,9 +596,10 @@ async def chat(
         if workspace:
             system_extra += (
                 f"\nActive workspace root: {workspace}\n"
-                "To inspect the repo: call local_list with path=\".\" or omit path "
-                "(lists workspace root). Use relative paths from that root. "
-                "Do NOT invent directory contents — always call local_list/local_read."
+                "Find files: local_glob / local_grep (preferred). "
+                "Orientation: local_tree depth=2. "
+                "local_list is one directory only — do NOT walk the repo with it. "
+                "Do NOT invent directory contents — always call tools."
             )
         else:
             system_extra += (
@@ -611,6 +734,7 @@ async def chat(
             hub_id=ctx.hub_id,
             channel=body.channel or "web",
             approved=False,
+            abort_check=lambda: HUB_CONTROL.is_aborted(active.id),
         )
         if (
             _is_deck
@@ -709,10 +833,16 @@ async def chat(
             "hub_file_write",
             "doc_create",
             "memory_save",
+            "skills_list",
+            "skills_apply",
             "local_read",
             "local_write",
             "local_list",
             "local_run",
+            "local_grep",
+            "local_glob",
+            "local_tree",
+            "local_apply_patch",
             "device_deliver",
         },
     )
@@ -731,8 +861,13 @@ async def chat(
                     "http_request",
                     "hub_file_read",
                     "memory_save",
+                    "skills_list",
+                    "skills_apply",
                     "local_read",
                     "local_list",
+                    "local_grep",
+                    "local_glob",
+                    "local_tree",
                 },
             )
         else:
@@ -744,9 +879,16 @@ async def chat(
 
     # Any channel: if VS Code bridge is online, expose local_* so TG/Web can inspect the PC repo.
     if device_online(str(ctx.user.id)) and not operator_on:
-        local_names = {"local_read", "local_list", "device_deliver"}
+        local_names = {
+            "local_read",
+            "local_list",
+            "local_grep",
+            "local_glob",
+            "local_tree",
+            "device_deliver",
+        }
         if mode in {"agent", "debug", "multitask", "plan"}:
-            local_names |= {"local_write", "local_run"}
+            local_names |= {"local_write", "local_run", "local_apply_patch"}
         have = {
             str(((t.get("function") or {}).get("name") if isinstance(t, dict) else "") or "")
             for t in (tools or [])
@@ -804,15 +946,24 @@ async def chat(
                 operator_mode=operator_on,
             )
 
+        # VS Code code/explore: avoid nano and allow more tool rounds
+        _run_tier = tier or _depth_tier
+        if _is_vscode and (_is_code or _is_explore) and mode in {"agent", "debug", "multitask", "ask"}:
+            if (_run_tier or "nano") == "nano":
+                _run_tier = "cheap"
+        _max_rounds = 28 if _is_deck else 8 if _craft_mode else 4
+        if _is_vscode and mode in {"agent", "debug", "multitask"}:
+            _max_rounds = max(_max_rounds, 8)
+
         if not _orchestrate:
             # Fast-path: single shot with slim tools
             result = await _run_chat(
                 messages=llm_messages,
-                tier_use=tier or _depth_tier,
+                tier_use=_run_tier,
                 thinking=prefs.thinking or _depth_think,
                 system=system_extra,
                 tools_use=tools,
-                max_rounds=(28 if _is_deck else 8 if _craft_mode else 4),
+                max_rounds=_max_rounds,
                 timeout=(360.0 if _is_deck else 120.0),
                 boost=prefs.boost,
             )
@@ -1050,6 +1201,11 @@ async def chat(
         agent_id=agent_id,
     )
     await session.commit()
+    sug_mode, sug_reason = suggest_session_mode(
+        body.message or "",
+        current=mode,
+        tool_trace=result.tool_trace,
+    )
     return ChatResponse(
         conversation_id=conv.id,
         reply=result.content,
@@ -1069,5 +1225,8 @@ async def chat(
         attachments=outbound_files or None,
         tool_trace=result.tool_trace,
         reasoning=result.reasoning,
+        request_id=active.id,
+        suggested_mode=sug_mode,
+        suggested_mode_reason=sug_reason,
     )
 

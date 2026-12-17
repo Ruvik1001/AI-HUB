@@ -5,10 +5,12 @@ import { api, getToken, setToken } from "../lib/api";
 
 type Agent = { id: string; name: string; goal: string; model_tier: string; category: string };
 type ChatMsg = {
-  role: "user" | "assistant" | "trace";
+  role: "user" | "assistant" | "trace" | "suggest";
   content: string;
   footer?: string;
   kind?: string;
+  suggestMode?: string;
+  resend?: string;
 };
 type Usage = {
   daily_spend: number;
@@ -240,6 +242,8 @@ export default function HomePage() {
         model_pref?: string;
         reasoning?: string | null;
         tool_trace?: Array<{ tool?: string; ok?: boolean; args?: string; result?: string }> | null;
+        suggested_mode?: string | null;
+        suggested_mode_reason?: string | null;
       }>("/api/v1/chat", {
         method: "POST",
         json: {
@@ -268,6 +272,24 @@ export default function HomePage() {
           content: `${ok ? "✅" : "❌"} ${step.tool || "?"} ${step.args || ""}${
             step.result ? ` → ${step.result}` : ""
           }`,
+        });
+      }
+      const writes = (res.tool_trace || []).filter(
+        (s) => s.tool === "local_write" || s.tool === "local_apply_patch"
+      );
+      if (writes.length) {
+        extras.push({
+          role: "trace",
+          kind: "tool",
+          content: `📝 ${writes.length} PC edit(s) — open VS Code for diff / Accept / Reject`,
+        });
+      }
+      if (res.suggested_mode && res.suggested_mode !== mode) {
+        extras.push({
+          role: "suggest",
+          content: res.suggested_mode_reason || `Лучше Mode=${res.suggested_mode}`,
+          suggestMode: res.suggested_mode,
+          resend: text,
         });
       }
       setMessages((m) => [
@@ -563,16 +585,48 @@ export default function HomePage() {
                 className="panel"
                 style={{
                   background:
-                    m.role === "user" ? "#0e1626" : m.role === "trace" ? "#101828" : "#13231f",
-                  borderColor: m.role === "trace" ? "rgba(100,160,255,.35)" : undefined,
+                    m.role === "user"
+                      ? "#0e1626"
+                      : m.role === "trace"
+                        ? "#101828"
+                        : m.role === "suggest"
+                          ? "#101828"
+                          : "#13231f",
+                  borderColor:
+                    m.role === "trace"
+                      ? "rgba(100,160,255,.35)"
+                      : m.role === "suggest"
+                        ? "rgba(100,200,120,.4)"
+                        : undefined,
                 }}
               >
                 <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>
-                  {m.role === "trace" ? (m.kind === "reasoning" ? "💭 reasoning" : "⚙️ tool") : m.role}
+                  {m.role === "trace"
+                    ? m.kind === "reasoning"
+                      ? "💭 reasoning"
+                      : "⚙️ tool"
+                    : m.role === "suggest"
+                      ? "mode hint"
+                      : m.role}
                 </div>
                 <div style={{ whiteSpace: "pre-wrap", fontFamily: "var(--mono)", fontSize: m.role === "trace" ? 12 : 14 }}>
                   {m.content}
                 </div>
+                {m.role === "suggest" && m.suggestMode && (
+                  <div className="row" style={{ marginTop: 8, gap: 8 }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = m.suggestMode as (typeof MODES)[number];
+                        setMode(next);
+                        void savePrefs({ default_session_mode: next });
+                        if (m.resend) setInput(m.resend);
+                      }}
+                    >
+                      Переключить в {m.suggestMode}
+                    </button>
+                  </div>
+                )}
                 {m.footer && (
                   <div className="muted" style={{ fontSize: 11, marginTop: 8 }}>{m.footer}</div>
                 )}

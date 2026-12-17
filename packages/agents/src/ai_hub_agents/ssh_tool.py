@@ -173,6 +173,7 @@ def execute_tool_call(
     hub_id: str | None = None,
     channel: str = "telegram",
     approved: bool = False,
+    abort_check=None,
 ) -> dict:
     if name == "doc_create":
         from ai_hub_agents.doc_tool import doc_create
@@ -307,12 +308,28 @@ def execute_tool_call(
             allow_private=bool(arguments.get("_allow_private")),
         )
 
-    if name in {"local_read", "local_write", "local_list", "local_run", "device_deliver"}:
+    if name in {
+        "local_read",
+        "local_write",
+        "local_list",
+        "local_run",
+        "local_grep",
+        "local_glob",
+        "local_tree",
+        "local_apply_patch",
+        "device_deliver",
+    }:
         from ai_hub_agents.local_jobs import run_local_tool
 
         if not user_id or not hub_id:
             return {"ok": False, "error": "local tools need user context"}
-        return run_local_tool(name, arguments, user_id=user_id, hub_id=hub_id)
+        return run_local_tool(
+            name,
+            arguments,
+            user_id=user_id,
+            hub_id=hub_id,
+            abort_check=abort_check,
+        )
 
     if name == "hub_file_read":
         from ai_hub_agents.files_store import load_bytes, read_for_llm

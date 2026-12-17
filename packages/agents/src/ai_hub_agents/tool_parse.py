@@ -58,6 +58,10 @@ _KNOWN_TOOLS = frozenset(
         "local_write",
         "local_list",
         "local_run",
+        "local_grep",
+        "local_glob",
+        "local_tree",
+        "local_apply_patch",
         "ssh_run",
         "memory_save",
         "skills_list",
@@ -163,7 +167,16 @@ def extract_tool_calls_from_content(content: str | None) -> list[dict]:
                 # local_run often gets a bare command line
                 if name == "local_run":
                     args = {"command": body.strip()}
-                elif name in {"local_read", "local_write", "local_list", "web_fetch"}:
+                elif name in {
+                    "local_read",
+                    "local_write",
+                    "local_list",
+                    "local_grep",
+                    "local_glob",
+                    "local_tree",
+                    "local_apply_patch",
+                    "web_fetch",
+                }:
                     args = {"path" if name != "web_fetch" else "url": body.strip().splitlines()[0]}
         found.append(_as_openai_tool_call(name, args))
 

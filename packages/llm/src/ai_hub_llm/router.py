@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -498,7 +499,21 @@ class ModelRouter:
                             }
                         )
                         stopped_for_approval = False
-                        for tc in tool_calls:
+                        _READONLY_TOOLS = frozenset(
+                            {
+                                "local_read",
+                                "local_list",
+                                "local_grep",
+                                "local_glob",
+                                "local_tree",
+                                "web_fetch",
+                                "hub_file_read",
+                                "skills_list",
+                                "media_search",
+                            }
+                        )
+
+                        def _parse_tc(tc: dict) -> tuple[str, dict, str]:
                             fn = tc.get("function") or {}
                             name = fn.get("name") or ""
                             raw_args = fn.get("arguments") or "{}"
@@ -506,31 +521,65 @@ class ModelRouter:
                                 args = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
                             except json.JSONDecodeError:
                                 args = {}
+                            if not isinstance(args, dict):
+                                args = {}
+                            return name, args, str(tc.get("id") or name)
+
+                        parsed = [_parse_tc(tc) for tc in tool_calls]
+                        # Batch consecutive read-only tools in parallel; serialize writes/runs.
+                        batches: list[list[tuple[str, dict, str]]] = []
+                        for item in parsed:
+                            name, _args, _tid = item
+                            if name in _READONLY_TOOLS and batches and all(
+                                n in _READONLY_TOOLS for n, _, _ in batches[-1]
+                            ):
+                                batches[-1].append(item)
+                            else:
+                                batches.append([item])
+
+                        for batch in batches:
                             _check_abort()
-                            result = tool_executor(name, args)
-                            ok = True
-                            if isinstance(result, dict):
-                                _collect_approval(result)
-                                if result.get("needs_approval"):
-                                    stopped_for_approval = True
-                                if result.get("ok") is False or result.get("error"):
-                                    ok = False
-                            tool_trace.append(
-                                {
-                                    "tool": name,
-                                    "ok": ok,
-                                    "args": _clip(args, 280),
-                                    "result": _clip(result, 500),
-                                }
-                            )
-                            working.append(
-                                {
-                                    "role": "tool",
-                                    "tool_call_id": tc.get("id") or name,
-                                    "content": json.dumps(result, ensure_ascii=False)[:8000],
-                                }
-                            )
+                            if len(batch) == 1:
+                                name, args, tid = batch[0]
+                                result = await asyncio.to_thread(tool_executor, name, args)
+                                results = [(name, args, tid, result)]
+                            else:
+                                gathered = await asyncio.gather(
+                                    *[
+                                        asyncio.to_thread(tool_executor, name, args)
+                                        for name, args, _tid in batch
+                                    ]
+                                )
+                                results = [
+                                    (name, args, tid, result)
+                                    for (name, args, tid), result in zip(batch, gathered)
+                                ]
+                            for name, args, tid, result in results:
+                                ok = True
+                                if isinstance(result, dict):
+                                    _collect_approval(result)
+                                    if result.get("needs_approval"):
+                                        stopped_for_approval = True
+                                    if result.get("ok") is False or result.get("error"):
+                                        ok = False
+                                tool_trace.append(
+                                    {
+                                        "tool": name,
+                                        "ok": ok,
+                                        "args": _clip(args, 280),
+                                        "result": _clip(result, 500),
+                                    }
+                                )
+                                working.append(
+                                    {
+                                        "role": "tool",
+                                        "tool_call_id": tid,
+                                        "content": json.dumps(result, ensure_ascii=False)[:8000],
+                                    }
+                                )
                             _check_abort()
+                            if stopped_for_approval:
+                                break
                         if stopped_for_approval:
                             # Don't let the model invent more destructive steps — return now.
                             lines = ["Нужно ваше одобрение, прежде чем выполнить:"]
