@@ -100,6 +100,7 @@ def create_app() -> FastAPI:
         operator,
         platform,
         prefs,
+        product,
         projects,
         secrets,
         tasks,
@@ -123,6 +124,7 @@ def create_app() -> FastAPI:
         devices,
         prefs,
         platform,
+        product,
     ):
         application.include_router(mod.router)
     return application

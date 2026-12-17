@@ -5,6 +5,7 @@ import uuid
 from ai_hub_core.audit import write_audit
 from ai_hub_tasks.service import (
     TaskService,
+    TaskStatus,
     allow_inline_execution,
     enqueue_task_job,
 )
@@ -165,19 +166,68 @@ async def run_task_now(
     raise HTTPException(503, detail={"error": "worker_enqueue_unavailable", "enqueue": enq})
 
 
+def _task_public(t) -> dict:
+    cp = t.checkpoint or {}
+    return {
+        "id": str(t.id),
+        "title": t.title,
+        "status": t.status,
+        "agent_id": t.agent_id,
+        "conversation_id": str(t.conversation_id) if t.conversation_id else None,
+        "needs_confirmation": t.needs_confirmation,
+        "handler": cp.get("handler"),
+        "attempts": cp.get("attempts"),
+        "lease_until": cp.get("lease_until"),
+        "checkpoint": t.checkpoint,
+        "result": t.result,
+        "created_at": t.created_at.isoformat() if t.created_at else None,
+        "updated_at": t.updated_at.isoformat() if t.updated_at else None,
+    }
+
+
 @router.get("/api/v1/tasks")
 async def list_tasks(
     ctx: AuthContext = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> list[dict]:
     svc = TaskService(session, ctx.hub_id, ctx.user.id)
-    return [
-        {
-            "id": str(t.id),
-            "title": t.title,
-            "status": t.status,
-            "checkpoint": t.checkpoint,
-            "result": t.result,
-        }
-        for t in await svc.list()
-    ]
+    return [_task_public(t) for t in await svc.list()]
+
+
+@router.get("/api/v1/tasks/{task_id}")
+async def get_task(
+    task_id: uuid.UUID,
+    ctx: AuthContext = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> dict:
+    svc = TaskService(session, ctx.hub_id, ctx.user.id)
+    task = await svc.get(task_id)
+    if not task:
+        raise HTTPException(404, "Task not found")
+    return _task_public(task)
+
+
+@router.post("/api/v1/tasks/{task_id}/cancel")
+async def cancel_task(
+    task_id: uuid.UUID,
+    ctx: AuthContext = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> dict:
+    svc = TaskService(session, ctx.hub_id, ctx.user.id)
+    task = await svc.get(task_id)
+    if not task:
+        raise HTTPException(404, "Task not found")
+    if task.status in {
+        TaskStatus.COMPLETED.value,
+        TaskStatus.CANCELLED.value,
+        TaskStatus.EXPIRED.value,
+    }:
+        raise HTTPException(400, f"Cannot cancel status={task.status}")
+    task = await svc.set_status(task_id, TaskStatus.CANCELLED, result={"ok": False, "error": "cancelled_by_user"})
+    await write_audit(
+        session, hub_id=ctx.hub_id, user_id=ctx.user.id, action="task.cancel", resource=str(task_id)
+    )
+    await session.commit()
+    assert task
+    await session.refresh(task)
+    return _task_public(task)

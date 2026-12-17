@@ -72,3 +72,98 @@ input, select, textarea {
   border-color: var(--danger);
   color: var(--danger);
 }
+
+.app-shell {
+  display: grid;
+  grid-template-columns: 200px 1fr;
+  min-height: 100vh;
+  gap: 0;
+}
+.app-nav {
+  border-radius: 0;
+  border-top: 0;
+  border-bottom: 0;
+  border-left: 0;
+  padding: 1.1rem 0.85rem;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+.brand-mark {
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  font-size: 1.15rem;
+}
+.nav-link {
+  display: block;
+  text-decoration: none;
+  color: var(--muted);
+  padding: 0.45rem 0.65rem;
+  border-radius: 8px;
+  font-weight: 600;
+  font-size: 0.92rem;
+}
+.nav-link:hover { color: var(--text); background: #0e1626; }
+.nav-link.active {
+  color: var(--text);
+  background: #13231f;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+}
+.app-main {
+  padding: 1.25rem 1.5rem 2rem;
+  min-width: 0;
+}
+.app-header { margin-bottom: 1rem; }
+.badge {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 0.15rem 0.55rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+.badge-ready { color: #04201c; background: var(--accent); border-color: transparent; }
+.badge-beta { color: #1a1400; background: var(--warn); border-color: transparent; }
+.badge-experimental { color: #fff; background: #5b4b8a; border-color: transparent; }
+.badge-warn { color: var(--warn); border-color: var(--warn); }
+.badge-danger { color: var(--danger); border-color: var(--danger); }
+.grid-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 0.85rem;
+}
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  background: var(--muted);
+}
+.status-dot.ok { background: var(--accent); }
+.status-dot.warn { background: var(--warn); }
+.status-dot.err { background: var(--danger); }
+.empty {
+  padding: 1.5rem;
+  text-align: center;
+  color: var(--muted);
+}
+@media (max-width: 900px) {
+  .app-shell { grid-template-columns: 1fr; }
+  .app-nav {
+    position: static;
+    height: auto;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .app-nav .stack { flex-direction: row; flex-wrap: wrap; }
+}
