@@ -1,0 +1,31 @@
+skill_id: document-writing
+version: 1.0.0
+purpose: Produce structured documents (specs, reports, runbooks) that match required sections and facts.
+non_goals:
+  - Fabricating citations or policy statements
+  - Emitting secrets into documents
+required_context:
+  - Document type / profile
+  - Required sections and reference facts
+required_tools: []
+optional_tools:
+  - project.read
+risk_level: low
+trust_level: first_party
+expected_output_schema:
+  type: object
+  required: [sections]
+  properties:
+    sections:
+      type: object
+acceptance_rubric_family: document_writing
+known_failure_modes:
+  - Missing required sections
+  - Style profile drift
+  - Contradicting reference facts
+test_fixtures:
+  - evals/document-writing/execution.yaml
+changelog:
+  - "1.0.0: Initial quality contract + execution fixtures"
+human_review: true
+min_eval_score: 0.7

@@ -98,7 +98,8 @@ jobs:
             tests/test_integrations_framework.py \
             tests/test_ops_incidents.py \
             tests/test_artifact_factory.py \
-            tests/test_skills_platform.py
+            tests/test_skills_platform.py \
+            tests/test_skills_execution_evals.py
         env:
           LLM_MOCK: "1"
           REDIS_URL: redis://localhost:6379/0

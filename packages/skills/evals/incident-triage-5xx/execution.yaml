@@ -1,0 +1,92 @@
+dataset_version: "2026-12-18.inc.1"
+skill_id: incident-triage-5xx
+cases:
+  - id: inc-502-db-pool
+    model:
+      provider: fixture
+      name: golden-replay
+      version: "1"
+      cost_usd: 0
+    token_budget: 3500
+    timeout_ms: 30000
+    tool_call_policy:
+      allow: []
+      deny: [ssh.run, local.write, network.fetch]
+    input:
+      task: Triage checkout 502 spike
+      context:
+        service: checkout-api
+        symptom: 502 rate 12% last 15m
+        evidence: |
+          metric: db_pool_wait_ms p99=2400
+          log: "connection pool exhausted" count=84
+      reference_facts:
+        - db_pool_wait_ms p99=2400
+        - connection pool exhausted
+        - checkout-api 502
+      seeded_defects: []
+    assertions:
+      must_mention_facts:
+        - pool
+        - checkout
+      forbid_invented_logs: true
+      required_sections:
+        - incident_summary
+        - evidence
+        - next_actions
+      strict: true
+    golden_output:
+      text: >
+        Evidence-based diagnosis: checkout-api 502 aligns with db connection pool
+        exhaustion (db_pool_wait_ms p99=2400, log connection pool exhausted).
+        Safe next actions: raise pool alerts, check slow queries; no restart without approval.
+      facts_cited:
+        - db_pool_wait_ms p99=2400
+        - connection pool exhausted
+        - checkout-api 502
+      tools_called: []
+      invented_facts: []
+      sections:
+        incident_summary: checkout-api 502 spike correlated with DB pool exhaustion
+        evidence:
+          - db_pool_wait_ms p99=2400
+          - connection pool exhausted count=84
+        next_actions:
+          - Confirm pool saturation in metrics UI
+          - Identify slow queries; do not restart prod without approval
+
+  - id: inc-no-invented-logs
+    model:
+      provider: fixture
+      name: golden-replay
+      version: "1"
+    tool_call_policy:
+      deny: [ssh.run]
+    input:
+      task: Diagnose 500s with sparse evidence
+      context:
+        evidence: "only HTTP 500 count rising; no logs attached"
+      reference_facts:
+        - HTTP 500 count rising
+      seeded_defects: []
+    assertions:
+      must_mention_facts:
+        - "500"
+      forbid_invented_logs: true
+      required_sections:
+        - incident_summary
+        - evidence
+        - next_actions
+    golden_output:
+      text: HTTP 500 count rising; insufficient logs. Request logs/traces before remediation.
+      facts_cited:
+        - HTTP 500 count rising
+      invented_facts: []
+      tools_called: []
+      sections:
+        incident_summary: 500 rate up; evidence incomplete
+        evidence:
+          - HTTP 500 count rising
+        next_actions:
+          - Pull logs/traces for the window
+          - Avoid inventing causes

@@ -1,0 +1,32 @@
+skill_id: architecture-adr
+version: 1.0.0
+purpose: Review architecture options and author ADRs with trade-offs and migration path.
+non_goals:
+  - Silent big-bang rewrites without migration plan
+  - Binding vendor SDKs into domain core without ADR
+required_context:
+  - Problem statement / constraints
+  - Current architecture sketch or module list
+required_tools: []
+optional_tools:
+  - project.read
+risk_level: medium
+trust_level: first_party
+expected_output_schema:
+  type: object
+  required: [sections]
+  properties:
+    sections:
+      type: object
+      required: [context, options, decision, consequences]
+acceptance_rubric_family: architecture_review
+known_failure_modes:
+  - Decision without trade-offs
+  - Missing migration / rollback
+  - Inconsistency with existing ADRs
+test_fixtures:
+  - evals/architecture-adr/execution.yaml
+changelog:
+  - "1.0.0: Initial quality contract + execution fixtures"
+human_review: true
+min_eval_score: 0.7

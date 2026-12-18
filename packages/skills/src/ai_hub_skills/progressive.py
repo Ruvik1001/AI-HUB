@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
-from ai_hub_skills.manifest import SkillManifest
+from ai_hub_skills.manifest import SkillManifest, SkillStatus
+
+if TYPE_CHECKING:
+    from ai_hub_skills.quality_spec import QualitySpec
 
 
 @dataclass
@@ -13,8 +17,15 @@ class SkillPackage:
     manifest: SkillManifest
     body: str
     path: str = ""
+    quality: QualitySpec | None = None
 
     def prompt_block(self, *, max_tokens: int | None = None) -> str:
+        # Quarantined / disabled skills must not inject into prompts unless explicitly forced
+        if self.manifest.status in {SkillStatus.QUARANTINED, SkillStatus.DISABLED}:
+            return (
+                f"## Skill: {self.manifest.name} (`{self.manifest.id}`) — QUARANTINED\n"
+                "Imported/untrusted skill is quarantined. Not applied as instructions.\n"
+            )
         budget = max_tokens or self.manifest.context_budget_tokens
         body = select_sections(
             self.body,

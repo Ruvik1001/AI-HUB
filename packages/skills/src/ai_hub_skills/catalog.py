@@ -15,8 +15,13 @@ from ai_hub_skills.manifest import (
 )
 from ai_hub_skills.permissions import validate_permissions
 from ai_hub_skills.progressive import SkillPackage
+from ai_hub_skills.quality_spec import QualitySpec, find_quality_spec
 from ai_hub_skills.selection import SelectionResult, select_skills
-from ai_hub_skills.trust import assert_no_privilege_escalation, review_skill_text
+from ai_hub_skills.trust import (
+    assert_no_privilege_escalation,
+    quarantine_imported_manifest,
+    review_skill_text,
+)
 
 SKILLS_DIR = Path(__file__).resolve().parent.parent.parent / "skills_catalog"
 FIRST_PARTY_DIR = SKILLS_DIR / "first_party"
@@ -187,23 +192,43 @@ class SkillCatalog:
             self._load_errors.append(f"{data.get('id')}: invalid manifest: {exc}")
             return
 
+        # Imported skills: quarantine by default; strip permission escalation
+        stripped: list[str] = []
+        if manifest.trust_level == SkillTrustLevel.IMPORTED or "imported" in path.replace("\\", "/"):
+            manifest, stripped = quarantine_imported_manifest(manifest)
+            if stripped:
+                self._load_errors.append(
+                    f"{manifest.id}: imported_permissions_stripped:{stripped}"
+                )
+
         esc = assert_no_privilege_escalation(manifest)
         if esc:
             self._load_errors.append(f"{manifest.id}: {esc}")
             # still load but mark disabled if first_party violation
             if manifest.trust_level == SkillTrustLevel.FIRST_PARTY:
                 manifest = manifest.model_copy(update={"status": SkillStatus.DISABLED})
+            elif manifest.trust_level == SkillTrustLevel.IMPORTED:
+                manifest = manifest.model_copy(update={"status": SkillStatus.QUARANTINED})
 
         report = review_skill_text(body, manifest)
         if not report.ok and manifest.trust_level != SkillTrustLevel.FIRST_PARTY:
-            manifest = manifest.model_copy(update={"status": SkillStatus.DRAFT})
+            manifest = manifest.model_copy(update={"status": SkillStatus.QUARANTINED})
         elif not report.ok and manifest.trust_level == SkillTrustLevel.FIRST_PARTY:
             self._load_errors.append(f"{manifest.id}: trust:{report.findings}")
             # keep approved first_party but record errors; block only clear injection
             if any("prompt_injection" in f or "policy_bypass" in f for f in report.findings):
                 manifest = manifest.model_copy(update={"status": SkillStatus.DISABLED})
 
-        self._packages[manifest.id] = SkillPackage(manifest=manifest, body=body, path=path)
+        quality: QualitySpec | None = None
+        if path and path not in {"builtin"}:
+            try:
+                quality = find_quality_spec(Path(path))
+            except Exception as exc:  # noqa: BLE001
+                self._load_errors.append(f"{manifest.id}: quality_spec:{exc}")
+
+        self._packages[manifest.id] = SkillPackage(
+            manifest=manifest, body=body, path=path, quality=quality
+        )
 
     def get(self, skill_id: str) -> Skill | None:
         pkg = self.get_package(skill_id)
@@ -246,6 +271,7 @@ class SkillCatalog:
             if not include_disabled and pkg.manifest.status in {
                 SkillStatus.DISABLED,
                 SkillStatus.DEPRECATED,
+                SkillStatus.QUARANTINED,
             }:
                 continue
             out.append(pkg.manifest)

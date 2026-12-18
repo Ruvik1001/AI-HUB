@@ -1,0 +1,49 @@
+dataset_version: "2026-12-18.pres.1"
+skill_id: presentation-narrative
+cases:
+  - id: pitch-ai-hub-security
+    human_review_required: true
+    model:
+      provider: fixture
+      name: golden-replay
+      version: "1"
+    input:
+      task: Narrative for AI-HUB security pitch (5 slides)
+      reference_facts:
+        - MCP grants are scoped
+        - STDIO sandbox is fail-closed
+        - Skills cannot expand permissions
+    assertions:
+      must_mention_facts:
+        - MCP
+        - sandbox
+        - permissions
+      required_sections:
+        - narrative
+        - slides
+      narrative: 0.85
+      readability: 0.8
+      visual_qa_score: 0.9
+    golden_output:
+      text: >
+        Story: AI-HUB treats tools and skills as untrusted procedures under policy —
+        scoped MCP grants, fail-closed STDIO sandbox, skills cannot expand permissions.
+      facts_cited:
+        - MCP grants are scoped
+        - STDIO sandbox is fail-closed
+        - Skills cannot expand permissions
+      meta:
+        visual_qa_score: 0.9
+      sections:
+        narrative: From trust boundary to operator confidence in five beats
+        slides:
+          - title: Problem
+            thesis: Tool sprawl without policy is risk
+          - title: MCP grants
+            thesis: Scoped grants beat ambient authority
+          - title: Sandbox
+            thesis: STDIO sandbox fail-closed
+          - title: Skills
+            thesis: Skills cannot expand permissions
+          - title: Ask
+            thesis: Adopt Hub for governed agent ops

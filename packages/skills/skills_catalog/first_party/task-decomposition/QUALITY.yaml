@@ -1,0 +1,35 @@
+skill_id: task-decomposition
+version: 1.0.0
+purpose: Break work into ordered, testable tasks with acceptance criteria and correct dependencies.
+non_goals:
+  - Expanding scope beyond the brief
+  - Tasks without verification hooks
+required_context:
+  - Goal / brief
+  - Constraints (time, stack, DoD)
+required_tools: []
+optional_tools: []
+risk_level: low
+trust_level: first_party
+expected_output_schema:
+  type: object
+  required: [sections]
+  properties:
+    sections:
+      type: object
+      properties:
+        tasks: {type: array}
+        dependencies: {type: array}
+        acceptance_criteria: {type: array}
+        tests: {type: array}
+acceptance_rubric_family: task_breakdown
+known_failure_modes:
+  - Circular or inverted dependencies
+  - Missing AC / tests
+  - Scope creep
+test_fixtures:
+  - evals/task-decomposition/execution.yaml
+changelog:
+  - "1.0.0: Initial quality contract + execution fixtures"
+human_review: false
+min_eval_score: 0.7

@@ -1,0 +1,44 @@
+dataset_version: "2026-12-18.doc.1"
+skill_id: document-writing
+cases:
+  - id: doc-skills-eval-runbook
+    human_review_required: true
+    model:
+      provider: fixture
+      name: golden-replay
+      version: "1"
+    input:
+      task: Write a short runbook for skill evaluation suite
+      reference_facts:
+        - Selection and execution scores are separate
+        - Regression gate requires evals or waiver
+        - Imported skills are quarantined
+    assertions:
+      must_mention_facts:
+        - selection
+        - execution
+        - waiver
+      required_sections:
+        - purpose
+        - steps
+        - verification
+      style_compliance: 0.85
+      completeness: 0.9
+      structure: 0.9
+    golden_output:
+      text: >
+        Runbook: run selection and execution evals separately; block merges without
+        gate pass or documented waiver; imported skills stay quarantined.
+      facts_cited:
+        - Selection and execution scores are separate
+        - Regression gate requires evals or waiver
+        - Imported skills are quarantined
+      sections:
+        purpose: Repeatable skill quality checks before merge
+        steps:
+          - uv run pytest tests/test_skills_platform.py tests/test_skills_execution_evals.py
+          - Review selection_score vs execution_score in report
+          - File waiver only with owner + expiry if blocked
+        verification:
+          - Gate ok=true or active waiver
+          - Provenance fields present on execution results

@@ -1,0 +1,47 @@
+dataset_version: "2026-12-18.adr.1"
+skill_id: architecture-adr
+cases:
+  - id: adr-skills-vs-agents
+    human_review_required: true
+    model:
+      provider: fixture
+      name: golden-replay
+      version: "1"
+    token_budget: 4000
+    input:
+      task: ADR for skills vs agents separation
+      reference_facts:
+        - Skills are procedures not personas
+        - Agents orchestrate tools under policy
+        - Modular monolith preferred
+    assertions:
+      must_mention_facts:
+        - Skills are procedures
+        - policy
+      required_sections:
+        - context
+        - options
+        - decision
+        - consequences
+        - migration
+      trade_offs: 0.85
+      migration_path: 0.9
+      consistency: 0.85
+      completeness: 0.9
+    golden_output:
+      text: >
+        ADR: Keep skills as versioned procedures; agents orchestrate under policy.
+        Modular monolith retained; no microservice split for catalog alone.
+      facts_cited:
+        - Skills are procedures not personas
+        - Agents orchestrate tools under policy
+        - Modular monolith preferred
+      sections:
+        context: Need clear boundary between reusable skills and agent orchestration
+        options:
+          - Merge skills into agent prompts
+          - Separate skill packages with manifests + evals
+        decision: Separate skill packages; agents select/bind under policy
+        consequences: Clear trust/quarantine; eval harness per skill
+        migration: Move legacy flat skills via aliases; deprecate gradually
+        trade_offs: More packages vs clearer trust and regression gates

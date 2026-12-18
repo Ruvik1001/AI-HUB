@@ -1,0 +1,55 @@
+dataset_version: "2026-12-18.task.1"
+skill_id: task-decomposition
+cases:
+  - id: task-skills-platform-slice
+    model:
+      provider: fixture
+      name: golden-replay
+      version: "1"
+    input:
+      task: Break down skill execution-eval delivery
+      reference_facts:
+        - Need harness separate from selection
+        - Need trust quarantine for imports
+        - Need docs AUTHORING_AND_EVALUATION
+    assertions:
+      must_mention_facts:
+        - harness
+        - quarantine
+        - docs
+      require_acceptance_criteria: true
+      dependencies_ordered:
+        - quality-specs
+        - execution-harness
+        - trust-gate
+        - docs-tests
+      scope_fit: 0.9
+      testability: 0.9
+    golden_output:
+      text: Ordered tasks from quality specs through harness, trust gate, docs/tests.
+      facts_cited:
+        - Need harness separate from selection
+        - Need trust quarantine for imports
+        - Need docs AUTHORING_AND_EVALUATION
+      sections:
+        tasks:
+          - id: quality-specs
+            title: Author QUALITY.yaml for priority skills
+          - id: execution-harness
+            title: Implement execution_eval + rubrics
+          - id: trust-gate
+            title: Quarantine imports + regression gate
+          - id: docs-tests
+            title: Docs + pytest coverage
+        dependencies:
+          - quality-specs
+          - execution-harness
+          - trust-gate
+          - docs-tests
+        acceptance_criteria:
+          - Selection and execution scores reported separately
+          - Gate blocks skill change without evals/waiver
+          - Imported skills cannot expand permissions
+        tests:
+          - test_skills_execution_evals.py
+          - test_skills_platform.py

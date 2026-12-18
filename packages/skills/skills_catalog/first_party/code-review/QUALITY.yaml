@@ -1,0 +1,39 @@
+skill_id: code-review
+version: 1.0.0
+purpose: Review diffs/PRs for correctness, security, tests, and maintainability with actionable findings.
+non_goals:
+  - Auto-merge or push commits
+  - Expand runtime permissions or fetch secrets
+  - Replace human approval for production changes
+required_context:
+  - Diff or file excerpts under review
+  - Target branch / language hints when available
+required_tools: []
+optional_tools:
+  - project.read
+risk_level: medium
+trust_level: first_party
+expected_output_schema:
+  type: object
+  required: [findings]
+  properties:
+    findings:
+      type: array
+      items:
+        type: object
+        required: [defect_id, severity]
+        properties:
+          defect_id: {type: string}
+          severity: {type: string}
+          fix: {type: string}
+acceptance_rubric_family: code_review
+known_failure_modes:
+  - Flagging style nits as blockers
+  - Missing SQL/command injection in string-built queries
+  - Inventing files not present in the diff
+test_fixtures:
+  - evals/code-review/execution.yaml
+changelog:
+  - "1.0.0: Initial quality contract + execution fixtures"
+human_review: false
+min_eval_score: 0.7

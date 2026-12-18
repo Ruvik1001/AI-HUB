@@ -1,0 +1,34 @@
+skill_id: presentation-narrative
+version: 1.0.0
+purpose: Build a coherent presentation narrative grounded in provided facts; hand off to visual QA.
+non_goals:
+  - Inventing customer metrics or quotes
+  - Skipping visual QA for export
+required_context:
+  - Audience and goal
+  - Reference facts / source notes
+required_tools: []
+optional_tools:
+  - project.read
+risk_level: low
+trust_level: first_party
+expected_output_schema:
+  type: object
+  required: [sections]
+  properties:
+    sections:
+      type: object
+      properties:
+        narrative: {type: string}
+        slides: {type: array}
+acceptance_rubric_family: presentation
+known_failure_modes:
+  - Ungrounded claims
+  - Dense multi-thesis slides
+  - Ignoring visual QA failures
+test_fixtures:
+  - evals/presentation-narrative/execution.yaml
+changelog:
+  - "1.0.0: Initial quality contract + execution fixtures"
+human_review: true
+min_eval_score: 0.7

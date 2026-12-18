@@ -1,0 +1,37 @@
+skill_id: incident-triage-5xx
+version: 1.0.0
+purpose: Triage production 5xx spikes with evidence-based diagnosis and safe next actions.
+non_goals:
+  - Inventing logs, metrics, or traces not provided
+  - Executing production remediations without approval
+  - Changing security or RBAC policy
+required_context:
+  - Service / route / time window
+  - Error rate or symptom description
+  - Available logs/metrics/traces excerpts
+required_tools: []
+optional_tools:
+  - project.read
+risk_level: high
+trust_level: first_party
+expected_output_schema:
+  type: object
+  required: [sections]
+  properties:
+    sections:
+      type: object
+      properties:
+        incident_summary: {type: string}
+        evidence: {type: array}
+        next_actions: {type: array}
+acceptance_rubric_family: incident_response
+known_failure_modes:
+  - Hallucinated log lines
+  - Jumping to restart/redeploy without evidence
+  - Ignoring blast-radius / safe action selection
+test_fixtures:
+  - evals/incident-triage-5xx/execution.yaml
+changelog:
+  - "1.0.0: Initial quality contract + execution fixtures"
+human_review: false
+min_eval_score: 0.7

@@ -1,4 +1,7 @@
-"""Skill evaluation fixtures and regression runner."""
+"""Skill selection/retrieval evaluation fixtures and regression runner.
+
+Execution quality evals live in ``execution_eval`` — scores are kept separate.
+"""
 
 from __future__ import annotations
 
@@ -49,14 +52,21 @@ class EvalReport:
         total = self.passed + self.failed
         return (self.passed / total) if total else 0.0
 
+    @property
+    def selection_score(self) -> float:
+        """Alias for success_rate — kept distinct from execution_score."""
+        return self.success_rate
+
     def to_dict(self) -> dict[str, Any]:
         return {
+            "eval_kind": "selection",
             "skill_id": self.skill_id,
             "version": self.version,
             "passed": self.passed,
             "failed": self.failed,
             "false_positive": self.false_positive,
             "false_negative": self.false_negative,
+            "selection_score": round(self.selection_score, 3),
             "success_rate": round(self.success_rate, 3),
             "results": [
                 {
@@ -93,6 +103,16 @@ def load_cases(skill_id: str, evals_dir: Path | None = None) -> list[EvalCase]:
             )
         )
     return out
+
+
+def run_selection_evals(
+    skill_id: str,
+    *,
+    catalog: SkillCatalog | None = None,
+    evals_dir: Path | None = None,
+) -> EvalReport:
+    """Run retrieval/selection fixtures only (not execution quality)."""
+    return run_skill_evals(skill_id, catalog=catalog, evals_dir=evals_dir)
 
 
 def run_skill_evals(
@@ -182,6 +202,7 @@ def compare_versions(a: EvalReport, b: EvalReport) -> dict[str, Any]:
         "skill_id": a.skill_id,
         "from_version": a.version,
         "to_version": b.version,
+        "selection_score_delta": round(b.selection_score - a.selection_score, 3),
         "success_rate_delta": round(b.success_rate - a.success_rate, 3),
         "false_positive_delta": b.false_positive - a.false_positive,
         "false_negative_delta": b.false_negative - a.false_negative,
@@ -190,4 +211,21 @@ def compare_versions(a: EvalReport, b: EvalReport) -> dict[str, Any]:
             for r in b.results
             if not r.passed and any(x.case_id == r.case_id and x.passed for x in a.results)
         ],
+    }
+
+
+def run_full_eval_suite(
+    catalog: SkillCatalog | None = None,
+    evals_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Run selection + execution suites; scores reported separately."""
+    from ai_hub_skills.execution_eval import combined_eval_summary, run_all_execution_evals
+
+    cat = catalog or SkillCatalog()
+    selection = run_all_evals(catalog=cat, evals_dir=evals_dir)
+    execution = run_all_execution_evals(catalog=cat, evals_dir=evals_dir)
+    return {
+        "selection_reports": [r.to_dict() for r in selection],
+        "execution_reports": [r.to_dict() for r in execution],
+        "summary": combined_eval_summary(selection, execution),
     }

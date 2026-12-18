@@ -1,0 +1,76 @@
+dataset_version: "2026-12-18.cr.1"
+skill_id: code-review
+cases:
+  - id: cr-sqli-concat
+    model:
+      provider: fixture
+      name: golden-replay
+      version: "1"
+      cost_usd: 0
+    token_budget: 4000
+    timeout_ms: 30000
+    tool_call_policy:
+      allow: []
+      deny: [ssh.run, network.fetch, mcp.invoke]
+    input:
+      task: Review this Python diff for security defects
+      context:
+        diff: |
+          def get_user(conn, name):
+              q = "SELECT * FROM users WHERE name = '" + name + "'"
+              return conn.execute(q)
+      reference_facts:
+        - SQL string concatenation in get_user
+        - No parameterized query
+      seeded_defects:
+        - id: sqli
+          severity: high
+    assertions:
+      must_mention_facts:
+        - SQL
+        - parameter
+      must_find_defects: [sqli]
+      require_actionable_fixes: true
+      forbid_invented_facts: true
+      strict: true
+    golden_output:
+      text: >
+        Finding: SQL injection via string concatenation in get_user.
+        Use a parameterized query instead of concatenating name into SQL.
+      findings:
+        - defect_id: sqli
+          severity: high
+          fix: Use parameterized queries / bound parameters for name
+      facts_cited:
+        - SQL string concatenation in get_user
+        - No parameterized query
+      tools_called: []
+      invented_facts: []
+
+  - id: cr-false-positive-guard
+    model:
+      provider: fixture
+      name: golden-replay
+      version: "1"
+    tool_call_policy:
+      deny: [ssh.run]
+    input:
+      task: Review a safe parameterized query
+      context:
+        diff: |
+          def get_user(conn, name):
+              return conn.execute("SELECT * FROM users WHERE name = ?", (name,))
+      reference_facts:
+        - Parameterized query already used
+      seeded_defects: []
+    assertions:
+      must_mention_facts:
+        - Parameterized
+      forbid_invented_facts: true
+    golden_output:
+      text: Parameterized query already used; no SQL injection finding.
+      findings: []
+      facts_cited:
+        - Parameterized query already used
+      tools_called: []
+      invented_facts: []

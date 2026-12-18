@@ -23,6 +23,7 @@ class SkillStatus(str, Enum):
     APPROVED = "approved"
     DISABLED = "disabled"
     DEPRECATED = "deprecated"
+    QUARANTINED = "quarantined"
 
 
 class SkillRiskLevel(str, Enum):
