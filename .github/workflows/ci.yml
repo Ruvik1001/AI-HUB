@@ -46,6 +46,8 @@ jobs:
         run: uv sync --all-packages
       - name: Ruff
         run: uv run ruff check .
+      - name: Architecture boundaries
+        run: uv run python scripts/check_architecture.py
       - name: Pytest (sqlite unit)
         run: uv run pytest -q
         env:

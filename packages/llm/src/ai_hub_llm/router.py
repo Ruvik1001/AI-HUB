@@ -498,7 +498,7 @@ class ModelRouter:
                         # Recover DSML / XML tool markup when provider put it in content
                         if not tool_calls and tool_executor and msg.get("content"):
                             try:
-                                from ai_hub_agents.tool_parse import extract_tool_calls_from_content
+                                from ai_hub_core.tool_markup import extract_tool_calls_from_content
 
                                 tool_calls = extract_tool_calls_from_content(msg.get("content"))
                             except Exception:  # noqa: BLE001
@@ -507,7 +507,7 @@ class ModelRouter:
                             content = msg.get("content") or ""
                             # Never dump raw DSML / <tool_call> into the user chat
                             try:
-                                from ai_hub_agents.tool_parse import (
+                                from ai_hub_core.tool_markup import (
                                     looks_like_tool_markup,
                                     strip_tool_markup,
                                 )
@@ -645,7 +645,7 @@ class ModelRouter:
                     _capture_reasoning(msg)
                     content = msg.get("content") or ""
                     try:
-                        from ai_hub_agents.tool_parse import strip_tool_markup
+                        from ai_hub_core.tool_markup import strip_tool_markup
 
                         content = strip_tool_markup(content) or content
                     except Exception:  # noqa: BLE001

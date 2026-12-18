@@ -11,6 +11,8 @@ Prior `docs/engineering/CURRENT_STATE.md` is a related inventory; this file is t
 
 **Modular monolith** (uv workspace): one deployable API + worker + bot, shared packages, optional web/extension clients. Extraction of microservices is **not** indicated by current ADRs for size alone.
 
+**Boundaries (Prompt 10):** package `api.py` facades, `ai_hub_core.ports` / adapters, import matrix (`scripts/check_architecture.py`), worker roles via `AIHUB_WORKER_ROLE`, C4 + ADRs under `docs/architecture/`.
+
 ```
 apps/api          FastAPI — primary control plane
 apps/worker       ARQ — durable tasks / recovery cron

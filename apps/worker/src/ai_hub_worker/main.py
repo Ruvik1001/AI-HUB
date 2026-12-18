@@ -307,11 +307,31 @@ async def shutdown(ctx: dict[str, Any]) -> None:
     await SHUTDOWN.drain(timeout_sec=float(os.getenv("AIHUB_WORKER_DRAIN_SEC", "30")))
 
 
-class WorkerSettings:
-    functions = [run_task, extract_memory, recover_stale_tasks]
-    on_startup = startup
-    on_shutdown = shutdown
-    redis_settings = RedisSettings.from_dsn(os.getenv("REDIS_URL", "redis://localhost:6379/0"))
-    cron_jobs = [
-        cron(recover_stale_tasks, minute={0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55}, unique=True),  # type: ignore[arg-type]
-    ]
+def _build_worker_settings() -> type:
+    """Compose ARQ settings for AIHUB_WORKER_ROLE without duplicating handlers."""
+    from ai_hub_worker.roles import cron_enabled, resolve_role, select_functions
+
+    role = resolve_role()
+    selected = select_functions([run_task, extract_memory, recover_stale_tasks], role=role)
+    selected_cron: list = []
+    if cron_enabled(role=role):
+        selected_cron = [
+            cron(
+                recover_stale_tasks,
+                minute={0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55},
+                unique=True,
+            ),  # type: ignore[arg-type]
+        ]
+
+    class WorkerSettings:
+        functions = selected
+        on_startup = startup
+        on_shutdown = shutdown
+        redis_settings = RedisSettings.from_dsn(os.getenv("REDIS_URL", "redis://localhost:6379/0"))
+        cron_jobs = selected_cron
+        worker_role = role
+
+    return WorkerSettings
+
+
+WorkerSettings = _build_worker_settings()
