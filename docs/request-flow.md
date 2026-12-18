@@ -57,6 +57,10 @@ Current on-disk skills (examples): `coding_craft`, `codebase_nav`, `document_wri
 
 Operator Mode (owner/ops) forces Agent-like tool policy and can add structured SSH tools; it does not invent a separate pipeline.
 
+## MCP (honest status)
+
+MCP is **not** part of the chat tool loop today. There is a separate Hub API + Web **Tools** page (`/mcp`): register servers, grants, `POST /api/v1/mcp/invoke`. Runtime is **experimental**: without `config.enabled_runtime=true` + `command`/`args`, invoke returns honest `unimplemented`. Policy knows `mcp.*` names, but the LLM in `chat.py` does not get MCP tool specs yet — PC work goes through VS Code `local_*` bridge, not an MCP filesystem sidecar.
+
 ## Where to look in the repo
 
 ```

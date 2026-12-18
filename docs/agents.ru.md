@@ -6,7 +6,7 @@
 |---|---|---|
 | **Ask** | Ответы; read-only tools | nano / cheap |
 | **Plan** | Исследование + план; без apply | cheap → сильнее для финала |
-| **Agent** | Исполнение: правки, MCP, tools | по агенту |
+| **Agent** | Исполнение: правки, Hub tools (`local_*`, docs, …) | по агенту |
 | **Debug** | Гипотезы → repro → минимальный фикс | cheap + standard |
 | **Multitask** | Durable Task + параллельная работа | per-task |
 

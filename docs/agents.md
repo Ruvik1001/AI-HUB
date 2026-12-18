@@ -6,7 +6,7 @@
 |---|---|---|
 | **Ask** | Answers; read-only tools | nano / cheap |
 | **Plan** | Research + plan; no apply | cheap → stronger for final |
-| **Agent** | Execute: edits, MCP, tools | per agent |
+| **Agent** | Execute: edits, Hub tools (`local_*`, docs, …) | per agent |
 | **Debug** | Hypotheses → repro → minimal fix | cheap + standard |
 | **Multitask** | Durable Task + parallel-friendly work | per-task policy |
 

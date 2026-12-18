@@ -57,6 +57,10 @@ flowchart TD
 
 Operator Mode не отдельный пайплайн: усиливает tool-политику и может добавить structured SSH.
 
+## MCP (честный статус)
+
+В chat-цикл MCP **не встроен**. Есть отдельный API + Web-страница **Tools** (`/mcp`): регистрация серверов, grants, `POST /api/v1/mcp/invoke`. Runtime **experimental**: без `config.enabled_runtime=true` + `command`/`args` invoke честно отвечает `unimplemented`. Policy знает имена `mcp.*`, но LLM в `chat.py` MCP tool specs пока не получает — работа с ПК идёт через VS Code `local_*`, не через MCP filesystem sidecar.
+
 ## Куда смотреть в репо
 
 ```

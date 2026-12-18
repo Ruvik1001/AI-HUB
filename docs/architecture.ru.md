@@ -26,7 +26,7 @@ flowchart TB
     litellm[LiteLLM_Gateway]
     pg[(PostgreSQL_pgvector)]
     redis[(Redis)]
-    mcp[MCP_sidecars]
+    mcp[MCP_manager_experimental]
   end
 
   factory -->|"install.sh / ansible"| instance
@@ -65,7 +65,7 @@ flowchart TB
 | `core` | config, db, auth, tenancy, audit |
 | `llm` | клиент моделей, tiers, бюджеты, usage |
 | `memory` | memory + Working Profile |
-| `mcp_manager` | catalog, grants, invoke |
+| `mcp_manager` | API servers/grants/invoke; STDIO runtime opt-in (`experimental`) |
 | `skills` / `agents` | каталоги, tools, playbooks |
 | `projects` / `tasks` | проекты + FSM задач |
 | `channels` | continuum Web ↔ Telegram ↔ VS Code |
