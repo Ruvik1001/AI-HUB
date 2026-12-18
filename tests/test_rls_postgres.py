@@ -69,6 +69,11 @@ async def admin_factory():
 @pytest.mark.asyncio
 async def test_policy_sql_is_fail_closed(admin_factory):
     async with admin_factory() as session:
+        exists = (
+            await session.execute(text("SELECT to_regclass('public.projects')"))
+        ).scalar_one()
+        if exists is None:
+            pytest.skip("projects table missing — apply alembic upgrade first")
         row = await session.execute(
             text(
                 """

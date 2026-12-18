@@ -49,12 +49,14 @@ jobs:
       - name: Architecture boundaries
         run: uv run python scripts/check_architecture.py
       - name: Pytest (sqlite unit)
-        run: uv run pytest -q
+        run: uv run pytest -q -m "not postgres and not libreoffice"
         env:
           LLM_MOCK: "1"
           AIHUB_APPROVALS_MEMORY: "1"
           AIHUB_SKIP_ARQ: "1"
           AIHUB_ALLOW_INLINE_TASKS: "1"
+          DATABASE_URL: "sqlite+aiosqlite://"
+
       - name: Alembic upgrade
         run: uv run python -c "from ai_hub_core.migrate import upgrade_head; upgrade_head('postgresql+asyncpg://aihub:aihub@localhost:5432/aihub')"
         env:
