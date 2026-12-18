@@ -36,7 +36,7 @@ cd apps/web && npm install && npm run lint
 ## Обсуждения
 
 - **GitHub Discussions** — дизайн, RFC, вопросы «а стоит ли…?»
-- **Issues** — конкретные баги и принятые задачи (или записи в `docs/audit/`)
+- **Issues** — конкретные баги и принятые задачи
 - Уязвимости — только private advisory / контакт maintainers, без публичных деталей эксплойта
 
 ## Коммиты
@@ -45,7 +45,7 @@ cd apps/web && npm install && npm run lint
 
 ## Документация
 
-Docs — в `docs/`. Русские зеркала: `README.ru.md`, этот файл. Диаграммы Mermaid в Markdown; ассеты — в `docs/assets/`. Полный индекс: [README.md](README.md#documentation-index).
+Docs — в `docs/` парами: EN `*.md`, RU `*.ru.md`. Корневые зеркала: `README.ru.md`, этот файл. Mermaid в Markdown; ассеты — `docs/assets/`. Индекс: [README.md](README.md#documentation).
 
 ## Поведение
 

@@ -36,7 +36,7 @@ cd apps/web && npm install && npm run lint
 ## Discussions
 
 - Use **GitHub Discussions** for design questions, RFCs, and “should we…?” threads
-- Use **Issues** for concrete bugs and accepted work items (or registry entries under `docs/audit/`)
+- Use **Issues** for concrete bugs and accepted work items
 - Security vulnerabilities: private advisory / maintainer contact — never public exploit detail
 
 ## Commit style
@@ -45,7 +45,7 @@ Short, imperative messages focused on *why*. Example: `feat(api): hard-stop chat
 
 ## Docs
 
-User-facing and engineering docs live in `docs/`. Russian mirrors: `README.ru.md`, `CONTRIBUTING.ru.md`. Keep Mermaid in Markdown; regenerate assets under `docs/assets/` when diagrams change. The full doc index is in [README.md](README.md#documentation-index).
+Product docs live in `docs/` as bilingual pairs: English `*.md`, Russian `*.ru.md`. Root mirrors: `README.ru.md`, `CONTRIBUTING.ru.md`. Keep Mermaid in Markdown; assets under `docs/assets/`. Index: [README.md](README.md#documentation).
 
 ## Code of conduct
 
