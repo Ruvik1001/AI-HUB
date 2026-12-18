@@ -32,10 +32,14 @@ def _with_pg_advisory_lock(database_url: str | None, fn) -> None:
     if "postgresql" not in url and "postgres" not in url:
         fn()
         return
-    # Sync URL for psycopg/sqlalchemy sync engine used by Alembic
-    sync_url = url.replace("postgresql+asyncpg://", "postgresql://").replace(
-        "postgres+asyncpg://", "postgresql://"
+    # Sync URL for SQLAlchemy advisory lock (psycopg3 dialect; Alembic itself may stay asyncpg)
+    sync_url = url.replace("postgresql+asyncpg://", "postgresql+psycopg://").replace(
+        "postgres+asyncpg://", "postgresql+psycopg://"
     )
+    if sync_url.startswith("postgresql://"):
+        sync_url = "postgresql+psycopg://" + sync_url.removeprefix("postgresql://")
+    elif sync_url.startswith("postgres://"):
+        sync_url = "postgresql+psycopg://" + sync_url.removeprefix("postgres://")
     from sqlalchemy import create_engine, text
 
     engine = create_engine(sync_url, pool_pre_ping=True)
