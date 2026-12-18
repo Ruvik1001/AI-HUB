@@ -46,16 +46,16 @@ curl -s http://localhost:8000/health
 
 ## Документация
 
-Полная таблица EN/RU — в [README.md](README.md#documentation). Кратко:
+Полная таблица EN/RU — в [README.md](README.md#documentation). У каждого `docs/**/*.md` есть соседний `*.ru.md` (`python scripts/check_docs_ru.py`). Кратко:
 
-- [Матрица фич](docs/features.ru.md) · [API](docs/api.ru.md) · [Демо](docs/demo/README.md)
+- [Матрица фич](docs/features.ru.md) · [API](docs/api.ru.md) · [Демо](docs/demo/README.ru.md)
 - [Архитектура](docs/architecture.ru.md) · [Деплой](docs/deploy.ru.md) · [Локальный запуск](docs/local-run.ru.md)
 - [Как пользоваться](docs/how-to-use.ru.md) · [Стоимость](docs/cost.ru.md) · [Privacy](docs/privacy.ru.md)
 - [Агенты и skills](docs/agents.ru.md) · [Artifact Factory](docs/artifacts.ru.md) · [Integrations](docs/integrations.ru.md) · [Ops / инциденты](docs/ops.ru.md) · [VS Code extension](docs/vscode-extension.ru.md)
-- [SECURITY.md](SECURITY.md) · [CHANGELOG](CHANGELOG.md) · [Launch drafts](docs/launch/)
+- [SECURITY.ru.md](SECURITY.ru.md) · [CHANGELOG](CHANGELOG.md) · [Launch](docs/launch/habr-architecture.ru.md)
 - [Как проходит запрос](docs/request-flow.ru.md)
 - [Роадмап](docs/roadmap.ru.md) · [Безопасность](docs/security.ru.md) · [Эксплуатация](docs/operations.ru.md)
-- [Engineering audit (EN)](docs/engineering/CURRENT_STATE.md) · [roadmap](docs/engineering/IMPLEMENTATION_ROADMAP.md)
+- [RC / hardening](docs/releases/RELEASE_CANDIDATE_REPORT.ru.md) · [Engineering](docs/engineering/CURRENT_STATE.ru.md)
 - [Участие](CONTRIBUTING.ru.md)
 
 ## Участие

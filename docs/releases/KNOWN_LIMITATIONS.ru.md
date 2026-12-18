@@ -1,0 +1,51 @@
+# Известные ограничения — RC 2026-12-18
+
+Честные ограничения для пилотов и маркетинга. Статусы функций в [docs/features.ru.md](../features.ru.md) по-прежнему действуют (`beta` / `experimental`).
+
+## Platform
+
+| Область | Ограничение |
+|------|------------|
+| Multi-hub на одном Postgres | RLS может fail-open, если GUC `app.hub_id` не задан — используйте выделенную БД на hub |
+| MCP | Пути STDIO/HTTP — **beta**; OAuth MCP remote lifecycle не принят E2E |
+| Artifact visual QA | Структурный/golden path в CI; визуальный LibreOffice опционален/пропускается |
+| Skills | Execution evals есть в suite; не гарантия качества live chat tool steering |
+| Integrations | План GitHub→PR «isolated exec» для части handlers может оставаться echo/metadata — не заявляйте полный coding agent GA |
+| Ops incidents | In-memory/sim paths сильны; durability при multi-process нужен staging chaos |
+| LLM quality | Доказательства по умолчанию на mocks; cost/quality реального провайдера не оцениваются |
+| Scale | Multi-node soak **не** в CI |
+| Auto-migrate | Production должен держать `AIHUB_AUTO_MIGRATE=0`; migrate job один раз на релиз |
+
+## AI-HUB IDE
+
+| Область | Ограничение |
+|------|------------|
+| Заявленные платформы | Только **linux-x64** и **windows-x64 overlay-packages** |
+| Окно Electron IDE / installers | **Не заявлены**; локальная сборка Electron исторически блокировалась (Node pin) |
+| macOS / ARM | Не заявлены |
+| Канал обновлений `stable` | Требуется ключ подписи; иначе только unsigned-preview |
+| Публикация Open VSX | Workflow описан; пакет **не** опубликован в этом RC |
+| Marketplace | Никогда не использовать — только Open VSX или bundled |
+| Branding | Независимая дистрибуция Code-OSS; не Visual Studio Code / Microsoft |
+
+## Документация / процесс
+
+| Область | Ограничение |
+|------|------------|
+| E2E сценарии 1–10 | Исторический FINAL_ACCEPTANCE: 0 полных PASS — не противоречить |
+| Staging / prod digests | Процедуры написаны; этот RC не продвигал digests |
+| Backup SLA | Скрипты есть; drill не выполнен |
+
+## Допустимые заявления для пилота
+
+- «Self-hosted пилот AI-HUB Platform (`0.2.0-pilot`) с зелёным автоматическим unit/integration suite.»
+- «IDE overlay AI-HUB собирается на закреплённом Code-OSS 1.107.1 с конфигурацией галереи Open VSX.»
+- «MCP и skills доступны при beta trust/grant policies.»
+
+## Запрещённые заявления (до смены доказательств)
+
+- Enterprise multi-tenant SaaS ready
+- MCP / visual QA / coding-agent **GA**
+- Подписанные stable IDE installers для всех ОС
+- Доказанные RPO/RTO без restore drill
+- Любой Microsoft Marketplace или торговая марка VS Code как собственный бренд

@@ -1,0 +1,5 @@
+# ADR-008: Граница sandbox для MCP STDIO
+
+- **Контекст:** Prompt 04 / baseline R-05, R-17. Один allowlist исполняемых файлов не изолирует недоверенные MCP STDIO серверы от файлов хоста, секретов, сети и пространства имён процессов.
+- **Решение:** Ввести интерфейс адаптера sandbox, независимый от `McpManager`. В продакшене STDIO запускается только через container runtime (`DockerSandboxAdapter`) с зафиксированными digest, очищенным env, лимитами ресурсов, network-none по умолчанию и поведением fail-closed (без fallback на хост). Выполнение на хосте — явный профиль `trusted_local_dev`, требующий `AIHUB_EXECUTION_PROFILE=dev|test` и `AIHUB_MCP_STDIO_TRUSTED_HOST=1`.
+- **Последствия:** Операторам нужно собирать/тянуть/сканировать образы MCP и задать `sandbox.image@sha256:…` перед включением runtime. Локальные демо нуждаются в флаге trusted-host. Approval обязателен для production STDIO invoke.

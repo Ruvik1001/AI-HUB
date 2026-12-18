@@ -93,7 +93,7 @@ Details: [docs/deploy.md](docs/deploy.md), [docs/operations.md](docs/operations.
 | Vulnerability reporting | [SECURITY.md](SECURITY.md) | — |
 | Operations | [docs/operations.md](docs/operations.md) | [docs/operations.ru.md](docs/operations.ru.md) |
 | Engineering audit | [docs/engineering/CURRENT_STATE.md](docs/engineering/CURRENT_STATE.md) | — |
-| Release candidate (Prompt 15) | [docs/releases/RELEASE_CANDIDATE_REPORT.md](docs/releases/RELEASE_CANDIDATE_REPORT.md) | — |
+| Release candidate (Prompt 15) | [docs/releases/RELEASE_CANDIDATE_REPORT.md](docs/releases/RELEASE_CANDIDATE_REPORT.md) | [docs/releases/RELEASE_CANDIDATE_REPORT.ru.md](docs/releases/RELEASE_CANDIDATE_REPORT.ru.md) |
 | Final acceptance (E2E scorecard) | [docs/engineering/FINAL_ACCEPTANCE.md](docs/engineering/FINAL_ACCEPTANCE.md) | — |
 | Release / maintainers | [docs/engineering/RELEASE.md](docs/engineering/RELEASE.md) | — |
 | Changelog | [CHANGELOG.md](CHANGELOG.md) | — |
