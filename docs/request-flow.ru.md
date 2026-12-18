@@ -57,9 +57,14 @@ flowchart TD
 
 Operator Mode не отдельный пайплайн: усиливает tool-политику и может добавить structured SSH.
 
-## MCP (честный статус)
+## MCP (SDK v2 в чате при grant)
 
-В chat-цикл MCP **не встроен**. Есть отдельный API + Web-страница **Tools** (`/mcp`): регистрация серверов, grants, `POST /api/v1/mcp/invoke`. Runtime **experimental**: без `config.enabled_runtime=true` + `command`/`args` invoke честно отвечает `unimplemented`. Policy знает имена `mcp.*`, но LLM в `chat.py` MCP tool specs пока не получает — работа с ПК идёт через VS Code `local_*`, не через MCP filesystem sidecar.
+- Официальный **MCP Python SDK** `mcp>=2.3,<3` (`packages/mcp_manager`).
+- Транспорты: `memory` (фикстуры/тесты), `stdio` (allowlist + `enabled_runtime`), Streamable HTTP, legacy SSE.
+- После **discover** + **grant** инструменты попадают в тот же `tools` массив ModelRouter (`mcp.<server>.<tool>`).
+- Сервер заново проверяет grants на каждый вызов; deny важнее allow; в Ask — только read-risk MCP.
+- Ручной `POST /api/v1/mcp/invoke` остаётся для admin/debug.
+- ПК по-прежнему через VS Code `local_*`.
 
 ## Куда смотреть в репо
 

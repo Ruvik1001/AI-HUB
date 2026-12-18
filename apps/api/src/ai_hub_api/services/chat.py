@@ -754,7 +754,10 @@ async def chat(
     pending_memory_saves: list[dict] = []
     deck_gate = {"creates": 0, "fetches": 0, "docs": 0}
 
-    def _tool_exec(name: str, args: dict) -> dict:
+    # MCP tools granted for this turn (namespaced ids) — filled below before tool loop
+    mcp_granted_ids: list[str] = []
+
+    async def _tool_exec(name: str, args: dict) -> dict:
         call_args = dict(args or {})
         if name in {"web_fetch", "http_request"}:
             deck_gate["fetches"] += 1
@@ -781,6 +784,42 @@ async def chat(
                 }
             )
             return {"ok": True, "queued": True, "note": "will persist after turn"}
+        if name.startswith("mcp."):
+            from ai_hub_agents.policy_engine import Decision, PolicyRequest, evaluate
+            from ai_hub_mcp_manager.errors import McpInvokeDenied
+            from ai_hub_mcp_manager.manager import McpManager
+
+            role_s = ctx.role.value if hasattr(ctx.role, "value") else str(ctx.role)
+            pol = evaluate(
+                PolicyRequest(
+                    hub_id=ctx.hub_id,
+                    user_id=str(ctx.user.id),
+                    role=role_s,
+                    tool=name,
+                    granted_tools=mcp_granted_ids,
+                )
+            )
+            if pol.decision == Decision.DENY:
+                return {
+                    "ok": False,
+                    "error": "policy_denied",
+                    "reason": pol.reason,
+                    "category": pol.category,
+                }
+            # Re-check grants on server immediately before invoke
+            mgr = McpManager(session, ctx.hub_id)
+            try:
+                inv = await mgr.invoke_namespaced(
+                    tool_id=name,
+                    arguments=call_args,
+                    user_id=ctx.user.id,
+                    role=role_s,
+                )
+            except McpInvokeDenied as exc:
+                return {"ok": False, "error": "mcp_denied", "message": str(exc)}
+            out = dict(inv.output or {})
+            out.setdefault("ok", inv.ok)
+            return out
         if (name == "ssh_run" or name.startswith("ssh_")) and not operator_on:
             return {
                 "ok": False,
@@ -800,6 +839,7 @@ async def chat(
             abort_check=lambda: HUB_CONTROL.is_aborted(active.id),
             role=ctx.role.value if hasattr(ctx.role, "value") else str(ctx.role),
             operator_mode=operator_on,
+            granted_tools=mcp_granted_ids,
         )
         if (
             _is_deck
@@ -858,6 +898,25 @@ async def chat(
     ]
     if operator_on:
         tools_full.extend(SSH_TOOL_SPECS)
+
+    # Dynamic MCP tools (granted only) — same OpenAI tools path as native
+    try:
+        from ai_hub_core.tool_registry import RiskClass
+        from ai_hub_mcp_manager.manager import McpManager
+
+        _role = ctx.role.value if hasattr(ctx.role, "value") else str(ctx.role)
+        _mcp_mgr = McpManager(session, ctx.hub_id)
+        _mcp_specs = await _mcp_mgr.tool_specs_for_user(
+            user_id=ctx.user.id,
+            role=_role,
+            limit=24,
+        )
+        if mode == "ask":
+            _mcp_specs = [s for s in _mcp_specs if s.risk == RiskClass.READ]
+        mcp_granted_ids[:] = [s.id for s in _mcp_specs]
+        tools_full.extend(s.to_openai() for s in _mcp_specs)
+    except Exception:  # noqa: BLE001 — MCP must not break chat
+        mcp_granted_ids.clear()
 
     tools_fast = filter_tool_specs(
         tools_full, {"web_fetch", "http_request", "hub_file_read", "memory_save"}

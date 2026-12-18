@@ -201,6 +201,9 @@ class McpServer(Base):
     transport: Mapped[str] = mapped_column(String(32), default="stdio")
     config: Mapped[dict] = mapped_column(JSON, default=dict)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Optional (Alembic 0003 on Postgres); discovery cache also in config JSON
+    status: Mapped[str] = mapped_column(String(32), default="unknown")
+    protocol_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 class McpGrant(Base):
@@ -211,6 +214,7 @@ class McpGrant(Base):
     server_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("mcp_servers.id"))
     role: Mapped[str | None] = mapped_column(String(32), nullable=True)
     user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    project_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
     tool_allow: Mapped[list] = mapped_column(JSON, default=list)
     tool_deny: Mapped[list] = mapped_column(JSON, default=list)
 

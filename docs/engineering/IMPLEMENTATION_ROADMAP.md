@@ -26,7 +26,7 @@ Phases depend on prior gates. Priority mirrors audit P0–P3.
 | ID | Work | Depends | Exit criteria |
 |----|------|---------|---------------|
 | P1.1 | Tool Execution Plane skeleton (registry + risk + audit) wrapping existing native tools | P0.2 | Native tools registered; chat uses registry without behavior change |
-| P1.2 | MCP: SDK evaluation ADR → session runtime → tools/list → grant-filtered inject into chat | P1.1, ADR-003 | One reference STDIO server callable from Agent mode under grant |
+| P1.2 | MCP SDK v2 + chat inject (memory/stdio/http) | ADR-003 | **Landed baseline:** discover→grant→chat tool call (see `tests/test_mcp_chat_loop.py`); remaining: long-lived session pool, OAuth 2.1 UX, sandbox worker |
 | P1.3 | Split `doc_tool` renderers; typed slide/doc schema; keep gates | P0.2 | Unit tests per format; no behavior regression on md/csv |
 | P1.4 | Artifact preview QA (minimal): pptx unzip structure checks + optional PDF later | P1.3 | Fail gate on empty slides / missing relationships |
 | P1.5 | VS Code: extract webview assets; Markdown sanitize; sync EXT_VERSION | P0.3 | Sidebar renders fenced code; version single-sourced |

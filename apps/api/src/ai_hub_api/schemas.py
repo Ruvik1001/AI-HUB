@@ -180,9 +180,16 @@ class McpRegister(BaseModel):
     config: dict[str, Any] = Field(default_factory=dict)
 
 
+class McpServerUpdate(BaseModel):
+    name: str | None = None
+    enabled: bool | None = None
+    config: dict[str, Any] | None = None
+
+
 class McpGrantIn(BaseModel):
     server_id: uuid.UUID
     role: str | None = None
+    user_id: uuid.UUID | None = None
     tool_allow: list[str] = Field(default_factory=lambda: ["*"])
     tool_deny: list[str] = Field(default_factory=list)
 

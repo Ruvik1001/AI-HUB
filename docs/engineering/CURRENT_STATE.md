@@ -76,20 +76,19 @@ Status labels: `implemented` | `partial` | `experimental` | `stub/unimplemented`
 | Operator structured SSH | **implemented** | `ssh_tool.py`, tests |
 | Coding Docker sandbox | **experimental** | `sandbox.py`, off by default |
 
-### 3.4 MCP
+### 3.4 MCP (updated 2026-12-18)
 
 | Capability | Status | Evidence |
 |------------|--------|----------|
-| Templates / register / grants / invoke API | **partial** | `mcp_manager/manager.py`, `routers/mcp.py` |
-| STDIO runtime | **experimental** | requires `enabled_runtime` + command/args; else honest `unimplemented` |
-| Official MCP Python SDK | **not present** | `import mcp` → False; hand-rolled `stdio_runtime.py` |
-| tools/list discovery HTTP | **stub** | `list_tools` on session unused |
-| Long-lived MCP sessions | **stub/unimplemented** | process per invoke |
-| HTTP/SSE transports | **stub/unimplemented** | transport field unused for runtime |
-| MCP tools in chat LLM `tools` array | **documented-only / not wired** | no `McpManager` in `chat.py` |
-| Worker → MCP | **documented-only** | architecture diagram; no worker import |
-| Web Tools page | **partial** | list servers/templates; no invoke UI |
-| Agent `mcp_grants` field | **stub** | catalog field unused by chat |
+| Official MCP Python SDK | **implemented** | `mcp>=2.3,<3` in `mcp_manager`; `sdk_runtime.py` |
+| Templates / register / grants / discover / invoke | **implemented** | `manager.py`, `routers/mcp.py` |
+| Memory fixture transport | **implemented** | `fixtures.echo_server`; E2E `tests/test_mcp_chat_loop.py` |
+| STDIO (allowlisted) | **partial** | `enabled_runtime` + `stdio_policy`; per-call Client (no pool yet) |
+| Streamable HTTP / SSE | **partial** | SDK path + SSRF policy; OAuth UI not done |
+| MCP tools in chat LLM `tools` array | **implemented** | `chat.py` merges granted `ToolSpec.to_openai()` |
+| Long-lived session pool / worker sandbox | **partial / next** | reconnect-on-each-call; no Docker sandbox yet |
+| Web Tools admin | **partial** | discover/grant/enable/delete + catalog |
+| Agent `mcp_grants` YAML field | **stub** | still unused; Hub grants DB is SoT |
 
 ### 3.5 Skills / agents / phase planner
 

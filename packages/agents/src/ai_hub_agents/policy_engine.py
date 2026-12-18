@@ -78,11 +78,11 @@ def evaluate(req: PolicyRequest) -> PolicyResult:
     if not tool:
         return PolicyResult(Decision.DENY, "unknown", "missing_tool")
 
-    # MCP tools use mcp.<name> — require grant list
+    # MCP tools use mcp.<server>.<tool> — require grant list (full id, bare name, or *)
     if tool.startswith("mcp."):
         grants = req.granted_tools or []
-        short = tool.split(".", 1)[-1]
-        if short not in grants and "*" not in grants:
+        bare = tool.rsplit(".", 1)[-1]
+        if tool not in grants and bare not in grants and "*" not in grants:
             return PolicyResult(Decision.DENY, "privileged", "mcp_grant_missing")
         if role == "viewer":
             return PolicyResult(Decision.DENY, "privileged", "viewer_denied")

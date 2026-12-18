@@ -105,5 +105,5 @@ async def test_health_exposes_honesty_flags(client):
     body = r.json()
     assert body["status"] in {"ok", "degraded"}
     assert body.get("worker_task_execution") == "arq_run_task"
-    assert body.get("mcp_invoke") in {"stub", "stdio_when_enabled"}
+    assert body.get("mcp_invoke") in {"stub", "stdio_when_enabled", "sdk_v2_chat_when_granted"}
     assert "checks" in body

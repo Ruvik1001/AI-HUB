@@ -69,6 +69,6 @@ async def health() -> dict[str, Any]:
         "hub_id": settings.hub_id,
         "checks": {"db": db_msg, "redis": redis_msg},
         "worker_task_execution": "arq_run_task",
-        "mcp_invoke": "stdio_when_enabled",
+        "mcp_invoke": "sdk_v2_chat_when_granted",
         "indexer": "clone_analyze_allowlisted",
     }

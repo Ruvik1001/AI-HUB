@@ -339,6 +339,48 @@ class ModelRouter:
         chain = self._provider_chain(resolved, operator_mode=operator_mode)
         if self.mock or not chain:
             _check_abort()
+            # Optional mock tool loop for CI: message contains [[tool:name|{json}]]
+            mock_trace: list[dict] = []
+            if tools and tool_executor:
+                import json as _json
+                import re as _re
+
+                last_user = next(
+                    (m.get("content") for m in reversed(full_messages) if m.get("role") == "user"),
+                    "",
+                )
+                text = last_user if isinstance(last_user, str) else str(last_user)
+                m = _re.search(r"\[\[tool:([a-zA-Z0-9_.-]+)\|(\{.*?\})\]\]", text, _re.DOTALL)
+                if m:
+                    tname, targs_raw = m.group(1), m.group(2)
+                    try:
+                        targs = _json.loads(targs_raw)
+                    except _json.JSONDecodeError:
+                        targs = {}
+                    if asyncio.iscoroutinefunction(tool_executor):
+                        tres = await tool_executor(tname, targs if isinstance(targs, dict) else {})
+                    else:
+                        tres = await asyncio.to_thread(
+                            tool_executor, tname, targs if isinstance(targs, dict) else {}
+                        )
+                    mock_trace.append({"tool": tname, "ok": bool((tres or {}).get("ok", True)), "args": tname})
+                    reply = (
+                        f"[mock:{resolved.value}/{session_mode}] tool={tname} "
+                        f"result={_json.dumps(tres, ensure_ascii=False, default=str)[:2000]}"
+                    )
+                    pt, ct = max(len(str(full_messages)) // 4, 1), max(len(reply) // 4, 1)
+                    return ChatResult(
+                        content=reply,
+                        model=TIER_MODELS[resolved],
+                        tier=resolved,
+                        prompt_tokens=pt,
+                        completion_tokens=ct,
+                        cost_usd=self.estimate_cost(resolved, pt, ct),
+                        mocked=True,
+                        provider="mock",
+                        thinking_level=think,
+                        tool_trace=mock_trace,
+                    )
             reply = self._mock_reply(full_messages, resolved, session_mode)
             pt, ct = max(len(str(full_messages)) // 4, 1), max(len(reply) // 4, 1)
             return ChatResult(
@@ -537,18 +579,20 @@ class ModelRouter:
                             else:
                                 batches.append([item])
 
+                        async def _run_one(name: str, args: dict):
+                            if asyncio.iscoroutinefunction(tool_executor):
+                                return await tool_executor(name, args)
+                            return await asyncio.to_thread(tool_executor, name, args)
+
                         for batch in batches:
                             _check_abort()
                             if len(batch) == 1:
                                 name, args, tid = batch[0]
-                                result = await asyncio.to_thread(tool_executor, name, args)
+                                result = await _run_one(name, args)
                                 results = [(name, args, tid, result)]
                             else:
                                 gathered = await asyncio.gather(
-                                    *[
-                                        asyncio.to_thread(tool_executor, name, args)
-                                        for name, args, _tid in batch
-                                    ]
+                                    *[_run_one(name, args) for name, args, _tid in batch]
                                 )
                                 results = [
                                     (name, args, tid, result)

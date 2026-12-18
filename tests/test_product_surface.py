@@ -56,7 +56,7 @@ async def test_capabilities_and_dashboard(client):
     caps = await client.get("/api/v1/product/capabilities", headers=h)
     assert caps.status_code == 200, caps.text
     body = caps.json()
-    assert body["features"]["mcp"]["status"] == "experimental"
+    assert body["features"]["mcp"]["status"] == "beta"
     assert body["features"]["usage"]["status"] == "ready"
     assert "chat" in body["features"]
 

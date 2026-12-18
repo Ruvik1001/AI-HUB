@@ -52,7 +52,11 @@ async def product_capabilities(
             ),
             "projects": _cap("beta", label="Projects", detail="Indexer is structure-level"),
             "indexer": _cap("beta", label="Indexer", detail="Allowlisted clone + structure; no AST"),
-            "mcp": _cap("experimental", label="MCP", detail="STDIO only when enabled_runtime"),
+            "mcp": _cap(
+                "beta",
+                label="MCP",
+                detail="SDK v2 in chat tool loop when granted; STDIO/HTTP/memory",
+            ),
             "sandbox": _cap(
                 "experimental" if sandbox.enabled else "disabled",
                 label="Coding Sandbox",

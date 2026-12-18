@@ -16,3 +16,5 @@ features:
   voice: false
   operator_mode: true
   vscode_bridge: true
+  # MCP: enable servers via Web /mcp (memory/stdio/http). Grants required for chat tools.
+  mcp: true
