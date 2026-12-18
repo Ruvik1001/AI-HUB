@@ -77,6 +77,7 @@ Details: [docs/deploy.md](docs/deploy.md), [docs/operations.md](docs/operations.
 | Roadmap | [docs/roadmap.md](docs/roadmap.md) | [docs/roadmap.ru.md](docs/roadmap.ru.md) |
 | Security | [docs/security.md](docs/security.md) | [docs/security.ru.md](docs/security.ru.md) |
 | Operations | [docs/operations.md](docs/operations.md) | [docs/operations.ru.md](docs/operations.ru.md) |
+| Engineering audit | [docs/engineering/CURRENT_STATE.md](docs/engineering/CURRENT_STATE.md) | — |
 | Contributing | [CONTRIBUTING.md](CONTRIBUTING.md) | [CONTRIBUTING.ru.md](CONTRIBUTING.ru.md) |
 | Code of conduct | [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | — |
 | License | [LICENSE](LICENSE) | — |

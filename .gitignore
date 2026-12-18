@@ -50,6 +50,7 @@ agent-transcripts/
 
 # Data & logs
 data/
+tmp/
 *.log
 *.sqlite
 *.db

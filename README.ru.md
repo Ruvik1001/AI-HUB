@@ -47,6 +47,7 @@ curl http://localhost:8000/health
 - [Как пользоваться](docs/how-to-use.ru.md) · [Стоимость](docs/cost.ru.md) · [Privacy](docs/privacy.ru.md)
 - [Агенты и skills](docs/agents.ru.md) · [Как проходит запрос](docs/request-flow.ru.md)
 - [Роадмап](docs/roadmap.ru.md) · [Безопасность](docs/security.ru.md) · [Эксплуатация](docs/operations.ru.md)
+- [Engineering audit (EN)](docs/engineering/CURRENT_STATE.md) · [roadmap](docs/engineering/IMPLEMENTATION_ROADMAP.md)
 - [Участие](CONTRIBUTING.ru.md)
 
 ## Участие
