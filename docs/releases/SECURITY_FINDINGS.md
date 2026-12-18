@@ -23,13 +23,12 @@ No **Critical exploitable authz bypass** was demonstrated in the unit/integratio
 
 | Field | Value |
 |-------|--------|
-| Severity | **High**; **Critical** if multiple hubs share one Postgres |
-| Evidence | Alembic `0002` policy allows NULL GUC; worker sessions may omit GUC ([RISK_REGISTER R-03](../audit/RISK_REGISTER.md)) |
-| Tests | App tenancy: `tests/test_tenancy_leak.py` **PASS**; Postgres RLS on/off **NOT RUN** |
-| Mitigation (beta) | **Dedicated database (or cluster) per hub**; never co-locate hubs on one PG without fail-closed RLS |
+| Severity | **High** (was Critical on shared PG) — **mitigated in code** via migration `0008` + `aihub_app` |
+| Evidence | Fail-closed policy + worker/API `set_hub_rls`; runtime role NOSUPERUSER; tests `test_rls_*` |
+| Residual | Existing installs must upgrade + switch `DATABASE_URL` to `aihub_app`; superuser `aihub` still bypasses if used by mistake |
 | Owner | Platform data / security |
-| Deadline | Before multi-hub shared-DB or `READY_FOR_INTERNAL_PRODUCTION` |
-| Risk acceptance | **Accepted for limited beta** under dedicated-DB constraint only |
+| Deadline | Immediate for any shared-DB deploy |
+| Risk acceptance | Residual misconfig risk only |
 
 ## SF-02 — STDIO MCP host execution
 

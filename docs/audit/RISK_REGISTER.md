@@ -62,16 +62,16 @@ Likelihood / Impact: H / M / L
 
 | Field | Value |
 |-------|--------|
-| Status | **CONFIRMED** (code) |
-| Severity | P0 (shared multi-hub Postgres) / P2 (dedicated DB per hub) |
-| Likelihood | M (depends on deploy topology) |
-| Impact | H (cross-hub row visibility if GUC missing) |
-| Evidence | `0002_rls_hub_isolation.py` policy `OR current_setting(...) IS NULL`; `_set_hub_rls` only in `deps.get_current_user`; worker `run_task` uses raw sessions without GUC |
-| Owner/module | `alembic/0002`, `deps.py`, `ai_hub_worker.main` |
-| Remediation | Fail-closed policy (no NULL bypass); set GUC on every DB session including worker; integration test on Postgres |
-| Test needed | Yes — Postgres-only |
-| Release blocker | **Yes** if multiple hubs share one Postgres |
-| Next prompt | `02` / `08` |
+| Status | **ALREADY_FIXED** (hardening 2026-12-18) — residual: operators must use `aihub_app` |
+| Severity | P1 residual misconfig |
+| Likelihood | L after `0008` + compose URL switch |
+| Impact | H if still connecting as superuser `aihub` |
+| Evidence | `0008_rls_fail_closed.py`; `ai_hub_core.rls`; worker/API set GUC; `tests/test_rls_postgres.py` |
+| Owner/module | `alembic/0008`, `rls.py`, `deps.py`, `ai_hub_worker.main` |
+| Remediation | Done in-tree; migrate existing DBs; never point runtime at superuser |
+| Test needed | CI Postgres RLS suite |
+| Release blocker | Only if `DATABASE_URL` still uses bypass role |
+| Next prompt | — |
 
 ### R-04 — MCP HTTP DNS rebinding / redirect bypass
 

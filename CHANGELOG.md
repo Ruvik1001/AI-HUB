@@ -6,8 +6,14 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Security
+
+- PostgreSQL RLS **fail-closed** (Alembic `0008`); runtime DB role `aihub_app` (NOSUPERUSER/NOBYPASSRLS); API/worker set `app.hub_id` per transaction; CI RLS suite
+- Backup optional Fernet encryption + retention; DR/tenant isolation docs
+
 ### Added
 
+- Production hardening report (`docs/releases/PRODUCTION_HARDENING_REPORT.md`)
 - Release candidate pack (`docs/releases/`): gate matrix, security findings, known limitations, operations handover, compatibility matrix — recommendation **`READY_FOR_LIMITED_BETA`**
 - Deployment profiles: local / single-node prod / multi-container scale Compose; unified non-root `Dockerfile.runtime` targets (api, worker, artifact, bot, migrate); controlled migrate job (`AIHUB_AUTO_MIGRATE=0`); backup checksums + restore drill; release workflow (SBOM/Trivy/metadata); ops docs `DEPLOYMENT.md`, `UPGRADE_AND_ROLLBACK.md`, `MIGRATIONS.md`, compatibility matrix + release checklist
 - Operations plane (`packages/ops`): telemetry ingest, incident workflow L0–L4, allowlisted runbooks, kill switch, acceptance simulations

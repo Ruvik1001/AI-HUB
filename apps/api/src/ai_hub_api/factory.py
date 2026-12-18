@@ -28,7 +28,13 @@ async def lifespan(app: FastAPI):
         if auto_migrate:
             from ai_hub_core.migrate import upgrade_head
 
-            await asyncio.to_thread(upgrade_head, settings.database_url)
+            # DDL requires bootstrap superuser; runtime traffic uses aihub_app (RLS).
+            migrate_url = (
+                os.getenv("DATABASE_URL_ADMIN")
+                or os.getenv("AIHUB_MIGRATE_DATABASE_URL")
+                or settings.database_url
+            )
+            await asyncio.to_thread(upgrade_head, migrate_url)
     elif schema_mode == "create_all" or settings.database_url.startswith("sqlite"):
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
@@ -44,6 +50,9 @@ async def lifespan(app: FastAPI):
 
     assert _session_factory
     async with _session_factory() as session:
+        from ai_hub_core.rls import set_hub_rls
+
+        await set_hub_rls(session, settings.hub_id)
         seeds = list(hub.seed_users)
         if hub.seed_owner_email and not any(s.email == hub.seed_owner_email for s in seeds):
             seeds.insert(

@@ -7,10 +7,11 @@ from ai_hub_core.auth import decode_token
 from ai_hub_core.config import Settings, get_settings
 from ai_hub_core.db import get_session
 from ai_hub_core.models import Role, User
+from ai_hub_core.rls import RlsContextError, set_hub_rls
 from ai_hub_core.token_revoke import is_revoked
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 bearer = HTTPBearer(auto_error=False)
@@ -25,16 +26,6 @@ class AuthContext:
 
 async def get_db(session: AsyncSession = Depends(get_session)) -> AsyncSession:
     return session
-
-
-async def _set_hub_rls(session: AsyncSession, hub_id: str) -> None:
-    """Set Postgres GUC for RLS policies (no-op on SQLite)."""
-    bind = session.get_bind()
-    if bind is not None and bind.dialect.name == "postgresql":
-        await session.execute(
-            text("SELECT set_config('app.hub_id', :hub, true)"),
-            {"hub": hub_id},
-        )
 
 
 async def get_current_user(
@@ -60,7 +51,13 @@ async def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token hub mismatch",
         )
-    await _set_hub_rls(session, hub_id)
+    try:
+        await set_hub_rls(session, hub_id)
+    except (RlsContextError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="tenant_context_unavailable",
+        ) from exc
     result = await session.execute(
         select(User).where(User.id == user_id, User.hub_id == hub_id, User.is_active.is_(True))
     )

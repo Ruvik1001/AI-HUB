@@ -56,7 +56,8 @@ class Settings(BaseSettings):
 
     hub_id: str = "dev"
     hub_mode: HubMode = HubMode.DEDICATED
-    database_url: str = "postgresql+asyncpg://aihub:aihub@localhost:5432/aihub"
+    # Prefer aihub_app (NOSUPERUSER) so RLS applies; use aihub only for DDL/migrate.
+    database_url: str = "postgresql+asyncpg://aihub_app:aihub@localhost:5432/aihub"
     redis_url: str = "redis://localhost:6379/0"
     jwt_secret: str = "change-me-in-production-please-use-long-secret"
     jwt_algorithm: str = "HS256"

@@ -72,7 +72,8 @@ services:
     env_file:
       - ../../instances/${HUB_INSTANCE:-team}/secrets.env
     environment:
-      DATABASE_URL: postgresql+asyncpg://aihub:${POSTGRES_PASSWORD}@postgres:5432/aihub
+      DATABASE_URL: postgresql+asyncpg://aihub_app:${POSTGRES_PASSWORD}@postgres:5432/aihub
+      DATABASE_URL_ADMIN: postgresql+asyncpg://aihub:${POSTGRES_PASSWORD}@postgres:5432/aihub
       REDIS_URL: redis://redis:6379/0
       HUB_ID: ${HUB_ID:-team}
       HUB_MODE: shared
@@ -112,7 +113,7 @@ services:
     image: ${AIHUB_IMAGE_WORKER:?set AIHUB_IMAGE_WORKER}
     environment:
       REDIS_URL: redis://redis:6379/0
-      DATABASE_URL: postgresql+asyncpg://aihub:${POSTGRES_PASSWORD}@postgres:5432/aihub
+      DATABASE_URL: postgresql+asyncpg://aihub_app:${POSTGRES_PASSWORD}@postgres:5432/aihub
       AIHUB_WORKER_ROLE: agent
       AIHUB_EXECUTION_PROFILE: production
       LLM_MOCK: "0"
@@ -123,7 +124,7 @@ services:
     image: ${AIHUB_IMAGE_WORKER}
     environment:
       REDIS_URL: redis://redis:6379/0
-      DATABASE_URL: postgresql+asyncpg://aihub:${POSTGRES_PASSWORD}@postgres:5432/aihub
+      DATABASE_URL: postgresql+asyncpg://aihub_app:${POSTGRES_PASSWORD}@postgres:5432/aihub
       AIHUB_WORKER_ROLE: tools
       AIHUB_EXECUTION_PROFILE: production
       LLM_MOCK: "0"
@@ -134,7 +135,7 @@ services:
     image: ${AIHUB_IMAGE_ARTIFACT:?set AIHUB_IMAGE_ARTIFACT}
     environment:
       REDIS_URL: redis://redis:6379/0
-      DATABASE_URL: postgresql+asyncpg://aihub:${POSTGRES_PASSWORD}@postgres:5432/aihub
+      DATABASE_URL: postgresql+asyncpg://aihub_app:${POSTGRES_PASSWORD}@postgres:5432/aihub
       AIHUB_WORKER_ROLE: artifact
       AIHUB_ARTIFACT_LIBREOFFICE: "1"
       AIHUB_EXECUTION_PROFILE: production
@@ -151,7 +152,7 @@ services:
     image: ${AIHUB_IMAGE_WORKER}
     environment:
       REDIS_URL: redis://redis:6379/0
-      DATABASE_URL: postgresql+asyncpg://aihub:${POSTGRES_PASSWORD}@postgres:5432/aihub
+      DATABASE_URL: postgresql+asyncpg://aihub_app:${POSTGRES_PASSWORD}@postgres:5432/aihub
       AIHUB_WORKER_ROLE: integrations
       AIHUB_EXECUTION_PROFILE: production
       LLM_MOCK: "0"
@@ -162,7 +163,7 @@ services:
     image: ${AIHUB_IMAGE_WORKER}
     environment:
       REDIS_URL: redis://redis:6379/0
-      DATABASE_URL: postgresql+asyncpg://aihub:${POSTGRES_PASSWORD}@postgres:5432/aihub
+      DATABASE_URL: postgresql+asyncpg://aihub_app:${POSTGRES_PASSWORD}@postgres:5432/aihub
       AIHUB_WORKER_ROLE: scheduler
       AIHUB_EXECUTION_PROFILE: production
       LLM_MOCK: "0"

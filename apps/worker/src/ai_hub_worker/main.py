@@ -97,6 +97,23 @@ async def run_task(
     engine, factory = _session_factory()
     try:
         async with factory() as session:
+            from ai_hub_core.rls import RlsContextError, set_hub_rls
+
+            try:
+                await set_hub_rls(session, hub_id)
+            except (RlsContextError, ValueError) as exc:
+                end_span(span, status="error")
+                reset_context(token)
+                return {
+                    "task_id": task_id,
+                    "hub_id": hub_id,
+                    "status": "failed",
+                    "error": "rls_context_failed",
+                    "detail": str(exc),
+                    "retryable": True,
+                    "trace_id": tctx.trace_id,
+                    "deployment_version": deployment_version(),
+                }
             claimed = await TaskService.claim(
                 session, task_id=tid, hub_id=hub_id, user_id=uid, worker_id=worker_id
             )
@@ -189,36 +206,71 @@ async def extract_memory(ctx: dict[str, Any], conversation_id: str, hub_id: str)
     }
 
 
-async def recover_stale_tasks(ctx: dict[str, Any]) -> dict[str, Any]:
-    """Re-queue RUNNING tasks whose lease expired + dispatch outbox + anomaly scan."""
-    _ = ctx
-    engine, factory = _session_factory()
-    try:
-        async with factory() as session:
-            recovered = await recover_expired_leases(session)
-            # Re-enqueue via outbox so RETRY is not stranded without ARQ message
-            for task in recovered:
-                if task.status == TaskStatus.RETRY.value:
-                    from ai_hub_tasks.outbox import enqueue_outbox
+def _reconcile_hubs() -> list[str]:
+    """Hubs to scan under fail-closed RLS (no cross-hub superuser sweep)."""
+    raw = (os.getenv("AIHUB_RECONCILE_HUBS") or "").strip()
+    if raw:
+        return [h.strip() for h in raw.split(",") if h.strip()]
+    hub = (os.getenv("HUB_ID") or "default").strip()
+    return [hub] if hub else []
 
-                    await enqueue_outbox(
-                        session,
-                        hub_id=task.hub_id,
-                        aggregate_id=str(task.id),
-                        event_type="task.enqueue",
-                        payload={
-                            "task_id": str(task.id),
-                            "hub_id": task.hub_id,
-                            "user_id": str(task.user_id),
-                        },
-                    )
-            await session.commit()
+
+async def recover_stale_tasks(ctx: dict[str, Any]) -> dict[str, Any]:
+    """Re-queue RUNNING tasks whose lease expired + dispatch outbox + anomaly scan.
+
+    Runs **per hub** with ``app.hub_id`` set — required after fail-closed RLS.
+    """
+    _ = ctx
+    from ai_hub_core.rls import RlsContextError, set_hub_rls
+
+    hubs = _reconcile_hubs()
+    if not hubs:
+        return {"ok": False, "error": "no_reconcile_hubs", "recovered": 0}
+
+    engine, factory = _session_factory()
+    total_recovered = 0
+    dispatch: dict[str, Any] = {}
+    anomalies: dict[str, Any] = {}
+    metrics: dict[str, Any] = {}
+    nudged = 0
+    try:
+        for hub_id in hubs:
+            async with factory() as session:
+                try:
+                    await set_hub_rls(session, hub_id)
+                except (RlsContextError, ValueError) as exc:
+                    return {
+                        "ok": False,
+                        "error": "rls_context_failed",
+                        "hub_id": hub_id,
+                        "detail": str(exc),
+                    }
+                recovered = await recover_expired_leases(session)
+                total_recovered += len(recovered)
+                for task in recovered:
+                    if task.status == TaskStatus.RETRY.value:
+                        from ai_hub_tasks.outbox import enqueue_outbox
+
+                        await enqueue_outbox(
+                            session,
+                            hub_id=task.hub_id,
+                            aggregate_id=str(task.id),
+                            event_type="task.enqueue",
+                            payload={
+                                "task_id": str(task.id),
+                                "hub_id": task.hub_id,
+                                "user_id": str(task.user_id),
+                            },
+                        )
+                await session.commit()
 
             async with factory() as session2:
+                await set_hub_rls(session2, hub_id)
                 dispatch = await dispatch_outbox_to_arq(session2, enqueue_fn=enqueue_task_job)
                 await session2.commit()
 
             async with factory() as session3:
+                await set_hub_rls(session3, hub_id)
                 anomalies = await scan_anomalies(session3)
                 metrics = await collect_job_metrics(session3)
                 try:
@@ -233,10 +285,9 @@ async def recover_stale_tasks(ctx: dict[str, Any]) -> dict[str, Any]:
                 except Exception:  # noqa: BLE001
                     pass
 
-            # Fair scheduler: nudge due queued/retry jobs into outbox if stranded
             async with factory() as session4:
+                await set_hub_rls(session4, hub_id)
                 due = await fair_pick_queued(session4, limit=20, now=time.time())
-                nudged = 0
                 for task in due:
                     from ai_hub_tasks.outbox import enqueue_outbox
 
@@ -254,14 +305,15 @@ async def recover_stale_tasks(ctx: dict[str, Any]) -> dict[str, Any]:
                     nudged += 1
                 await session4.commit()
 
-            return {
-                "ok": True,
-                "recovered": len(recovered),
-                "dispatch": dispatch,
-                "anomalies": anomalies,
-                "metrics": metrics,
-                "fair_nudged": nudged,
-            }
+        return {
+            "ok": True,
+            "hubs": hubs,
+            "recovered": total_recovered,
+            "dispatch": dispatch,
+            "anomalies": anomalies,
+            "metrics": metrics,
+            "fair_nudged": nudged,
+        }
     finally:
         await engine.dispose()
 

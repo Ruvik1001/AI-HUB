@@ -104,4 +104,5 @@ testpaths = ["tests"]
 pythonpath = ["."]
 markers = [
   "libreoffice: optional LibreOffice headless PDF/preview QA (requires soffice on PATH)",
+  "postgres: requires live PostgreSQL with aihub_app + migration 0008",
 ]

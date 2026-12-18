@@ -25,6 +25,7 @@ services:
       POSTGRES_DB: aihub
     volumes:
       - aihub_pgdata:/var/lib/postgresql/data
+      - ./postgres/init-app-role.sh:/docker-entrypoint-initdb.d/10-aihub-app-role.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U aihub -d aihub"]
       interval: 5s
@@ -73,7 +74,8 @@ services:
     env_file:
       - ../../instances/${HUB_INSTANCE:-team}/secrets.env
     environment:
-      DATABASE_URL: postgresql+asyncpg://aihub:${POSTGRES_PASSWORD}@postgres:5432/aihub
+      DATABASE_URL: postgresql+asyncpg://aihub_app:${POSTGRES_PASSWORD}@postgres:5432/aihub
+      DATABASE_URL_ADMIN: postgresql+asyncpg://aihub:${POSTGRES_PASSWORD}@postgres:5432/aihub
       REDIS_URL: redis://redis:6379/0
       HUB_ID: ${HUB_ID:-team}
       HUB_MODE: shared
@@ -135,7 +137,8 @@ services:
       - ../../instances/${HUB_INSTANCE:-team}/secrets.env
     environment:
       REDIS_URL: redis://redis:6379/0
-      DATABASE_URL: postgresql+asyncpg://aihub:${POSTGRES_PASSWORD}@postgres:5432/aihub
+      DATABASE_URL: postgresql+asyncpg://aihub_app:${POSTGRES_PASSWORD}@postgres:5432/aihub
+      HUB_ID: ${HUB_ID:-team}
       AIHUB_WORKER_ROLE: all
       AIHUB_EXECUTION_PROFILE: production
       LLM_MOCK: "0"
