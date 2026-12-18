@@ -4,11 +4,16 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import json
 import time
 
 import pytest
-from ai_hub_ops.circuit import can_execute, circuit_key, record_attempt, reset_circuits, set_kill_switch
+from ai_hub_ops.circuit import (
+    can_execute,
+    circuit_key,
+    record_attempt,
+    reset_circuits,
+    set_kill_switch,
+)
 from ai_hub_ops.correlate import reset_correlation
 from ai_hub_ops.hypotheses import generate_hypotheses
 from ai_hub_ops.ingest import normalize_alertmanager, normalize_sentry, normalize_simulation

@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import hmac
 import time
-from typing import Any
 
 
 def github_signature_ok(*, body: bytes, signature_header: str, secret: str) -> bool:

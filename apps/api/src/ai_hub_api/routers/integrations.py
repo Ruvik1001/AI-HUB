@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ai_hub_api.deps import AuthContext, get_current_user, get_db, require_roles
+from ai_hub_api.deps import AuthContext, get_current_user, get_db
 
 router = APIRouter(tags=["integrations"])
 

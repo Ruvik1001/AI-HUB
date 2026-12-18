@@ -5,17 +5,20 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-import os
 import uuid
 
 import pytest
-from ai_hub_core.db import Base, get_engine, init_db
-from ai_hub_core.models import IntegrationConnection, User, Role
+from ai_hub_core.db import Base, get_engine
+from ai_hub_core.models import IntegrationConnection, Role, User
 from ai_hub_integrations.connection_service import ConnectionService
 from ai_hub_integrations.registry import list_connectors
-from ai_hub_integrations.secret_box import decrypt_token_blob, encrypt_token_blob, public_token_meta, redact_dict
+from ai_hub_integrations.secret_box import (
+    decrypt_token_blob,
+    encrypt_token_blob,
+    public_token_meta,
+    redact_dict,
+)
 from ai_hub_integrations.webhook_security import github_signature_ok
-from sqlalchemy import select
 
 
 @pytest.fixture()
@@ -176,7 +179,7 @@ async def test_revoke_and_reauth_scopes(session):
     assert row
     row.scopes = []
     await s.flush()
-    r = await svc.execute(cid, "list_tracker_issues", {})
+    await svc.execute(cid, "list_tracker_issues", {})
     # mock tokens still work via mock path — force non-mock by clearing mock prefix
     # For linear mock access still starts with lin_mock — execute uses mock path.
     # Explicitly mark reauth by revoke

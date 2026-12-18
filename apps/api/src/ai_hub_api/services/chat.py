@@ -62,7 +62,7 @@ from ai_hub_api.schemas import ChatRequest, ChatResponse
 from ai_hub_api.services.chat_craft_intent import classify_craft_intent
 from ai_hub_api.services.chat_pass_merge import merge_chat_pass
 from ai_hub_api.services.chat_session_mode import suggest_session_mode
-from ai_hub_api.services.chat_tool_matrix import select_tools_for_turn
+from ai_hub_api.services.chat_tool_matrix import DOC_NAMES, select_tools_for_turn
 from ai_hub_api.services.text_safety import looks_like_ops_request, redact_inline_secrets
 from ai_hub_api.state import AGENT_CATALOG, SKILL_CATALOG
 
@@ -779,6 +779,7 @@ async def chat(
     tools_research = filter_tool_specs(
         tools_full, {"web_fetch", "http_request", "hub_file_read"}
     )
+    tools_doc = filter_tool_specs(tools_full, DOC_NAMES)
 
     _urls = extract_urls(body.message or "")
     _depth_think, _depth_tier = estimate_auto_depth(

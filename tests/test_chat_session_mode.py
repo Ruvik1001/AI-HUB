@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from ai_hub_api.services.chat_session_mode import suggest_session_mode
 from ai_hub_api.services.chat import suggest_session_mode as reexported
+from ai_hub_api.services.chat_session_mode import suggest_session_mode
 
 
 def test_reexport_stable():
