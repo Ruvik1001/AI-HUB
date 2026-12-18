@@ -34,6 +34,9 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Full history so secret scan survives force-pushes / rewrites
+          fetch-depth: 0
       - uses: astral-sh/setup-uv@v4
         with:
           version: "0.13.6"
@@ -63,10 +66,12 @@ jobs:
           DATABASE_URL: postgresql+asyncpg://aihub:aihub@localhost:5432/aihub
           AIHUB_ALLOW_INLINE_TASKS: "1"
           AIHUB_SKIP_ARQ: "1"
+      # Direct CLI (not gitleaks-action): action uses before..after and breaks after history rewrite
       - name: Secret scan (gitleaks)
-        uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz" \
+            | tar -xz -C /tmp gitleaks
+          /tmp/gitleaks detect --source . --verbose --redact --exit-code 1
       - name: Dependency audit
         run: |
           uv export --no-dev --no-emit-workspace -o /tmp/reqs.txt
