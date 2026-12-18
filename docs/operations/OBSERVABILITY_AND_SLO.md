@@ -61,6 +61,7 @@ Baselines from current CI + unit/integration posture (2026-12-18). Targets are *
 1. Scrape `/metrics` + log `trace_id` on 5xx.
 2. Weekly review: burn rate vs table above.
 3. Update this doc with measured p95 / availability — do not invent 99.99%.
+4. Operator snapshot includes executable checks: `GET /api/v1/observability/snapshot` → `slo` (`ai_hub_core.observability.slo`). Returns `insufficient_data` until minimum samples; never invents green.
 
 ## Alerts & dashboards
 

@@ -112,9 +112,12 @@ async def observability_snapshot(
     trace_id: str | None = Query(default=None),
 ) -> dict[str, Any]:
     """Operator diagnostics snapshot (no prompt/secret bodies)."""
+    from ai_hub_core.observability.slo import slo_report
+
     return {
         "deployment_version": deployment_version(),
         "metrics": METRICS.snapshot(),
+        "slo": slo_report(),
         "cost_by_provider": cost_rollup_by_provider(),
         "active_alerts": ALERTS.active_alerts(),
         "spans": recent_spans(trace_id=trace_id, limit=50),

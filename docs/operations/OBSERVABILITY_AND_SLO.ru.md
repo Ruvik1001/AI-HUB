@@ -61,6 +61,7 @@ Liveness **не** должен дёргаться при временной де
 1. Скрейпить `/metrics` + логировать `trace_id` на 5xx.
 2. Еженедельный обзор: burn rate относительно таблицы выше.
 3. Обновлять этот документ измеренными p95 / availability — не выдумывать 99.99%.
+4. Operator snapshot: `GET /api/v1/observability/snapshot` → `slo` (`ai_hub_core.observability.slo`). Пока мало samples — `insufficient_data`; зелёный статус не выдумывается.
 
 ## Алерты и дашборды
 

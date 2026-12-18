@@ -146,3 +146,33 @@ def test_libreoffice_optional():
     )
     assert out["ok"]
     assert out["qa"].get("libreoffice_used") or "libreoffice" in " ".join(out["qa"].get("notes") or [])
+
+
+def test_visual_qa_honest_when_libreoffice_unavailable():
+    """Without soffice and without stub PDF: do not claim visual_pass=True."""
+    import shutil
+
+    from ai_hub_artifact_factory.qa.engine import run_full_qa
+    from ai_hub_artifact_factory.renderers import render_pptx
+
+    if shutil.which("soffice") or shutil.which("libreoffice"):
+        pytest.skip("LibreOffice present — honesty path is for missing renderer")
+
+    model = DeckDocument.model_validate(
+        {
+            "title": "NoLO",
+            "slides": [{"layout": "title", "title": "T", "subtitle": "S"}],
+        }
+    )
+    data = render_pptx(model)
+    report, pdf, _imgs = run_full_qa(
+        kind="pptx",
+        model=model,
+        data=data,
+        attempt_libreoffice=True,
+        allow_stub_pdf=False,
+    )
+    assert report.visual_pass is not True
+    assert report.libreoffice_used is False
+    assert report.passed is False  # overall deliverable cannot claim pass without visual
+    assert pdf is None or report.render_ok is False

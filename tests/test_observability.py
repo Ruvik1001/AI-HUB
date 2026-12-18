@@ -87,6 +87,29 @@ def test_metrics_forbid_tenant_labels():
     record_job(handler="echo", outcome="success", latency_ms=5, retries=1)
 
 
+def test_slo_insufficient_data_and_burn():
+    from ai_hub_core.observability.slo import evaluate_slo_snapshot, slo_report
+
+    empty = evaluate_slo_snapshot(
+        {"http_requests": {}, "jobs_total": {}, "artifact_renders": {}}
+    )
+    assert all(c.ok is None and c.note == "insufficient_data" for c in empty)
+
+    # Synthetic burn: many 5xx
+    http = {}
+    for i in range(25):
+        key = (("method", "GET"), ("route_class", "api"), ("service", "api"), ("status_class", "5xx"))
+        http[key] = http.get(key, 0) + 1
+    burning = evaluate_slo_snapshot(
+        {"http_requests": http, "jobs_total": {}, "artifact_renders": {}}
+    )
+    api = next(c for c in burning if c.id == "api_availability")
+    assert api.ok is False
+    assert api.observed is not None and api.observed < 0.99
+    rep = slo_report(burning)
+    assert "api_availability" in rep["burning"]
+
+
 def test_user_vs_operator_error():
     ctx = TraceContext()
     token = attach_context(ctx)
@@ -185,6 +208,10 @@ async def test_health_metrics_http():
         assert "aihub_process_uptime_seconds" in metrics.text
         snap = await ac.get("/api/v1/observability/snapshot")
         assert snap.status_code == 200
+        body = snap.json()
+        assert "slo" in body
+        assert "checks" in body["slo"]
+        assert "burning" in body["slo"]
     await eng.dispose()
     db_mod._engine = None
     db_mod._session_factory = None
