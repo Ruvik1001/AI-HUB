@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from dataclasses import dataclass, field
 from typing import Any
@@ -14,7 +15,12 @@ from mcp.client.streamable_http import streamable_http_client
 
 from ai_hub_mcp_manager.errors import McpRuntimeError
 from ai_hub_mcp_manager.fixtures import get_fixture
-from ai_hub_mcp_manager.stdio_policy import resolve_command
+from ai_hub_mcp_manager.sandbox.contracts import DEFAULT_LIMITS, limits_from_config
+from ai_hub_mcp_manager.sandbox.resolve import (
+    cleanup_stdio_launch,
+    prepare_stdio_launch,
+    sandbox_audit_metadata,
+)
 
 log = logging.getLogger(__name__)
 
@@ -178,29 +184,53 @@ async def _with_client(config: dict[str, Any], transport: str, fn):
                 "mcp_runtime_not_enabled",
                 "Set config.enabled_runtime=true and command/args for STDIO",
             )
-        command = resolve_command(str(config.get("command") or "").strip())
-        args = config.get("args") if isinstance(config.get("args"), list) else []
-        env = config.get("env") if isinstance(config.get("env"), dict) else None
-        # Explicit env only — SDK already uses allowlisted base env
-        clean_env = None
-        if env:
-            clean_env = {str(k): str(v) for k, v in env.items() if not _looks_secret_key(str(k)) or True}
-            # Still allow explicit secret refs passed intentionally in env map
-            clean_env = {str(k): str(v) for k, v in env.items()}
-        params = StdioServerParameters(
-            command=command,
-            args=[str(a) for a in args],
-            env=clean_env,
+        # Isolation boundary: never bare-host launch in production (allowlist ≠ sandbox).
+        audit_ctx = config.get("_sandbox_audit") if isinstance(config.get("_sandbox_audit"), dict) else {}
+        plan = prepare_stdio_launch(
+            config,
+            hub_id=audit_ctx.get("hub_id"),
+            tenant_id=audit_ctx.get("tenant_id"),
+            project_id=audit_ctx.get("project_id"),
+            actor_id=audit_ctx.get("actor_id"),
+            tool=audit_ctx.get("tool"),
+            trace_id=audit_ctx.get("trace_id"),
+            server_id=audit_ctx.get("server_id"),
         )
-        async with Client(params, read_timeout_seconds=timeout) as client:
-            return await fn(client)
+        # Stash for callers / invoke result enrichment
+        config["_sandbox_plan_meta"] = sandbox_audit_metadata(plan)
+        wall = min(timeout, float(plan.limits.wall_clock_seconds or timeout))
+        params = StdioServerParameters(
+            command=plan.command,
+            args=list(plan.args),
+            env=dict(plan.env),
+        )
+        try:
+            async with Client(params, read_timeout_seconds=wall) as client:
+                return await fn(client)
+        finally:
+            cleanup_stdio_launch(plan)
 
     raise McpRuntimeError("unsupported_transport", f"transport {t!r} not supported")
 
 
-def _looks_secret_key(key: str) -> bool:
-    u = key.upper()
-    return u.endswith(("_KEY", "_SECRET", "_TOKEN", "PASSWORD")) or "AUTHORIZATION" in u
+def _bound_tool_response(payload: dict[str, Any], *, max_bytes: int) -> dict[str, Any]:
+    """Truncate oversized tool payloads (stdout/response bound)."""
+    raw = json.dumps(payload, default=str)
+    if len(raw.encode("utf-8")) <= max_bytes:
+        return payload
+    out = dict(payload)
+    content = out.get("content")
+    if isinstance(content, list):
+        out["content"] = content[:1]
+        if content:
+            block = dict(content[0]) if isinstance(content[0], dict) else {"type": "text", "text": str(content[0])}
+            text = str(block.get("text") or "")[: max(0, max_bytes // 2)]
+            block["text"] = text + "…[truncated]"
+            out["content"] = [block]
+    out["structured_content"] = None
+    out["truncated"] = True
+    out["truncate_reason"] = "tool_response_bytes"
+    return out
 
 
 async def discover_async(config: dict[str, Any], transport: str) -> DiscoverResult:
@@ -228,6 +258,8 @@ async def call_tool_async(
     tool: str,
     arguments: dict[str, Any],
 ) -> dict[str, Any]:
+    limits = limits_from_config(config) if (transport or "").lower() == "stdio" else DEFAULT_LIMITS
+
     async def _run(client: Client) -> dict[str, Any]:
         result = await client.call_tool(tool, arguments or {})
         content = []
@@ -238,7 +270,7 @@ async def call_tool_async(
                 content.append({"type": getattr(block, "type", "text"), "text": getattr(block, "text", str(block))})
         structured = getattr(result, "structured_content", None)
         is_error = bool(getattr(result, "is_error", False))
-        return {
+        payload = {
             "ok": not is_error,
             "status": "error" if is_error else "ok",
             "runtime": "mcp_sdk",
@@ -248,6 +280,9 @@ async def call_tool_async(
             "is_error": is_error,
             "protocol_version": str(client.protocol_version) if client.protocol_version else None,
         }
+        if isinstance(config.get("_sandbox_plan_meta"), dict):
+            payload["sandbox"] = dict(config["_sandbox_plan_meta"])
+        return _bound_tool_response(payload, max_bytes=int(limits.tool_response_bytes))
 
     try:
         return await _with_client(config, transport, _run)

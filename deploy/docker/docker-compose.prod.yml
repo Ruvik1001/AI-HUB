@@ -38,6 +38,7 @@ services:
       HUB_ID: ${HUB_ID:-team}
       HUB_MODE: shared
       HUB_CONFIG_PATH: /instance/hub.yaml
+      AIHUB_EXECUTION_PROFILE: production
       LLM_MOCK: "0"
       CORS_ORIGINS: ${CORS_ORIGINS:-*}
       VOICE_MODELS_DIR: /data/voice-models

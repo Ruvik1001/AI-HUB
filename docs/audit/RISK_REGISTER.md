@@ -92,16 +92,16 @@ Likelihood / Impact: H / M / L
 
 | Field | Value |
 |-------|--------|
-| Status | Allowlist **ALREADY_FIXED**; isolation/cleanup **NEEDS_RUNTIME_TEST** |
-| Severity | P1 |
-| Likelihood | M |
-| Impact | H |
-| Evidence | `stdio_policy` basename allowlist + metachar reject; `enabled_runtime` gate; `env` from config passed wholesale (`sdk_runtime` lines ~159–165); no cgroup/network namespace; cleanup = SDK context manager only |
-| Owner/module | `stdio_policy.py`, `sdk_runtime.py` |
-| Remediation | Filtered env allowlist; process group kill-on-cancel; optional sandbox profile |
-| Test needed | Yes — cases 7–9 |
-| Release blocker | **Yes** for untrusted STDIO servers |
-| Next prompt | `04_MCP_STDIO_SANDBOX` |
+| Status | **ALREADY_FIXED** (app layer) — production Docker/Podman sandbox fail-closed; see `docs/security/MCP_STDIO_SANDBOX.md` |
+| Severity | P1 residual only if ops mounts docker.sock / skips image pin |
+| Likelihood | L with correct deploy |
+| Impact | H if misconfigured |
+| Evidence | `sandbox/` adapters; `prepare_stdio_launch`; env scrub + credentials broker; approval gate; `tests/test_mcp_stdio_sandbox.py` |
+| Owner/module | `ai_hub_mcp_manager.sandbox`, `sdk_runtime.py` |
+| Remediation | Done in-app; keep image scanning + no socket mount |
+| Test needed | Covered unit; full container escape NEEDS_RUNTIME in lab |
+| Release blocker | No for app path; deploy must set `AIHUB_EXECUTION_PROFILE=production` + pinned images |
+| Next prompt | `05+` |
 
 ### R-06 — Tool timeout / cancellation / size limits
 
@@ -272,16 +272,16 @@ Likelihood / Impact: H / M / L
 
 | Field | Value |
 |-------|--------|
-| Status | **CONFIRMED** |
-| Severity | P2 |
-| Likelihood | H if operators put secrets in `config.env` |
-| Impact | M (secrets in child env; related to R-05) |
-| Evidence | `sdk_runtime._with_client` stdio branch: `_looks_secret_key(...) or True` then overwrites `clean_env` with full `env` map — intentional pass-through, dead filter |
-| Owner/module | `sdk_runtime.py` |
-| Remediation | Real allow/deny env policy; never inherit parent process env implicitly |
-| Test needed | Yes — TEST_BASELINE case 9 |
-| Release blocker | No alone; bundled with `04_MCP_STDIO_SANDBOX` |
-| Next prompt | `04` |
+| Status | **ALREADY_FIXED** — `sandbox/env_scrub.py` + credentials broker; production docker env does not inherit host secrets |
+| Severity | P2 residual if operators misuse `env_ref` |
+| Likelihood | L |
+| Impact | M |
+| Evidence | `merge_sandbox_env` / `scrub_config_env`; tests in `test_mcp_stdio_sandbox.py` |
+| Owner/module | `sandbox/env_scrub.py`, `sandbox/credentials.py` |
+| Remediation | Done |
+| Test needed | Covered |
+| Release blocker | No |
+| Next prompt | — |
 
 ### R-18 — Stale-task recovery sets RETRY but does not re-enqueue ARQ
 

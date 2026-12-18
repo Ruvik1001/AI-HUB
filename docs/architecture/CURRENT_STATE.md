@@ -58,13 +58,14 @@ High level:
 | Capability | State |
 |------------|--------|
 | SDK | Official `mcp` 2.x client |
-| Transports | memory/fixture, STDIO (allowlisted + `enabled_runtime`), Streamable HTTP, SSE |
+| Transports | memory/fixture, STDIO (allowlisted + **sandbox** + `enabled_runtime`), Streamable HTTP, SSE |
 | Discovery cache | `server.config["_discovered_tools"]` (+ Alembic 0003 fields) |
-| AuthZ | Hub grants allow/deny; deny wins; chat + invoke paths |
-| Network | URL validation + no redirects on streamable HTTP client |
+| AuthZ | Hub grants allow/deny; deny wins; project scope + soft revoke (Prompt 02) |
+| Network | Shared outbound policy + pin-IP; MCP no redirects (Prompt 03) |
+| STDIO sandbox | Production Docker/Podman fail-closed; `trusted_local_dev` opt-in only ([MCP_STDIO_SANDBOX.md](../security/MCP_STDIO_SANDBOX.md)) |
 | Honesty | STDIO without `enabled_runtime` returns unimplemented stub (not fake success) |
 
-**Not production-complete:** project grants, revoke API, DNS pin, STDIO sandbox, silent catalog errors.
+**Residual gaps:** silent catalog errors; trusted worker binaries (LibreOffice/git/ffmpeg) not yet under same sandbox adapter; RLS fail-open (R-03).
 
 ---
 

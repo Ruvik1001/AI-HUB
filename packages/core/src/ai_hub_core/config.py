@@ -73,6 +73,11 @@ class Settings(BaseSettings):
     hub_config_path: str | None = None
     cors_origins: str = "http://localhost:3000"
     telegram_allowed_user_ids: str = ""  # comma-separated; also from hub.yaml
+    # Process execution: production = container sandbox only for MCP STDIO (fail closed).
+    # Override with AIHUB_EXECUTION_PROFILE=dev|test for local; trusted host needs
+    # AIHUB_MCP_STDIO_TRUSTED_HOST=1 as well.
+    execution_profile: str = "production"
+    mcp_stdio_trusted_host: bool = False
 
     def load_hub_config(self) -> HubConfig:
         path = Path(self.hub_config_path) if self.hub_config_path else None

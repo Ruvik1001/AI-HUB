@@ -35,6 +35,7 @@ from ai_hub_mcp_manager.authz import (
     validate_grant_subject,
 )
 from ai_hub_mcp_manager.errors import McpInvokeDenied, McpRuntimeError
+from ai_hub_mcp_manager.sandbox.profiles import ExecutionProfile, resolve_execution_profile
 from ai_hub_mcp_manager.sdk_runtime import call_tool_async, discover_async
 
 BUILTIN_TEMPLATES = [
@@ -49,19 +50,50 @@ BUILTIN_TEMPLATES = [
         "transport": "stdio",
         "config": {
             "command": "npx",
-            "args": ["-y", "@modelcontextprotocol/server-filesystem"],
+            "args": ["-y", "@modelcontextprotocol/server-filesystem", "/workspace"],
             "enabled_runtime": False,
+            "requires_approval": True,
+            "sandbox": {
+                "runtime": "docker",
+                "image": "REPLACE_WITH_PINNED_IMAGE@sha256:REPLACE",
+                "inner_command": "npx",
+                "network_mode": "none",
+                "requires_approval": True,
+            },
         },
     },
     {
         "name": "git",
         "transport": "stdio",
-        "config": {"command": "uvx", "args": ["mcp-server-git"], "enabled_runtime": False},
+        "config": {
+            "command": "uvx",
+            "args": ["mcp-server-git"],
+            "enabled_runtime": False,
+            "requires_approval": True,
+            "sandbox": {
+                "runtime": "docker",
+                "image": "REPLACE_WITH_PINNED_IMAGE@sha256:REPLACE",
+                "network_mode": "none",
+            },
+        },
     },
     {
         "name": "fetch",
         "transport": "stdio",
-        "config": {"command": "uvx", "args": ["mcp-server-fetch"], "enabled_runtime": False},
+        "config": {
+            "command": "uvx",
+            "args": ["mcp-server-fetch"],
+            "enabled_runtime": False,
+            "requires_approval": True,
+            "sandbox": {
+                "runtime": "docker",
+                "image": "REPLACE_WITH_PINNED_IMAGE@sha256:REPLACE",
+                "allow_network": True,
+                "network_mode": "bridge",
+                "network_owner": "platform-ops@example",
+                "requires_approval": True,
+            },
+        },
     },
 ]
 
@@ -303,6 +335,13 @@ class McpManager:
         if not server:
             raise LookupError("server_not_found")
         cfg = dict(server.config or {})
+        cfg["_sandbox_audit"] = {
+            "hub_id": self.hub_id,
+            "tenant_id": self.hub_id,
+            "actor_id": str(user_id) if user_id else None,
+            "tool": "discover",
+            "server_id": str(server_id),
+        }
         t0 = time.perf_counter()
         try:
             result = await discover_async(cfg, server.transport)
@@ -403,6 +442,18 @@ class McpManager:
             RiskClass.EXTERNAL_SEND,
             RiskClass.PRODUCTION_CHANGE,
         }
+        # High-risk gate: enabled STDIO is process execution — always approve in production;
+        # also honor per-server sandbox.requires_approval / config.requires_approval.
+        t_pre = (server.transport or "stdio").lower()
+        cfg_pre = dict(server.config or {})
+        sb_pre = cfg_pre.get("sandbox") if isinstance(cfg_pre.get("sandbox"), dict) else {}
+        stdio_live = t_pre == "stdio" and bool(cfg_pre.get("enabled_runtime"))
+        if stdio_live and resolve_execution_profile(config=cfg_pre) == ExecutionProfile.PRODUCTION:
+            needs_approval = True
+        if cfg_pre.get("requires_approval") or sb_pre.get("requires_approval"):
+            needs_approval = True
+        if sb_pre.get("allow_network"):
+            needs_approval = True
         if needs_approval and not approved:
             deny = AuthzDecision(
                 False,
@@ -449,6 +500,15 @@ class McpManager:
         safe_args = strip_scope_spoof_keys(arguments if isinstance(arguments, dict) else {})
         cfg = dict(server.config or {})
         t = (server.transport or "stdio").lower()
+        cfg["_sandbox_audit"] = {
+            "hub_id": self.hub_id,
+            "tenant_id": self.hub_id,
+            "project_id": str(ctx.project_id) if ctx.project_id else None,
+            "actor_id": str(ctx.user_id),
+            "tool": tool,
+            "trace_id": decision2.decision_id,
+            "server_id": str(server_id),
+        }
 
         if t == "stdio" and not cfg.get("enabled_runtime"):
             output = {
@@ -476,10 +536,13 @@ class McpManager:
             output = exc.error.to_dict()
             output["tool"] = tool
             output["runtime"] = "mcp_sdk"
+            if isinstance(cfg.get("_sandbox_plan_meta"), dict):
+                output["sandbox"] = dict(cfg["_sandbox_plan_meta"])
         elapsed_ms = int((time.perf_counter() - t0) * 1000)
         output["duration_ms"] = elapsed_ms
         output["decision_id"] = decision2.decision_id
         output["reason_code"] = REASON_ALLOWED
+        sandbox_meta = output.get("sandbox") if isinstance(output.get("sandbox"), dict) else {}
         await write_audit(
             self.session,
             hub_id=self.hub_id,
@@ -491,6 +554,10 @@ class McpManager:
                 "status": output.get("status"),
                 "duration_ms": elapsed_ms,
                 "args": _redact_args(safe_args),
+                "project_id": str(ctx.project_id) if ctx.project_id else None,
+                "actor_id": str(ctx.user_id),
+                "trace_id": decision2.decision_id,
+                **sandbox_meta,
                 **decision2.to_audit_details(),
             },
         )
@@ -586,14 +653,23 @@ class McpManager:
                         server_id=str(server.id),
                         server_name=server.name,
                         transport=server.transport,
-                        execution_location="mcp_subprocess",
+                        execution_location=(
+                            "mcp_sandbox"
+                            if (server.transport or "").lower() == "stdio"
+                            else "mcp_subprocess"
+                        ),
                         risk=risk,
-                        requires_approval=risk
-                        in {
-                            RiskClass.EXECUTE,
-                            RiskClass.EXTERNAL_SEND,
-                            RiskClass.PRODUCTION_CHANGE,
-                        },
+                        requires_approval=(
+                            risk
+                            in {
+                                RiskClass.EXECUTE,
+                                RiskClass.EXTERNAL_SEND,
+                                RiskClass.PRODUCTION_CHANGE,
+                            }
+                            or (server.transport or "").lower() == "stdio"
+                            or bool(cfg.get("requires_approval"))
+                            or bool((cfg.get("sandbox") or {}).get("requires_approval"))
+                        ),
                         timeout_seconds=float(cfg.get("timeout") or 60),
                         meta={"bare_name": name, "authz_reason": decision.reason_code},
                     )

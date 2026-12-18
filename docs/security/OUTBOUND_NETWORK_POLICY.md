@@ -89,7 +89,7 @@ Defense in depth — app policy is necessary but not sufficient:
 1. **Egress allowlist at network edge** (cloud SG / iptables / service mesh): Hub API/worker may only reach LLM providers, allowlisted MCP CIDRs, and package registries as required.  
 2. **No instance metadata** from app subnets (`169.254.169.254` deny).  
 3. Optional **forward proxy** with its own destination ACL; set explicit proxy in config later (client uses `trust_env=False` today to avoid accidental env proxy bypass).  
-4. Run MCP HTTP only against **allowlisted** lab endpoints; prefer STDIO/memory for untrusted tools until Prompt 04 sandbox lands.  
+4. Run MCP HTTP only against **allowlisted** lab endpoints; prefer sandboxed STDIO/memory for untrusted tools (see [MCP_STDIO_SANDBOX.md](MCP_STDIO_SANDBOX.md)).  
 5. Alert on repeated `mcp_outbound_denied` / `ssrf_blocked` audit/log volume.
 
 ## Tests
