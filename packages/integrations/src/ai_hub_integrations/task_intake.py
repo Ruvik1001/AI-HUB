@@ -58,19 +58,39 @@ async def intake_external_item(
         "pr",
         "issue",
     }
-    # Issues from webhooks are triage (usually no auto side-effect)
-    if item.kind in {"issue", "notification", "event"}:
+    # Read-only notifications: no write side-effect → no approval
+    if item.kind in {"notification", "event"}:
         needs_approval = False
+
+    # GitHub issues → real draft-PR workflow (not echo theater). Always require
+    # human approval before opening a Draft PR; never auto-merge.
+    handler = "echo"
+    payload: dict[str, Any] = {
+        "message": item.title,
+        "body_preview": (item.body or "")[:500],
+    }
+    if item.provider == "github" and item.kind == "issue":
+        repo_full = str((item.raw_refs or {}).get("repo") or "")
+        owner, _, repo_name = repo_full.partition("/")
+        issue_number = int((item.raw_refs or {}).get("number") or 0)
+        handler = "github_issue_draft_pr"
+        needs_approval = True
+        payload = {
+            "owner": owner,
+            "repo": repo_name,
+            "issue_number": issue_number,
+            "issue_title": item.title,
+            "issue_body": (item.body or "")[:4000],
+            "base": "main",
+            "body_preview": (item.body or "")[:500],
+        }
 
     svc = TaskService(session, hub_id, user_id)
     task = await svc.create(
         title=f"[{item.provider}] {item.title}"[:300],
         needs_confirmation=needs_approval,
-        handler="echo",
-        payload={
-            "message": item.title,
-            "body_preview": (item.body or "")[:500],
-        },
+        handler=handler,
+        payload=payload,
         idempotency_key=key,
     )
     # Enrich checkpoint with integration lifecycle fields

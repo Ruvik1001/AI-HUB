@@ -10,7 +10,7 @@ Honesty constraints for pilots and marketing. Feature statuses in [docs/features
 | MCP | STDIO/HTTP paths are **beta**; OAuth MCP remote lifecycle not E2E-accepted |
 | Artifact visual QA | Structural/golden path in CI; LibreOffice visual optional/skipped |
 | Skills | Execution evals exist in suite; not a guarantee of live chat tool steering quality |
-| Integrations | GitHub→PR “isolated exec” plan may still be echo/metadata for some handlers — do not claim full coding agent GA |
+| Integrations | GitHub issues open **draft** PRs (triage note) after approval; no auto-merge; **no** sandbox test run yet — do not claim full coding agent GA |
 | Ops incidents | In-memory/sim paths strong; multi-process durability needs staging chaos |
 | LLM quality | Default evidence uses mocks; real provider cost/quality not scored |
 | Scale | Multi-node soak **not** in CI |

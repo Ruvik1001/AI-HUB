@@ -1,63 +1,51 @@
-# Отчёт по production hardening
+# Отчёт о production hardening
 
 | Поле | Значение |
 |-------|--------|
 | Дата (UTC) | 2026-12-18 |
 | Baseline HEAD (до работ) | `05a06c7` (Prompt 15 RC) |
-| Фокус | P0 RLS fail-closed + app role; backup crypto; worker GUC; docs |
-| Local Docker | **Недоступен** в этом прогоне (движок не запущен / Desktop отсутствует) |
-| CI Postgres | Использовался для RLS suite после push |
+| Фокус | P0 RLS + backup; P1 GitHub draft-PR, MCP regression, durable jobs evidence |
+| Local Docker | **Недоступен** в этом проходе |
+| CI Postgres | Используется для RLS suite после push |
 
 ## Исходное состояние
 
-- Политики RLS **fail-open**, когда `app.hub_id` не задан (`OR … IS NULL`) — SF-01 / R-03.
-- API/worker подключались как bootstrap superuser `aihub` → **RLS обходился** даже с FORCE.
-- Worker `run_task` не задавал `app.hub_id`.
-- Backup имел checksum meta, но optional encryption / retention неполные.
+- RLS **fail-open** при unset `app.hub_id`.
+- Runtime на superuser `aihub` → обход RLS.
+- GitHub issue intake с handler **`echo`** несмотря на lifecycle plan.
 - Рекомендация Prompt 15: `READY_FOR_LIMITED_BETA`.
 
-## Найденные проблемы (подтверждено в коде)
+## Исправления
 
-1. Fail-open обход RLS через NULL в 0002/0004/0005.
-2. Superuser DB role для runtime-трафика.
-3. Worker без RLS GUC; reconciliation предполагала кросс-hub видимость.
-4. Пути seed/migrate требуют разделения admin vs app role.
-5. Шифрование backup не first-class; RPO/RTO локально не измерены (Docker down).
+### P0 (предыдущий проход)
 
-## Исправления в этом прогоне
+RLS fail-closed `0008`, роль `aihub_app`, worker GUC, backup Fernet — см. английский отчёт.
+
+### P1 (этот проход)
 
 | Изменение | Модули |
 |--------|---------|
-| Миграция `0008_rls_fail_closed` | `packages/core/alembic/versions/0008_*.py` |
-| Хелперы `ai_hub_core.rls` | `packages/core/src/ai_hub_core/rls.py` |
-| API deps + seed задают GUC | `apps/api/.../deps.py`, `factory.py` |
-| Worker задаёт GUC + reconcile по hub | `apps/worker/.../main.py` |
-| Compose `aihub_app` + init script | `deploy/docker/docker-compose.yml`, `postgres/init-app-role.sh` |
-| `ensure_app_db_role.sh` | `deploy/scripts/` |
-| Backup Fernet + retention | `backup_crypto.py`, `backup.sh` |
-| Postgres RLS tests + CI step | `tests/test_rls_*.py`, `.github/workflows/ci.yml` |
-| Docs | `TENANT_ISOLATION`, `BACKUP_RESTORE`, `DISASTER_RECOVERY`, `INCIDENT_RESPONSE`, `MCP_SECURITY`, `PRODUCTION_READINESS` |
+| GitHub Issue → Draft PR | `github_workflow.py`, `github_issue_draft_pr`, `task_intake.py` |
+| Token inject при execute | `TaskService._resolve_github_token` |
+| CREATE_PR `draft` | `connectors/github.py` |
+| MCP security regression | `tests/test_mcp_security_regression.py` |
+| Durable jobs evidence | `tests/test_jobs_redis_pg_evidence.py` |
+| Docs + RU | `GITHUB_ISSUE_DRAFT_PR(.ru).md`, FINAL_ACCEPTANCE, KNOWN_LIMITATIONS |
 
-## Запущенные тесты (этот host)
+## Тесты (этот хост)
 
 | Команда | Результат |
 |---------|--------|
-| `pytest tests/test_rls_fail_closed_policy.py tests/test_backup_crypto.py` | **PASS** |
-| `pytest -m "not postgres and not libreoffice"` | **296 passed, 1 skipped, 7 deselected** |
-| Live `test_rls_postgres` | **SKIPPED** (нет достижимого aihub_app Postgres локально; Docker engine down) |
-| Compose up / restore_drill | **NOT RUN** локально — compose job в CI остаётся путём доказательств |
+| `uv run pytest` (github/mcp/jobs/integrations/handlers) | **25 passed** |
+| Live RLS / Compose restore_drill | **НЕ ЗАПУЩЕНО** локально |
 
-## Остаточные риски / долг
+## Остаточные риски
 
-- P1+: GitHub real PR workflow, LibreOffice visual QA, load smoke, IDE signing — не завершены в этом прогоне.
-- Существующие установки должны выполнить `0008` + `ensure_app_db_role` + переключить `DATABASE_URL` на `aihub_app`.
-- Prod/scale compose могут ещё ссылаться на `aihub` до follow-up.
-- Согласованность backup object-storage не автоматизирована.
+- Сценарий 7 всё ещё **PARTIAL**: draft PR есть; sandbox tests перед PR — нет.
+- Visual QA / load / IDE signing — не в этом проходе.
 
-## Статус (на основе доказательств)
+## Статус
 
 **`READY FOR LIMITED BETA`**
 
-Не повышен до single-tenant production на этом host, потому что restore drill / Compose здесь не выполнялись. После зелёного CI по RLS suite + restore_drill job операторы могут считать **single-tenant dedicated DB** кандидатом на internal production при завершённом backup drill на своей инфраструктуре.
-
-**Не** `READY FOR MULTI-TENANT PRODUCTION`, пока shared-DB ops везде не используют `aihub_app` и chaos/pool tests не зелёные на staging.
+IDE: уже на `origin/main` (`b2494fc`); в этом проходе IDE не менялся.

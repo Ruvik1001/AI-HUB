@@ -10,7 +10,7 @@
 | MCP | Пути STDIO/HTTP — **beta**; OAuth MCP remote lifecycle не принят E2E |
 | Artifact visual QA | Структурный/golden path в CI; визуальный LibreOffice опционален/пропускается |
 | Skills | Execution evals есть в suite; не гарантия качества live chat tool steering |
-| Integrations | План GitHub→PR «isolated exec» для части handlers может оставаться echo/metadata — не заявляйте полный coding agent GA |
+| Integrations | GitHub issues открывают **draft** PR (triage note) после approval; без auto-merge; **без** sandbox test run — не заявляйте полный coding agent GA |
 | Ops incidents | In-memory/sim paths сильны; durability при multi-process нужен staging chaos |
 | LLM quality | Доказательства по умолчанию на mocks; cost/quality реального провайдера не оцениваются |
 | Scale | Multi-node soak **не** в CI |

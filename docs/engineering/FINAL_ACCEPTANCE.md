@@ -60,12 +60,12 @@ Launch drafts under `docs/launch/` are acceptable **only** with those constraint
 | 4 | Skill auto/manual → tool usage → eval | Selection changes tools used in chat; eval gates quality | Auto/manual/trust/eval unit tests pass. Tool matrix lists skill tools. **No** chat E2E that selection changes executed tools | **PARTIAL** | `tests/test_skills_platform.py`; `tests/test_chat_tool_matrix.py` | Skill catalog ≠ proven chat tool steering |
 | 5 | PPTX/DOCX → render → visual QA → corrected artifact | Render + visual QA + repair loop producing corrected file | Structural OOXML QA + goldens. LibreOffice optional (**skip** without soffice; not required in CI). No automated repair→re-render→pass E2E | **PARTIAL** | `tests/test_artifact_factory.py` (incl. `@pytest.mark.libreoffice` skip) | Structural QA ≠ visual; “corrected” path unproven |
 | 6 | VS Code login → MD/code → workspace → diff review → cancel | Extension host E2E of full UX loop | Unit tests: markdown/XSS, theme, host secret strip (19 pass). Login/diff/cancel **code exists**; **no** `@vscode/test-electron` smoke of login→diff→cancel | **PARTIAL** | `apps/vscode-extension/test/*`; CI typecheck+test; TD-008/009 | Host UX and pending-edit-before-Accept unaccepted |
-| 7 | GitHub issue → task → isolated exec → tests → PR | Issue webhook becomes work that runs tests and opens PR | Webhook → task + dedupe + approval gates for writes. Checkpoint **plan** lists `isolated_execution`…`pr_or_artifact` but handler is **`echo`** — no sandbox, tests, or PR execution | **FAIL** | `tests/test_integrations_framework.py`; `task_intake.py` `handler="echo"` + `DEFAULT_PLAN` | Lifecycle plan is metadata theater |
+| 7 | GitHub issue → task → isolated exec → tests → PR | Issue webhook becomes work that runs tests and opens PR | Webhook → task + dedupe; GitHub issues use handler **`github_issue_draft_pr`** (Git Data API: pin SHA → branch → triage note → **draft** PR, no auto-merge) behind **WAITING_APPROVAL**. Mock path is explicit (`mock:true`). **`tests_run=false`** — no sandbox test execution yet | **PARTIAL** | `tests/test_github_issue_draft_pr.py`; `github_workflow.py`; `task_intake.py` | Not a coding agent; no isolated test run before PR |
 | 8 | Calendar → meeting → transcript/consent → reviewed tasks | Full chain to user-reviewed tasks | Consent gate + calendar invite confirmation unit tests. No calendar→meeting→transcript→reviewed-tasks chain | **PARTIAL** | `test_meeting_consent_gate`, `test_calendar_invite_confirmation` | Consent unit ≠ product meeting flow |
 | 9 | Duplicate 5xx webhook → one incident → evidence → action → post-check | Live ingest durable across processes | In-memory ops sims: transient 5xx, duplicate delivery, evidence, verification, ceilings. DB models exist; workflow not proven durable multi-process (TD-025); L1 handlers simulated (TD-026) | **PARTIAL** | `tests/test_ops_incidents.py`; `packages/ops` | Restart/multi-worker can lose or re-open incidents incorrectly |
 | 10 | Restart API/worker/Redis/DB → recovery + durable continuity | Kill/restart services; tasks continue correctly | Unit: Redis reconnect, claim/lease, inline resume, durable approvals memory fallback. CI uses `AIHUB_SKIP_ARQ=1`. **No** compose chaos / process kill acceptance | **PARTIAL** | `test_redis_reconnect.py`, `test_claim_recovery.py`, `test_task_recovery.py`, `test_durable_state.py`, `test_worker_honesty.py` | Real ARQ + restart durability unproven |
 
-**E2E scorecard:** PASS **0** · PARTIAL **7** · FAIL **3** · ABSENT **0** (as rows; failures are explicit FAILs).
+**E2E scorecard:** PASS **0** · PARTIAL **8** · FAIL **2** · ABSENT **0** (as rows; failures are explicit FAILs).
 
 ---
 
@@ -94,7 +94,7 @@ Launch drafts under `docs/launch/` are acceptable **only** with those constraint
 | Scenario 1 | No install→provider→chat observed run; real LLM path unused in CI |
 | Scenario 2 (as STDIO) | Memory fixture only for chat; STDIO remains stub without `enabled_runtime` proof |
 | Scenario 3 | No MCP OAuth implementation/tests; no HTTP tool E2E |
-| Scenario 7 | `handler="echo"` despite plan steps for isolation/tests/PR |
+| Scenario 7 | Draft PR path shipped; sandbox **tests** before PR still absent (`tests_run=false`) |
 | Scenario 5 visual QA | LibreOffice marker skipped; not in CI required gate |
 | Scenario 6 host E2E | No Electron integration test |
 | Scenario 10 chaos | No process/compose restart acceptance |

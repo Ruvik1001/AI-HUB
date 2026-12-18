@@ -67,6 +67,59 @@ async def handle_cancel_aware(payload: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "echo": str(payload.get("message") or "ok")}
 
 
+async def handle_github_issue_draft_pr(payload: dict[str, Any]) -> dict[str, Any]:
+    """Issue → pinned SHA branch → triage note commit → **draft** PR (no merge).
+
+    Lazy-imports integrations to avoid a hard package cycle at import time.
+    Never reports success when the workflow returns ``ok=False``.
+    """
+    from ai_hub_integrations.github_workflow import run_issue_to_draft_pr
+
+    owner = str(payload.get("owner") or "").strip()
+    repo = str(payload.get("repo") or "").strip()
+    issue_number = int(payload.get("issue_number") or 0)
+    if not owner or not repo or not issue_number:
+        return {"ok": False, "error": "owner_repo_issue_required", "retryable": False}
+
+    mock_flag = payload.get("mock")
+    mock: bool | None
+    if mock_flag is None:
+        mock = None
+    else:
+        mock = bool(mock_flag)
+
+    result = await run_issue_to_draft_pr(
+        owner=owner,
+        repo=repo,
+        issue_number=issue_number,
+        issue_title=str(payload.get("issue_title") or payload.get("title") or f"Issue {issue_number}"),
+        issue_body=str(payload.get("issue_body") or ""),
+        base_branch=str(payload.get("base") or "main"),
+        access_token=str(payload.get("access_token") or "") or None,
+        mock=mock,
+    )
+    if not result.ok:
+        return {
+            "ok": False,
+            "error": result.error or "github_workflow_failed",
+            "retryable": (result.error or "").startswith("http_") or result.error == "http_error:TimeoutException",
+            "data": result.data,
+            "mock": result.mock,
+        }
+    data = dict(result.data)
+    # Honesty: isolated tests are not executed in this handler yet
+    data.setdefault("tests_run", False)
+    data.setdefault("merged", False)
+    data.setdefault("draft", True)
+    return {
+        "ok": True,
+        "mock": result.mock,
+        "pr_or_artifact": data,
+        **{k: v for k, v in data.items() if k not in {"audit"}},
+        "audit": data.get("audit"),
+    }
+
+
 HANDLERS: dict[str, HandlerFn] = {
     "echo": handle_echo,
     "http_health": handle_http_health,
@@ -74,6 +127,7 @@ HANDLERS: dict[str, HandlerFn] = {
     "transient": handle_transient,
     "poison": handle_poison,
     "cancel_aware": handle_cancel_aware,
+    "github_issue_draft_pr": handle_github_issue_draft_pr,
 }
 
 

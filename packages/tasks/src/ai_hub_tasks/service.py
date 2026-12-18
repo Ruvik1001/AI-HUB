@@ -328,6 +328,40 @@ class TaskService:
         await session.flush()
 
     @staticmethod
+    async def _resolve_github_token(
+        session: AsyncSession, task: Task, cp: dict[str, Any]
+    ) -> str | None:
+        """Decrypt connection access_token for draft-PR handler. Never logs the token."""
+        try:
+            from ai_hub_core.models import IntegrationConnection
+            from ai_hub_integrations.secret_box import decrypt_token_blob
+        except ImportError:
+            return None
+        src = cp.get("source") or {}
+        cid_raw = src.get("connection_id")
+        if not cid_raw:
+            return None
+        try:
+            cid = uuid.UUID(str(cid_raw))
+        except ValueError:
+            return None
+        q = await session.execute(
+            select(IntegrationConnection).where(
+                IntegrationConnection.id == cid,
+                IntegrationConnection.hub_id == task.hub_id,
+            )
+        )
+        row = q.scalar_one_or_none()
+        if not row or not row.secret_blob or row.status == "revoked":
+            return None
+        try:
+            blob = decrypt_token_blob(row.secret_blob)
+        except Exception:  # noqa: BLE001
+            return None
+        tok = str(blob.get("access_token") or "").strip()
+        return tok or None
+
+    @staticmethod
     async def execute_claimed(session: AsyncSession, task: Task, *, worker_id: str) -> Task:
         """Run registered handler for an already-claimed task. Same path for worker/inline."""
         cp = dict(task.checkpoint or {})
@@ -361,6 +395,15 @@ class TaskService:
         # Expose cancel flag + attempt to handlers that can check mid-flight
         payload["_cancel_requested"] = bool(task.cancel_requested)
         payload["attempt_hint"] = int(task.attempts or cp.get("attempts") or 0)
+        # Inject GitHub token from encrypted connection (never persist token into checkpoint)
+        if (
+            isinstance(handler, str)
+            and handler == "github_issue_draft_pr"
+            and not payload.get("access_token")
+        ):
+            token = await TaskService._resolve_github_token(session, task, cp)
+            if token:
+                payload["access_token"] = token
         try:
             result = await run_handler(handler if isinstance(handler, str) else None, payload)
         except Exception as exc:  # noqa: BLE001

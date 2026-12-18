@@ -60,12 +60,12 @@ Launch drafts под `docs/launch/` допустимы **только** при �
 | 4 | Skill auto/manual → tool usage → eval | Selection меняет tools в chat; eval gates качество | Auto/manual/trust/eval unit tests pass. Tool matrix перечисляет skill tools. **Нет** chat E2E, что selection меняет executed tools | **PARTIAL** | `tests/test_skills_platform.py`; `tests/test_chat_tool_matrix.py` | Skill catalog ≠ доказанное steering chat tools |
 | 5 | PPTX/DOCX → render → visual QA → corrected artifact | Render + visual QA + repair loop, дающий исправленный файл | Structural OOXML QA + goldens. LibreOffice опционально (**skip** без soffice; не required в CI). Нет automated repair→re-render→pass E2E | **PARTIAL** | `tests/test_artifact_factory.py` (incl. `@pytest.mark.libreoffice` skip) | Structural QA ≠ visual; путь «corrected» не доказан |
 | 6 | VS Code login → MD/code → workspace → diff review → cancel | Extension host E2E полного UX loop | Unit tests: markdown/XSS, theme, host secret strip (19 pass). Login/diff/cancel **код есть**; **нет** `@vscode/test-electron` smoke login→diff→cancel | **PARTIAL** | `apps/vscode-extension/test/*`; CI typecheck+test; TD-008/009 | Host UX и pending-edit-before-Accept не приняты |
-| 7 | GitHub issue → task → isolated exec → tests → PR | Webhook issue становится работой с tests и открытием PR | Webhook → task + dedupe + approval gates для writes. Checkpoint **plan** перечисляет `isolated_execution`…`pr_or_artifact`, но handler — **`echo`** — нет sandbox, tests или PR execution | **FAIL** | `tests/test_integrations_framework.py`; `task_intake.py` `handler="echo"` + `DEFAULT_PLAN` | Lifecycle plan — metadata theater |
+| 7 | GitHub issue → task → isolated exec → tests → PR | Webhook issue становится работой с tests и открытием PR | Webhook → task + dedupe; GitHub issues → handler **`github_issue_draft_pr`** (Git Data API: pin SHA → branch → triage note → **draft** PR, без auto-merge) за **WAITING_APPROVAL**. Mock явный (`mock:true`). **`tests_run=false`** — sandbox tests ещё нет | **PARTIAL** | `tests/test_github_issue_draft_pr.py`; `github_workflow.py`; `task_intake.py` | Не coding agent; нет isolated test run перед PR |
 | 8 | Calendar → meeting → transcript/consent → reviewed tasks | Полная цепочка до user-reviewed tasks | Consent gate + calendar invite confirmation unit tests. Нет calendar→meeting→transcript→reviewed-tasks chain | **PARTIAL** | `test_meeting_consent_gate`, `test_calendar_invite_confirmation` | Consent unit ≠ product meeting flow |
 | 9 | Duplicate 5xx webhook → one incident → evidence → action → post-check | Live ingest durable между процессами | In-memory ops sims: transient 5xx, duplicate delivery, evidence, verification, ceilings. DB models есть; workflow не доказан durable multi-process (TD-025); L1 handlers simulated (TD-026) | **PARTIAL** | `tests/test_ops_incidents.py`; `packages/ops` | Restart/multi-worker может терять или переоткрывать incidents неверно |
 | 10 | Restart API/worker/Redis/DB → recovery + durable continuity | Kill/restart services; tasks продолжаются корректно | Unit: Redis reconnect, claim/lease, inline resume, durable approvals memory fallback. CI использует `AIHUB_SKIP_ARQ=1`. **Нет** compose chaos / process kill acceptance | **PARTIAL** | `test_redis_reconnect.py`, `test_claim_recovery.py`, `test_task_recovery.py`, `test_durable_state.py`, `test_worker_honesty.py` | Real ARQ + restart durability не доказаны |
 
-**E2E scorecard:** PASS **0** · PARTIAL **7** · FAIL **3** · ABSENT **0** (как строки; failures — явные FAIL).
+**E2E scorecard:** PASS **0** · PARTIAL **8** · FAIL **2** · ABSENT **0** (как строки; failures — явные FAIL).
 
 ---
 
@@ -94,7 +94,7 @@ Launch drafts под `docs/launch/` допустимы **только** при �
 | Сценарий 1 | Нет наблюдаемого run install→provider→chat; real LLM path не используется в CI |
 | Сценарий 2 (как STDIO) | Только memory fixture для chat; STDIO остаётся stub без proof `enabled_runtime` |
 | Сценарий 3 | Нет MCP OAuth implementation/tests; нет HTTP tool E2E |
-| Сценарий 7 | `handler="echo"` несмотря на plan steps для isolation/tests/PR |
+| Сценарий 7 | Draft PR путь есть; sandbox **tests** перед PR всё ещё отсутствуют (`tests_run=false`) |
 | Сценарий 5 visual QA | LibreOffice marker skipped; не в required gate CI |
 | Сценарий 6 host E2E | Нет Electron integration test |
 | Сценарий 10 chaos | Нет process/compose restart acceptance |

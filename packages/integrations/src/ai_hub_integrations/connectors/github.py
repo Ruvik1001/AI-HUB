@@ -261,6 +261,7 @@ class GitHubConnector:
                     )
                 if op == ConnectorOp.CREATE_PR:
                     owner, repo = _owner_repo(args)
+                    draft = bool(args.get("draft", False))
                     r = await client.post(
                         f"{API}/repos/{owner}/{repo}/pulls",
                         json={
@@ -268,11 +269,20 @@ class GitHubConnector:
                             "head": args["head"],
                             "base": args.get("base") or "main",
                             "body": args.get("body") or "",
+                            "draft": draft,
                         },
                     )
                     r.raise_for_status()
                     p = r.json()
-                    return OpResult(ok=True, data={"number": p.get("number"), "url": p.get("html_url")})
+                    return OpResult(
+                        ok=True,
+                        data={
+                            "number": p.get("number"),
+                            "url": p.get("html_url"),
+                            "draft": bool(p.get("draft", draft)),
+                            "merged": False,
+                        },
+                    )
                 if op == ConnectorOp.LIST_CHECKS:
                     owner, repo = _owner_repo(args)
                     ref = args.get("ref") or "HEAD"
@@ -313,7 +323,16 @@ class GitHubConnector:
         if op == ConnectorOp.READ_PR:
             return OpResult(ok=True, data={"number": 7, "title": "Mock PR", "body": "", "url": "https://github.com/acme/demo/pull/7", "state": "open", "merged": False})
         if op == ConnectorOp.CREATE_PR:
-            return OpResult(ok=True, data={"number": 99, "url": "https://github.com/acme/demo/pull/99"})
+            draft = bool(args.get("draft", False))
+            return OpResult(
+                ok=True,
+                data={
+                    "number": 99,
+                    "url": "https://github.com/acme/demo/pull/99",
+                    "draft": draft,
+                    "merged": False,
+                },
+            )
         if op == ConnectorOp.LIST_CHECKS:
             return OpResult(ok=True, data={"checks": [{"name": "ci", "status": "completed", "conclusion": "success"}]})
         return OpResult(ok=False, error=f"unsupported_op:{op.value}")
