@@ -2,12 +2,8 @@
 
 from __future__ import annotations
 
-import shutil
-import subprocess
-import tempfile
 import zipfile
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
 
@@ -225,29 +221,9 @@ def score_issues(issues: list[QAIssue]) -> tuple[bool, float]:
 
 def try_libreoffice_pdf(office_bytes: bytes, *, suffix: str = ".pptx") -> tuple[bytes | None, str | None]:
     """Optional PDF export. Returns (pdf_bytes, error_note)."""
-    soffice = shutil.which("soffice") or shutil.which("libreoffice")
-    if not soffice:
-        return None, "libreoffice_not_installed"
-    with tempfile.TemporaryDirectory() as tmp:
-        src = Path(tmp) / f"artifact{suffix}"
-        src.write_bytes(office_bytes)
-        try:
-            subprocess.run(
-                [soffice, "--headless", "--convert-to", "pdf", "--outdir", tmp, str(src)],
-                check=True,
-                capture_output=True,
-                timeout=120,
-            )
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
-            return None, f"libreoffice_failed:{exc}"
-        pdf = Path(tmp) / "artifact.pdf"
-        if not pdf.exists():
-            # soffice may rename
-            pdfs = list(Path(tmp).glob("*.pdf"))
-            if not pdfs:
-                return None, "libreoffice_no_pdf"
-            pdf = pdfs[0]
-        return pdf.read_bytes(), None
+    from ai_hub_artifact_factory.render.libreoffice import convert_to_pdf
+
+    return convert_to_pdf(office_bytes, suffix=suffix)
 
 
 def run_qa(
@@ -257,39 +233,48 @@ def run_qa(
     data: bytes,
     attempt_libreoffice: bool = False,
 ) -> QAReport:
-    issues: list[QAIssue] = []
-    notes: list[str] = []
-    if kind == "pptx":
-        if isinstance(model, DeckDocument):
-            issues.extend(qa_deck_model(model))
-        issues.extend(qa_pptx_bytes(data))
-    elif kind in {"docx", "gost_docx"}:
-        if isinstance(model, WordDocument):
-            issues.extend(qa_word_model(model))
-        issues.extend(qa_docx_bytes(data))
-    else:
-        notes.append(f"structural_qa_skipped_for:{kind}")
+    """Backward-compatible structural-focused QA; prefer ``qa.engine.run_full_qa`` for visual."""
+    from ai_hub_artifact_factory.qa.engine import run_full_qa
 
-    pdf_path = None
-    lo_used = False
-    if attempt_libreoffice and kind in {"pptx", "docx", "gost_docx"}:
-        pdf, err = try_libreoffice_pdf(data, suffix=f".{kind if kind != 'gost_docx' else 'docx'}")
-        if pdf:
-            lo_used = True
-            notes.append("pdf_preview_generated")
-            # keep in-memory only; caller may persist
-            pdf_path = "memory:preview.pdf"
-            # Store note size as openability proof
-            notes.append(f"pdf_bytes={len(pdf)}")
-        elif err:
-            notes.append(err)
-
-    passed, score = score_issues(issues)
+    report, _pdf, _imgs = run_full_qa(
+        kind=kind,
+        model=model,
+        data=data,
+        attempt_libreoffice=attempt_libreoffice,
+        allow_stub_pdf=False,
+    )
+    # Map to legacy QAReport (structural pass for .passed when visual skipped)
+    legacy_issues = [
+        QAIssue(
+            code=i.code,
+            severity=i.severity,
+            message=i.message,
+            repair_hint=i.repair_hint or i.suggested_fix,
+        )
+        for i in report.issues
+        if i.issue_type in {"structural", "format"}
+        or (not attempt_libreoffice and i.issue_type == "geometry")
+    ]
+    # Keep geometry errors visible even in legacy
+    for i in report.issues:
+        if i.issue_type == "geometry" and i.severity == "error":
+            legacy_issues.append(
+                QAIssue(i.code, i.severity, i.message, i.suggested_fix or i.repair_hint)
+            )
+    passed = report.structural_pass and (
+        report.visual_pass is not False if attempt_libreoffice else True
+    )
+    if attempt_libreoffice and report.visual_pass is None and not report.render_ok:
+        passed = report.structural_pass  # soft: structural-only when LO missing
     return QAReport(
-        passed=passed,
-        score=score,
-        issues=issues,
-        pdf_preview_path=pdf_path,
-        libreoffice_used=lo_used,
-        notes=notes,
+        passed=passed and not any(i.severity == "error" and i.code == "placeholder_text" for i in legacy_issues),
+        score=report.score,
+        issues=legacy_issues or [
+            QAIssue(i.code, i.severity, i.message, i.suggested_fix)
+            for i in report.issues
+            if i.severity == "error"
+        ][:20],
+        pdf_preview_path="memory:preview.pdf" if report.pdf_bytes_len else None,
+        libreoffice_used=report.libreoffice_used,
+        notes=report.notes + [f"statuses={report.statuses}"],
     )

@@ -34,6 +34,22 @@ class GoldenReport:
     def failed(self) -> int:
         return sum(1 for r in self.results if not r.passed)
 
+    def to_regression_dict(self) -> dict[str, Any]:
+        return {
+            "passed": self.passed,
+            "failed": self.failed,
+            "cases": [
+                {
+                    "id": r.case_id,
+                    "kind": r.kind,
+                    "passed": r.passed,
+                    "detail": r.detail,
+                    "qa_score": r.qa_score,
+                }
+                for r in self.results
+            ],
+        }
+
 
 def _load_cases(kind: str) -> list[dict[str, Any]]:
     path = GOLDEN_DIR / kind / "cases.yaml"
@@ -86,6 +102,10 @@ def run_golden_pptx(factory: ArtifactFactory | None = None) -> GoldenReport:
         if not (built.get("bytes") or b"").startswith(b"PK"):
             ok = False
             detail = "not_zip"
+        # Visual statuses must be visible (never silent skip without status)
+        if not (qa.get("statuses") or qa.get("notes")):
+            ok = False
+            detail = detail or "missing_qa_statuses"
         report.results.append(
             GoldenResult(cid, "pptx", ok, detail, qa.get("score"))
         )

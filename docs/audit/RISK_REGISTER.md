@@ -152,31 +152,31 @@ Likelihood / Impact: H / M / L
 
 | Field | Value |
 |-------|--------|
-| Status | **CONFIRMED** (structural only by default) |
-| Severity | P1 (docs/deck product claim) |
-| Likelihood | H |
-| Impact | M–H (bad customer artifacts) |
-| Evidence | `quality.run_qa` model + OOXML checks; LibreOffice optional notes; `gates.py` admits call counts interim; docs/request-flow same |
+| Status | **ALREADY_FIXED** (app) — geometry + render pipeline + explicit statuses; real LO still NEEDS_RUNTIME in prod images |
+| Severity | P1 residual without soffice in staging |
+| Likelihood | L with stub policy documented |
+| Impact | M |
+| Evidence | `qa/engine.py`, `render/pipeline.py`, `docs/artifacts/RENDERING_AND_VISUAL_QA.md`, `tests/test_artifact_visual_qa.py` |
 | Owner/module | `artifact_factory` |
-| Remediation | Mandatory preview pipeline in prod profile; CI soffice job |
-| Test needed | Yes — LO marker + visual heuristics |
-| Release blocker | **Yes** if marketing “visual QA” |
-| Next prompt | `06_ARTIFACT_VISUAL_QA` |
+| Remediation | Install LibreOffice on worker; `AIHUB_ARTIFACT_ALLOW_STUB_PDF=0` in production |
+| Test needed | Covered unit + optional `@pytest.mark.libreoffice` |
+| Release blocker | No for app path; yes for claiming true LO visual without soffice |
+| Next prompt | — |
 
 ### R-10 — Bounded repair loop not implemented in factory
 
 | Field | Value |
 |-------|--------|
-| Status | **CONFIRMED** |
+| Status | **ALREADY_FIXED** — `qa/repair.py` + `ArtifactFactory` max_retries |
 | Severity | P2 |
-| Likelihood | H |
+| Likelihood | L |
 | Impact | M |
-| Evidence | `ArtifactFactory.__init__(max_retries=2)` unused in `create()`; repair = `repair_hints` + chat draft/final prompt (`chat.py` deck_pass) |
-| Owner/module | `artifact_factory.factory`, `chat.py`, `doc_tool.py` |
-| Remediation | Server-side bounded re-render OR hard fail after N QA fails |
-| Test needed | Yes — case 12–13 |
+| Evidence | Typed model patches + full re-QA; caps iteration/time/token/cost |
+| Owner/module | `artifact_factory.qa.repair`, `factory.py` |
+| Remediation | Done |
+| Test needed | Covered |
 | Release blocker | No |
-| Next prompt | `06` |
+| Next prompt | — |
 
 ### R-11 — Skill evals are selection/retrieval, not execution
 

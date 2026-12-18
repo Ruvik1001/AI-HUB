@@ -88,3 +88,38 @@ cases:
       - {layout: bullets, title: Findings, bullets: [Factory separation needed, LO optional for CI]}
       - {layout: quote, title: Constraint, quote: Do not invent metrics, attribution: Brief}
       - {layout: closing, title: Sources in appendix}
+  - id: executive_deck
+    title: Executive summary
+    constraints: {min_slides: 5, require_layouts: [title, closing], forbid_placeholders: true}
+    slides:
+      - {layout: title, title: Executive summary, subtitle: Q1 decision brief}
+      - {layout: bullets, title: Ask, bullets: [Approve pilot budget, Staff two engineers]}
+      - {layout: chart, title: Impact, chart: {chart_type: bar, categories: [Now, +90d], series: [{name: Value, values: [1, 3]}]}}
+      - {layout: bullets, title: Risks, bullets: [Render QA debt, Shared Postgres RLS]}
+      - {layout: closing, title: Decision, cta: Approve / defer}
+  - id: metrics_deck
+    title: Metrics review
+    constraints: {min_slides: 4, require_layouts: [chart]}
+    slides:
+      - {layout: title, title: Weekly metrics}
+      - {layout: chart, title: Latency p95, chart: {chart_type: line, categories: [W1, W2, W3, W4], series: [{name: ms, values: [420, 390, 410, 360]}]}}
+      - {layout: bullets, title: Callouts, bullets: [Error budget healthy, MCP timeouts down]}
+      - {layout: closing, title: Owners}
+  - id: tutorial_deck
+    title: Tutorial — first artifact
+    constraints: {min_slides: 5}
+    slides:
+      - {layout: title, title: Tutorial, subtitle: First typed artifact}
+      - {layout: steps, title: Flow, steps: [Brief, Model, Render, Visual QA, Deliver]}
+      - {layout: bullets, title: Guardrails, bullets: [No Lorem, One thesis per slide, Bounded repair]}
+      - {layout: section, title: Practice}
+      - {layout: closing, title: Done}
+  - id: proposal_deck_ru_en
+    title: Proposal RU/EN
+    constraints: {min_slides: 5, forbid_placeholders: true}
+    slides:
+      - {layout: title, title: Commercial proposal, subtitle: Коммерческое предложение}
+      - {layout: bullets, title: Scope / Объём, bullets: [Pilot hub, Visual QA, MCP sandbox]}
+      - {layout: two_col, title: Timeline, left_title: Phase 1, right_title: Phase 2, left_bullets: [Render pipeline], right_bullets: [Golden evals]}
+      - {layout: bullets, title: Investment, bullets: [Fixed fee pilot, Clear acceptance]}
+      - {layout: closing, title: Next, cta: Подписать / Sign}

@@ -81,3 +81,29 @@ cases:
       - {heading: Modes, paragraphs: [Ask, Plan, Agent, Debug, Multitask.]}
       - {heading: Artifacts, paragraphs: [doc_create returns QA report companions.]}
       - {heading: Exercise, paragraphs: [Produce a 5-slide deck and pass structural QA.]}
+  - id: business_report
+    title: Business report
+    profile: business_report
+    constraints: {min_sections: 4}
+    sections:
+      - {heading: Executive summary, paragraphs: [Pilot delivered typed artifacts with visual QA statuses.]}
+      - {heading: Results, paragraphs: [Golden decks pass structural and geometry checks in CI.]}
+      - {heading: Risks, paragraphs: [LibreOffice optional; stub PDF marked explicitly.]}
+      - {heading: Recommendations, paragraphs: [Enable soffice in staging for true visual_pass.]}
+  - id: technical_design
+    title: Technical design
+    profile: technical_spec
+    constraints: {min_sections: 4}
+    sections:
+      - {heading: Context, paragraphs: [Separate content model, design system, and OOXML renderers.]}
+      - {heading: Pipeline, paragraphs: [Validate, workspace render, PDF, raster, geometry, vision, cleanup.]}
+      - {heading: Repair loop, paragraphs: [Bounded iterations patch typed models then re-QA.]}
+      - {heading: Observability, paragraphs: [Statuses structural_pass visual_pass render_failed qa_skipped.]}
+  - id: proposal_ru_en
+    title: Proposal mixed typography
+    profile: general
+    constraints: {min_sections: 3}
+    sections:
+      - {heading: Overview / Обзор, paragraphs: [Bilingual proposal for Hub artifact QA. Двуязычное предложение.]}
+      - {heading: Deliverables, paragraphs: [Render worker, visual QA engine, golden baseline.]}
+      - {heading: Acceptance, paragraphs: [No success without render statuses; repair caps enforced.]}

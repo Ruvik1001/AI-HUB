@@ -78,7 +78,7 @@ Versioned prompt packages (`manifest.yaml` + `SKILL.md`). Selection is keyword/i
 
 ## 6. Artifacts
 
-Typed Pydantic models → OOXML/HTML/MD renderers → structural QA → optional LibreOffice PDF proof. Delivery stores files under hub/user. Repair is **model-driven** via hints + deck draft/final convention, not an internal bounded re-render loop (`max_retries` unused).
+Typed Pydantic models → design system → OOXML/HTML/MD renderers → visual QA (geometry + optional vision) via isolated render pipeline (LibreOffice PDF + raster; CI stub PDF explicit) → bounded repair on typed models. Statuses: `structural_pass` / `visual_pass` / `render_failed` / `qa_skipped`. See [RENDERING_AND_VISUAL_QA.md](../artifacts/RENDERING_AND_VISUAL_QA.md).
 
 ---
 
