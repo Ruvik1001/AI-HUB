@@ -194,7 +194,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Trivy fs scan (report-only)
-        uses: aquasecurity/trivy-action@0.33.1
+        # Pin by release tag with v-prefix (bare 0.x tags often do not resolve)
+        uses: aquasecurity/trivy-action@v0.33.1
         with:
           scan-type: "fs"
           scan-ref: "deploy/docker"

@@ -22,15 +22,35 @@ def upgrade() -> None:
     if conn.dialect.name != "postgresql":
         # SQLite / tests: columns optional — discovery cached in config JSON
         return
-    op.add_column("mcp_servers", sa.Column("status", sa.String(32), server_default="unknown", nullable=False))
-    op.add_column("mcp_servers", sa.Column("protocol_version", sa.String(64), nullable=True))
-    op.add_column("mcp_grants", sa.Column("project_id", sa.Uuid(as_uuid=True), nullable=True))
+    # 0001 uses create_all(current models), so these columns may already exist.
+    from sqlalchemy import inspect
+
+    insp = inspect(conn)
+    mcp_cols = {c["name"] for c in insp.get_columns("mcp_servers")} if "mcp_servers" in insp.get_table_names() else set()
+    grant_cols = {c["name"] for c in insp.get_columns("mcp_grants")} if "mcp_grants" in insp.get_table_names() else set()
+    if "status" not in mcp_cols:
+        op.add_column(
+            "mcp_servers",
+            sa.Column("status", sa.String(32), server_default="unknown", nullable=False),
+        )
+    if "protocol_version" not in mcp_cols:
+        op.add_column("mcp_servers", sa.Column("protocol_version", sa.String(64), nullable=True))
+    if "project_id" not in grant_cols:
+        op.add_column("mcp_grants", sa.Column("project_id", sa.Uuid(as_uuid=True), nullable=True))
 
 
 def downgrade() -> None:
     conn = op.get_bind()
     if conn.dialect.name != "postgresql":
         return
-    op.drop_column("mcp_grants", "project_id")
-    op.drop_column("mcp_servers", "protocol_version")
-    op.drop_column("mcp_servers", "status")
+    from sqlalchemy import inspect
+
+    insp = inspect(conn)
+    mcp_cols = {c["name"] for c in insp.get_columns("mcp_servers")} if "mcp_servers" in insp.get_table_names() else set()
+    grant_cols = {c["name"] for c in insp.get_columns("mcp_grants")} if "mcp_grants" in insp.get_table_names() else set()
+    if "project_id" in grant_cols:
+        op.drop_column("mcp_grants", "project_id")
+    if "protocol_version" in mcp_cols:
+        op.drop_column("mcp_servers", "protocol_version")
+    if "status" in mcp_cols:
+        op.drop_column("mcp_servers", "status")
