@@ -20,49 +20,55 @@ _TABLES = ("ops_incidents", "ops_telemetry_events")
 
 
 def upgrade() -> None:
-    op.create_table(
-        "ops_incidents",
-        sa.Column("id", sa.Uuid(as_uuid=True), primary_key=True),
-        sa.Column("hub_id", sa.String(64), nullable=False, index=True),
-        sa.Column("service", sa.String(128), nullable=False, index=True),
-        sa.Column("environment", sa.String(64), nullable=False, index=True),
-        sa.Column("status", sa.String(32), nullable=False, server_default="received"),
-        sa.Column("severity", sa.String(32), nullable=False, server_default="info"),
-        sa.Column("title", sa.String(400), nullable=False, server_default=""),
-        sa.Column("correlation_key", sa.String(64), nullable=False, index=True),
-        sa.Column("open_slot", sa.String(64), nullable=False, server_default=""),
-        sa.Column("timeline", sa.JSON(), nullable=False),
-        sa.Column("evidence", sa.JSON(), nullable=False),
-        sa.Column("hypotheses", sa.JSON(), nullable=False),
-        sa.Column("allowed_action_level", sa.String(8), nullable=False, server_default="L0"),
-        sa.Column("runbook_id", sa.String(128), nullable=True),
-        sa.Column("runbook_attempts", sa.Integer(), nullable=False, server_default="0"),
-        sa.Column("verification", sa.JSON(), nullable=False),
-        sa.Column("audit", sa.JSON(), nullable=False),
-        sa.Column("task_id", sa.Uuid(as_uuid=True), nullable=True),
-        sa.Column("kill_switch", sa.Boolean(), nullable=False, server_default=sa.false()),
-        sa.Column("meta", sa.JSON(), nullable=False),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now()),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now()),
-        sa.UniqueConstraint("hub_id", "correlation_key", "open_slot", name="uq_ops_incident_open"),
-    )
-    op.create_table(
-        "ops_telemetry_events",
-        sa.Column("id", sa.Uuid(as_uuid=True), primary_key=True),
-        sa.Column("hub_id", sa.String(64), nullable=False, index=True),
-        sa.Column("source", sa.String(64), nullable=False, index=True),
-        sa.Column("delivery_id", sa.String(200), nullable=False, server_default=""),
-        sa.Column("delivery_fingerprint", sa.String(64), nullable=False, index=True),
-        sa.Column("event_type", sa.String(128), nullable=False, server_default=""),
-        sa.Column("service", sa.String(128), nullable=False, server_default=""),
-        sa.Column("environment", sa.String(64), nullable=False, server_default=""),
-        sa.Column("incident_id", sa.Uuid(as_uuid=True), nullable=True),
-        sa.Column("payload_meta", sa.JSON(), nullable=False),
-        sa.Column("received_at", sa.DateTime(timezone=True), server_default=sa.func.now()),
-        sa.UniqueConstraint("hub_id", "delivery_fingerprint", name="uq_ops_telemetry_delivery"),
-    )
+    from sqlalchemy import inspect
 
     bind = op.get_bind()
+    existing = set(inspect(bind).get_table_names())
+    # 0001 create_all(current models) may already have created these tables.
+    if "ops_incidents" not in existing:
+        op.create_table(
+            "ops_incidents",
+            sa.Column("id", sa.Uuid(as_uuid=True), primary_key=True),
+            sa.Column("hub_id", sa.String(64), nullable=False, index=True),
+            sa.Column("service", sa.String(128), nullable=False, index=True),
+            sa.Column("environment", sa.String(64), nullable=False, index=True),
+            sa.Column("status", sa.String(32), nullable=False, server_default="received"),
+            sa.Column("severity", sa.String(32), nullable=False, server_default="info"),
+            sa.Column("title", sa.String(400), nullable=False, server_default=""),
+            sa.Column("correlation_key", sa.String(64), nullable=False, index=True),
+            sa.Column("open_slot", sa.String(64), nullable=False, server_default=""),
+            sa.Column("timeline", sa.JSON(), nullable=False),
+            sa.Column("evidence", sa.JSON(), nullable=False),
+            sa.Column("hypotheses", sa.JSON(), nullable=False),
+            sa.Column("allowed_action_level", sa.String(8), nullable=False, server_default="L0"),
+            sa.Column("runbook_id", sa.String(128), nullable=True),
+            sa.Column("runbook_attempts", sa.Integer(), nullable=False, server_default="0"),
+            sa.Column("verification", sa.JSON(), nullable=False),
+            sa.Column("audit", sa.JSON(), nullable=False),
+            sa.Column("task_id", sa.Uuid(as_uuid=True), nullable=True),
+            sa.Column("kill_switch", sa.Boolean(), nullable=False, server_default=sa.false()),
+            sa.Column("meta", sa.JSON(), nullable=False),
+            sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now()),
+            sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now()),
+            sa.UniqueConstraint("hub_id", "correlation_key", "open_slot", name="uq_ops_incident_open"),
+        )
+    if "ops_telemetry_events" not in existing:
+        op.create_table(
+            "ops_telemetry_events",
+            sa.Column("id", sa.Uuid(as_uuid=True), primary_key=True),
+            sa.Column("hub_id", sa.String(64), nullable=False, index=True),
+            sa.Column("source", sa.String(64), nullable=False, index=True),
+            sa.Column("delivery_id", sa.String(200), nullable=False, server_default=""),
+            sa.Column("delivery_fingerprint", sa.String(64), nullable=False, index=True),
+            sa.Column("event_type", sa.String(128), nullable=False, server_default=""),
+            sa.Column("service", sa.String(128), nullable=False, server_default=""),
+            sa.Column("environment", sa.String(64), nullable=False, server_default=""),
+            sa.Column("incident_id", sa.Uuid(as_uuid=True), nullable=True),
+            sa.Column("payload_meta", sa.JSON(), nullable=False),
+            sa.Column("received_at", sa.DateTime(timezone=True), server_default=sa.func.now()),
+            sa.UniqueConstraint("hub_id", "delivery_fingerprint", name="uq_ops_telemetry_delivery"),
+        )
+
     if bind.dialect.name != "postgresql":
         return
     for table in _TABLES:
