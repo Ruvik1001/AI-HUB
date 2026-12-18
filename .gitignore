@@ -66,3 +66,6 @@ apps/local-bridge/.cache/
 deploy/ansible/*.retry
 *.vault.yml
 !*.vault.yml.example
+
+# Local agent scratch assets
+packages/agents/assets/
