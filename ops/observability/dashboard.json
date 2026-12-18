@@ -1,0 +1,66 @@
+{
+  "title": "AI-HUB SRE Overview",
+  "description": "Low-cardinality RED/USE + queue/MCP/artifact panels. Do not add tenant/user/job label breakouts.",
+  "version": 1,
+  "panels": [
+    {
+      "id": "api_rps",
+      "title": "API request rate by status class",
+      "type": "timeseries",
+      "query": "sum by (status_class) (rate(aihub_http_requests_total[5m]))",
+      "runbook": "docs/operations/runbooks/api-5xx.md"
+    },
+    {
+      "id": "api_latency",
+      "title": "API latency (avg by route_class)",
+      "type": "timeseries",
+      "query": "aihub_http_latency_ms_avg"
+    },
+    {
+      "id": "jobs",
+      "title": "Jobs by outcome",
+      "type": "timeseries",
+      "query": "sum by (outcome) (rate(aihub_jobs_total[5m]))",
+      "runbook": "docs/operations/runbooks/stuck-jobs.md"
+    },
+    {
+      "id": "queue_age",
+      "title": "Oldest job age",
+      "type": "gauge",
+      "query": "aihub_queue_oldest_age_seconds",
+      "runbook": "docs/operations/runbooks/stuck-jobs.md"
+    },
+    {
+      "id": "retries",
+      "title": "Job retries",
+      "type": "timeseries",
+      "query": "rate(aihub_job_retries_total[10m])"
+    },
+    {
+      "id": "tool_timeouts",
+      "title": "Tool timeouts",
+      "type": "timeseries",
+      "query": "rate(aihub_tool_timeouts_total[10m])",
+      "runbook": "docs/operations/runbooks/mcp-server-unhealthy.md"
+    },
+    {
+      "id": "artifacts",
+      "title": "Artifact renders",
+      "type": "timeseries",
+      "query": "sum by (outcome) (rate(aihub_artifact_renders_total[15m]))",
+      "runbook": "docs/operations/runbooks/renderer-failure.md"
+    },
+    {
+      "id": "cost",
+      "title": "Cost USD by provider",
+      "type": "timeseries",
+      "query": "sum by (provider) (rate(aihub_cost_usd_total[1h]))"
+    },
+    {
+      "id": "tokens",
+      "title": "Tokens by provider",
+      "type": "timeseries",
+      "query": "sum by (provider, outcome) (rate(aihub_tokens_total[1h]))"
+    }
+  ]
+}

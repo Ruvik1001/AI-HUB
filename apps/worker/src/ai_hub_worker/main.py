@@ -29,8 +29,21 @@ async def run_task(
     task_id: str,
     hub_id: str,
     user_id: str | None = None,
+    trace_baggage: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Claim + execute via shared TaskService registry. Invalid user_id → fail closed."""
+    import time as _time
+
+    from ai_hub_core.observability.context import (
+        attach_context,
+        deployment_version,
+        extract_from_mapping,
+        reset_context,
+    )
+    from ai_hub_core.observability.errors import sanitize_error
+    from ai_hub_core.observability.metrics import record_job
+    from ai_hub_core.observability.tracing import end_span, start_span
+
     if not SHUTDOWN.accept_intake():
         return {
             "task_id": task_id,
@@ -38,24 +51,46 @@ async def run_task(
             "status": "deferred",
             "error": "worker_shutting_down",
             "retryable": True,
+            "deployment_version": deployment_version(),
         }
     worker_id = f"arq:{ctx.get('job_id') or uuid.uuid4().hex[:8]}"
+    baggage = dict(trace_baggage or {})
+    baggage.setdefault("job_id", task_id)
+    baggage.setdefault("tenant_id", hub_id)
+    baggage.setdefault("actor_type", "worker")
+    baggage.setdefault("service", "worker")
+    tctx = extract_from_mapping(baggage)
+    tctx.job_id = task_id
+    tctx.tenant_id = hub_id
+    tctx.service = "worker"
+    tctx.actor_type = "worker"
+    token = attach_context(tctx)
+    span = start_span("worker.run_task", job_id=task_id, tenant_id=hub_id)
+    t0 = _time.time()
     if not user_id:
+        end_span(span, status="error")
+        reset_context(token)
         return {
             "task_id": task_id,
             "hub_id": hub_id,
             "status": "failed",
             "error": "user_id_required",
+            "trace_id": tctx.trace_id,
+            "deployment_version": deployment_version(),
         }
     try:
         uid = uuid.UUID(str(user_id))
         tid = uuid.UUID(str(task_id))
     except ValueError:
+        end_span(span, status="error")
+        reset_context(token)
         return {
             "task_id": task_id,
             "hub_id": hub_id,
             "status": "failed",
             "error": "invalid_ids",
+            "trace_id": tctx.trace_id,
+            "deployment_version": deployment_version(),
         }
 
     SHUTDOWN.track(task_id)
@@ -71,37 +106,70 @@ async def run_task(
                 )
                 existing = result.scalar_one_or_none()
                 await session.commit()
+                end_span(span, status="ok")
+                reset_context(token)
                 return {
                     "task_id": task_id,
                     "hub_id": hub_id,
                     "status": existing.status if existing else "failed",
                     "error": None if existing else "task_not_found_or_not_claimable",
                     "result": existing.result if existing else None,
+                    "trace_id": tctx.trace_id,
+                    "deployment_version": deployment_version(),
                 }
+            # Persist trace on checkpoint (safe fields only)
+            cp = dict(claimed.checkpoint or {})
+            cp["trace_id"] = tctx.trace_id
+            cp["deployment_version"] = deployment_version()
+            claimed.checkpoint = cp
             await session.commit()
             await TaskService.heartbeat(session, claimed, worker_id=worker_id)
             await session.commit()
             done = await TaskService.execute_claimed(session, claimed, worker_id=worker_id)
             await session.commit()
+            handler = str((done.checkpoint or {}).get("handler") or "unknown")
+            outcome = "success" if done.status == TaskStatus.COMPLETED.value else done.status
+            record_job(
+                handler=handler,
+                outcome=outcome,
+                latency_ms=(_time.time() - t0) * 1000,
+                retries=int(done.attempts or 0),
+                service="worker",
+            )
+            end_span(span, status="ok" if done.status == TaskStatus.COMPLETED.value else "error")
+            reset_context(token)
             return {
                 "task_id": task_id,
                 "hub_id": hub_id,
                 "status": done.status,
-                "checkpoint": done.checkpoint,
+                "checkpoint": {
+                    k: v
+                    for k, v in (done.checkpoint or {}).items()
+                    if k not in {"payload"}  # avoid prompt-like payload in worker return logs
+                },
                 "result": done.result,
                 "cancel_requested": bool(done.cancel_requested),
                 "cancel_mode": done.cancel_mode,
+                "trace_id": tctx.trace_id,
+                "deployment_version": deployment_version(),
             }
     except Exception as exc:  # noqa: BLE001
         # Leave lease; reconciliation recovers after expiry — do not fake COMPLETED
+        _user, op = sanitize_error(exc, user_code="worker_error")
+        record_job(handler="unknown", outcome="fail", latency_ms=(_time.time() - t0) * 1000)
+        end_span(span, status="error")
+        reset_context(token)
         return {
             "task_id": task_id,
             "hub_id": hub_id,
             "status": "failed",
             "error": f"worker_error:{type(exc).__name__}",
-            "detail": str(exc),
+            "detail": op.detail,
             "retryable": True,
             "note": "lease_preserved_until_expiry",
+            "trace_id": tctx.trace_id,
+            "deployment_version": deployment_version(),
+            "correlation_id": _user.correlation_id,
         }
     finally:
         SHUTDOWN.untrack(task_id)
@@ -153,6 +221,17 @@ async def recover_stale_tasks(ctx: dict[str, Any]) -> dict[str, Any]:
             async with factory() as session3:
                 anomalies = await scan_anomalies(session3)
                 metrics = await collect_job_metrics(session3)
+                try:
+                    from ai_hub_core.observability.metrics import set_queue_gauges
+
+                    set_queue_gauges(
+                        oldest_age_sec=float((metrics.get("queue_age_max") or 0)),
+                        depth=int((metrics.get("tasks_by_status") or {}).get("queued", 0))
+                        + int((metrics.get("tasks_by_status") or {}).get("retry", 0)),
+                        service="worker",
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
 
             # Fair scheduler: nudge due queued/retry jobs into outbox if stranded
             async with factory() as session4:
@@ -188,6 +267,8 @@ async def recover_stale_tasks(ctx: dict[str, Any]) -> dict[str, Any]:
 
 
 async def startup(ctx: dict[str, Any]) -> None:
+    from ai_hub_core.observability.context import deployment_version
+
     ctx["ready"] = True
     ctx["capabilities"] = {
         "run_task": True,
@@ -201,13 +282,28 @@ async def startup(ctx: dict[str, Any]) -> None:
 
         r = get_redis()
         if r:
+            # Liveness: process heartbeat (not blocked by provider outages)
             r.setex("aihub:worker:heartbeat", 60, "1")
+            # Readiness: worker accepts jobs (cleared on shutdown)
+            r.setex(
+                "aihub:worker:ready",
+                60,
+                f'{{"status":"ok","deployment_version":"{deployment_version()}"}}',
+            )
     except Exception:  # noqa: BLE001
         pass
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:
     _ = ctx
+    try:
+        from ai_hub_core.redis_store import get_redis
+
+        r = get_redis()
+        if r:
+            r.delete("aihub:worker:ready")
+    except Exception:  # noqa: BLE001
+        pass
     await SHUTDOWN.drain(timeout_sec=float(os.getenv("AIHUB_WORKER_DRAIN_SEC", "30")))
 
 

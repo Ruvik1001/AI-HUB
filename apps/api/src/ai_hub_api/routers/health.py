@@ -4,8 +4,13 @@ from typing import Any
 
 from ai_hub_core.config import get_settings
 from ai_hub_core.db import get_engine
+from ai_hub_core.observability.alerts import ALERTS
+from ai_hub_core.observability.context import current_context, deployment_version
+from ai_hub_core.observability.cost import cost_rollup_by_provider
+from ai_hub_core.observability.metrics import METRICS
+from ai_hub_core.observability.tracing import recent_spans
 from ai_hub_core.redis_store import get_redis, reset_redis_client
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Query, Response
 from sqlalchemy import text
 
 router = APIRouter(tags=["health"])
@@ -33,15 +38,29 @@ def _redis_status() -> str:
         return f"fail:{type(exc).__name__}"
 
 
+def _worker_heartbeat() -> str:
+    r = get_redis()
+    if r is None:
+        return "unknown"
+    try:
+        return "ok" if r.get("aihub:worker:heartbeat") else "missing"
+    except Exception as exc:  # noqa: BLE001
+        return f"fail:{type(exc).__name__}"
+
+
 @router.get("/livez")
 async def livez() -> dict[str, Any]:
-    """Process liveness — no dependency checks."""
-    return {"status": "ok", "service": "api"}
+    """Process liveness — no dependency checks (do not restart on external blips)."""
+    return {
+        "status": "ok",
+        "service": "api",
+        "deployment_version": deployment_version(),
+    }
 
 
 @router.get("/readyz")
 async def readyz(response: Response) -> dict[str, Any]:
-    """Readiness — database required; Redis reported."""
+    """Readiness — database required; Redis reported (queue soft-dep)."""
     settings = get_settings()
     db_ok, db_msg = await _db_ok()
     redis_msg = _redis_status()
@@ -52,7 +71,8 @@ async def readyz(response: Response) -> dict[str, Any]:
         "status": status,
         "service": "api",
         "hub_id": settings.hub_id,
-        "checks": {"db": db_msg, "redis": redis_msg},
+        "deployment_version": deployment_version(),
+        "checks": {"db": db_msg, "redis": redis_msg, "worker_heartbeat": _worker_heartbeat()},
     }
 
 
@@ -62,13 +82,40 @@ async def health() -> dict[str, Any]:
     db_ok, db_msg = await _db_ok()
     redis_msg = _redis_status()
     status = "ok" if db_ok else "degraded"
+    ctx = current_context()
     return {
         "status": status,
         "service": "api",
-        "version": "0.1.0",
+        "version": deployment_version(),
+        "deployment_version": deployment_version(),
         "hub_id": settings.hub_id,
-        "checks": {"db": db_msg, "redis": redis_msg},
+        "trace_id": ctx.trace_id if ctx else None,
+        "checks": {
+            "db": db_msg,
+            "redis": redis_msg,
+            "worker_heartbeat": _worker_heartbeat(),
+        },
         "worker_task_execution": "arq_run_task",
         "mcp_invoke": "sdk_v2_chat_when_granted",
         "indexer": "clone_analyze_allowlisted",
+    }
+
+
+@router.get("/metrics")
+async def metrics() -> Response:
+    """Prometheus text exposition — low-cardinality labels only."""
+    return Response(content=METRICS.prometheus_text(), media_type="text/plain; version=0.0.4")
+
+
+@router.get("/api/v1/observability/snapshot")
+async def observability_snapshot(
+    trace_id: str | None = Query(default=None),
+) -> dict[str, Any]:
+    """Operator diagnostics snapshot (no prompt/secret bodies)."""
+    return {
+        "deployment_version": deployment_version(),
+        "metrics": METRICS.snapshot(),
+        "cost_by_provider": cost_rollup_by_provider(),
+        "active_alerts": ALERTS.active_alerts(),
+        "spans": recent_spans(trace_id=trace_id, limit=50),
     }

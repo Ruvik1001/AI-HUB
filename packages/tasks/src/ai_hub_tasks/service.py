@@ -448,7 +448,13 @@ class TaskService:
         return await self.execute_claimed(self.session, task, worker_id=worker_id)
 
 
-async def enqueue_task_job(*, task_id: str, hub_id: str, user_id: str) -> dict:
+async def enqueue_task_job(
+    *,
+    task_id: str,
+    hub_id: str,
+    user_id: str,
+    trace_ctx: dict | None = None,
+) -> dict:
     """Enqueue ARQ job. Does not claim success if Redis/ARQ unavailable."""
     try:
         from arq import create_pool
@@ -461,13 +467,30 @@ async def enqueue_task_job(*, task_id: str, hub_id: str, user_id: str) -> dict:
         return {"ok": False, "error": "arq_skipped"}
     if not user_id:
         return {"ok": False, "error": "user_id_required"}
+    # Propagate safe trace baggage (no prompts/secrets)
+    baggage = dict(trace_ctx or {})
+    try:
+        from ai_hub_core.observability.context import current_context, inject_mapping
+
+        if not baggage:
+            inject_mapping(baggage)
+        else:
+            ctx = current_context()
+            if ctx and "trace_id" not in baggage:
+                inject_mapping(baggage, ctx)
+        baggage.setdefault("job_id", task_id)
+        baggage.setdefault("tenant_id", hub_id)
+        baggage.setdefault("actor_type", "system")
+    except Exception:  # noqa: BLE001
+        baggage.setdefault("job_id", task_id)
+        baggage.setdefault("tenant_id", hub_id)
     try:
         settings = RedisSettings.from_dsn(redis_url)
         settings.conn_timeout = 0.5
         pool = await create_pool(settings, retry=0)
-        job = await pool.enqueue_job("run_task", task_id, hub_id, user_id)
+        job = await pool.enqueue_job("run_task", task_id, hub_id, user_id, baggage)
         await pool.aclose()
-        return {"ok": True, "job_id": job.job_id if job else None}
+        return {"ok": True, "job_id": job.job_id if job else None, "trace_id": baggage.get("trace_id")}
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": str(exc), "code": "broker_unavailable"}
 

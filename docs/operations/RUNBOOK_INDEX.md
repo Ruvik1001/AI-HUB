@@ -1,0 +1,13 @@
+# Runbook index
+
+| Alert / symptom | Runbook |
+| --- | --- |
+| API 5xx elevated | [api-5xx.md](runbooks/api-5xx.md) |
+| Stuck / oldest job age | [stuck-jobs.md](runbooks/stuck-jobs.md) |
+| MCP server unhealthy | [mcp-server-unhealthy.md](runbooks/mcp-server-unhealthy.md) |
+| Artifact renderer failure | [renderer-failure.md](runbooks/renderer-failure.md) |
+| Provider rate limit | [provider-rate-limit.md](runbooks/provider-rate-limit.md) |
+| Durable jobs overview | [JOBS_AND_RECOVERY.md](JOBS_AND_RECOVERY.md) |
+| Observability / SLO | [OBSERVABILITY_AND_SLO.md](OBSERVABILITY_AND_SLO.md) |
+
+Alert definitions: `ops/observability/alerts.yaml` (every alert has a `runbook` field).

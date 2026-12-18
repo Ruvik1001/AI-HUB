@@ -110,6 +110,7 @@ class IncidentRecord:
     meta: dict[str, Any] = field(default_factory=dict)
 
     def to_public(self) -> dict[str, Any]:
+        meta = dict(self.meta or {})
         return {
             "id": self.id,
             "hub_id": self.hub_id,
@@ -121,6 +122,7 @@ class IncidentRecord:
             "correlation_key": self.correlation_key,
             "timeline": self.timeline,
             "evidence": self.evidence,
+            "evidence_refs": [e.get("ref") or e.get("id") for e in self.evidence if isinstance(e, dict)],
             "hypotheses": [h.to_dict() for h in self.hypotheses],
             "allowed_action_level": self.allowed_action_level.value,
             "runbook_id": self.runbook_id,
@@ -128,5 +130,9 @@ class IncidentRecord:
             "verification": self.verification,
             "task_id": self.task_id,
             "kill_switch": self.kill_switch,
+            "related_deploys": list(meta.get("related_deploys") or []),
+            "affected_projects": list(meta.get("affected_projects") or []),
+            "suggested_action": meta.get("suggested_action") or self.runbook_id,
+            "final_resolution": meta.get("final_resolution"),
             "audit_len": len(self.audit),
         }

@@ -1,0 +1,65 @@
+# Alert rules — each entry MUST include an actionable runbook path.
+# Labels must stay low-cardinality (no tenant/user/job ids).
+alerts:
+  - id: api_5xx_rate_high
+    severity: critical
+    summary: API 5xx rate elevated
+    expr: rate(aihub_http_requests_total{status_class="5xx"}[5m]) / rate(aihub_http_requests_total[5m]) > 0.05
+    for_seconds: 300
+    runbook: docs/operations/runbooks/api-5xx.md
+    labels:
+      service: api
+
+  - id: queue_oldest_age_high
+    severity: warning
+    summary: Oldest queued job age exceeds threshold
+    expr: aihub_queue_oldest_age_seconds > 900
+    for_seconds: 600
+    runbook: docs/operations/runbooks/stuck-jobs.md
+    labels:
+      service: worker
+
+  - id: job_retry_storm
+    severity: warning
+    summary: Job retry rate elevated
+    expr: rate(aihub_job_retries_total[10m]) > 1
+    for_seconds: 600
+    runbook: docs/operations/runbooks/stuck-jobs.md
+    labels:
+      service: worker
+
+  - id: mcp_server_unhealthy
+    severity: warning
+    summary: MCP server health degraded
+    expr: aihub_mcp_unhealthy == 1
+    for_seconds: 300
+    runbook: docs/operations/runbooks/mcp-server-unhealthy.md
+    labels:
+      service: mcp
+
+  - id: artifact_render_failures
+    severity: warning
+    summary: Artifact render failures elevated
+    expr: rate(aihub_artifact_renders_total{outcome="fail"}[15m]) > 0.2
+    for_seconds: 600
+    runbook: docs/operations/runbooks/renderer-failure.md
+    labels:
+      service: artifact
+
+  - id: provider_rate_limited
+    severity: warning
+    summary: Provider rate limits observed
+    expr: rate(aihub_provider_rate_limits_total[10m]) > 0
+    for_seconds: 300
+    runbook: docs/operations/runbooks/provider-rate-limit.md
+    labels:
+      service: llm
+
+  - id: worker_heartbeat_missing
+    severity: critical
+    summary: Worker heartbeat missing
+    expr: aihub_worker_heartbeat_missing == 1
+    for_seconds: 180
+    runbook: docs/operations/runbooks/stuck-jobs.md
+    labels:
+      service: worker

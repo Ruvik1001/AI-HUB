@@ -78,7 +78,21 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     application = FastAPI(title="AI Hub Factory API", version="0.1.0", lifespan=lifespan)
     settings0 = get_settings()
+    from pathlib import Path
+
+    from ai_hub_core.observability.alerts import ALERTS
+
     from ai_hub_api.middleware import CorrelationMiddleware
+
+    alerts_path = Path(__file__).resolve().parents[4] / "ops" / "observability" / "alerts.yaml"
+    # apps/api/src/ai_hub_api -> parents[4] = repo root when installed from workspace
+    if not alerts_path.is_file():
+        alerts_path = Path.cwd() / "ops" / "observability" / "alerts.yaml"
+    if alerts_path.is_file():
+        try:
+            ALERTS.load_rules(alerts_path)
+        except Exception:  # noqa: BLE001
+            pass
 
     application.add_middleware(CorrelationMiddleware)
     application.add_middleware(
