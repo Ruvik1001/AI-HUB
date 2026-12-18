@@ -2,6 +2,8 @@
 
 One hub = one directory under `instances/` + one Docker Compose project.
 
+**Canonical ops guide:** [operations/DEPLOYMENT.md](operations/DEPLOYMENT.md) · [UPGRADE_AND_ROLLBACK.md](operations/UPGRADE_AND_ROLLBACK.md) · [MIGRATIONS.md](operations/MIGRATIONS.md).
+
 ## Flow
 
 ```mermaid

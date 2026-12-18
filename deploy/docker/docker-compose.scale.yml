@@ -1,0 +1,178 @@
+# Multi-container scale profile (Compose). Same immutable digests as staging→prod.
+# Set AIHUB_IMAGE_* to registry refs including digest, e.g.:
+#   AIHUB_IMAGE_API=ghcr.io/org/aihub-runtime@sha256:abc...
+# Helm/K8s charts are intentionally not shipped (see DEPLOYMENT.md).
+name: aihub-scale
+
+x-worker-common: &worker_common
+  env_file:
+    - ../../instances/${HUB_INSTANCE:-team}/secrets.env
+  depends_on:
+    redis:
+      condition: service_healthy
+    migrate:
+      condition: service_completed_successfully
+  restart: unless-stopped
+  stop_grace_period: 45s
+  user: "10001:10001"
+  read_only: true
+  security_opt:
+    - no-new-privileges:true
+  tmpfs:
+    - /tmp:size=512m,mode=1777
+  cap_drop:
+    - ALL
+  networks: [hub]
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: aihub
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: aihub
+    volumes:
+      - aihub_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aihub -d aihub"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+    networks: [hub]
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - aihub_redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    networks: [hub]
+
+  migrate:
+    image: ${AIHUB_IMAGE_MIGRATE:?set AIHUB_IMAGE_MIGRATE to immutable digest}
+    environment:
+      DATABASE_URL: postgresql+asyncpg://aihub:${POSTGRES_PASSWORD}@postgres:5432/aihub
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    user: "10001:10001"
+    read_only: true
+    tmpfs: ["/tmp"]
+    networks: [hub]
+
+  api:
+    image: ${AIHUB_IMAGE_API:?set AIHUB_IMAGE_API to immutable digest}
+    env_file:
+      - ../../instances/${HUB_INSTANCE:-team}/secrets.env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://aihub:${POSTGRES_PASSWORD}@postgres:5432/aihub
+      REDIS_URL: redis://redis:6379/0
+      HUB_ID: ${HUB_ID:-team}
+      HUB_MODE: shared
+      HUB_CONFIG_PATH: /instance/hub.yaml
+      AIHUB_EXECUTION_PROFILE: production
+      AIHUB_AUTO_MIGRATE: "0"
+      HUB_FILES_DIR: /data/hub-files
+      VOICE_MODELS_DIR: /data/voice-models
+      DEPLOYMENT_VERSION: ${DEPLOYMENT_VERSION:-unknown}
+    volumes:
+      - ../../instances/${HUB_INSTANCE:-team}:/instance:ro
+      - aihub_voice_models:/data/voice-models
+      - aihub_hub_files:/data/hub-files
+    ports:
+      - "${API_PORT:-8100}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+    stop_grace_period: 30s
+    user: "10001:10001"
+    read_only: true
+    tmpfs: ["/tmp:size=512m"]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    networks: [hub]
+
+  worker-agent:
+    <<: *worker_common
+    image: ${AIHUB_IMAGE_WORKER:?set AIHUB_IMAGE_WORKER}
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql+asyncpg://aihub:${POSTGRES_PASSWORD}@postgres:5432/aihub
+      AIHUB_WORKER_ROLE: agent
+      AIHUB_EXECUTION_PROFILE: production
+      LLM_MOCK: "0"
+      DEPLOYMENT_VERSION: ${DEPLOYMENT_VERSION:-unknown}
+
+  worker-tools:
+    <<: *worker_common
+    image: ${AIHUB_IMAGE_WORKER}
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql+asyncpg://aihub:${POSTGRES_PASSWORD}@postgres:5432/aihub
+      AIHUB_WORKER_ROLE: tools
+      AIHUB_EXECUTION_PROFILE: production
+      LLM_MOCK: "0"
+      DEPLOYMENT_VERSION: ${DEPLOYMENT_VERSION:-unknown}
+
+  worker-artifact:
+    <<: *worker_common
+    image: ${AIHUB_IMAGE_ARTIFACT:?set AIHUB_IMAGE_ARTIFACT}
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql+asyncpg://aihub:${POSTGRES_PASSWORD}@postgres:5432/aihub
+      AIHUB_WORKER_ROLE: artifact
+      AIHUB_ARTIFACT_LIBREOFFICE: "1"
+      AIHUB_EXECUTION_PROFILE: production
+      LLM_MOCK: "0"
+      DEPLOYMENT_VERSION: ${DEPLOYMENT_VERSION:-unknown}
+    volumes:
+      - aihub_hub_files:/data/hub-files
+    tmpfs:
+      - /tmp:size=2g,mode=1777
+    stop_grace_period: 120s
+
+  worker-integrations:
+    <<: *worker_common
+    image: ${AIHUB_IMAGE_WORKER}
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql+asyncpg://aihub:${POSTGRES_PASSWORD}@postgres:5432/aihub
+      AIHUB_WORKER_ROLE: integrations
+      AIHUB_EXECUTION_PROFILE: production
+      LLM_MOCK: "0"
+      DEPLOYMENT_VERSION: ${DEPLOYMENT_VERSION:-unknown}
+
+  scheduler:
+    <<: *worker_common
+    image: ${AIHUB_IMAGE_WORKER}
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql+asyncpg://aihub:${POSTGRES_PASSWORD}@postgres:5432/aihub
+      AIHUB_WORKER_ROLE: scheduler
+      AIHUB_EXECUTION_PROFILE: production
+      LLM_MOCK: "0"
+      DEPLOYMENT_VERSION: ${DEPLOYMENT_VERSION:-unknown}
+
+networks:
+  hub:
+
+volumes:
+  aihub_pgdata:
+  aihub_redis:
+  aihub_voice_models:
+  aihub_hub_files:

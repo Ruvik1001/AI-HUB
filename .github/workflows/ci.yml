@@ -104,7 +104,9 @@ jobs:
             tests/test_skills_execution_evals.py \
             tests/test_jobs_durable_faults.py \
             tests/test_claim_recovery.py \
-            tests/test_observability.py
+            tests/test_observability.py \
+            tests/test_architecture_boundaries.py \
+            tests/test_deployment_config.py
         env:
           LLM_MOCK: "1"
           REDIS_URL: redis://localhost:6379/0
@@ -151,7 +153,24 @@ jobs:
           # prod compose requires env_file path; use template secrets for validation only
           mkdir -p instances/team
           cp instances/_template/secrets.env.example instances/team/secrets.env
+          export POSTGRES_PASSWORD=ci-postgres-password
+          export HUB_INSTANCE=team
           docker compose -f deploy/docker/docker-compose.prod.yml config --quiet
+      - name: Compose config (scale)
+        run: |
+          export POSTGRES_PASSWORD=ci-postgres-password
+          export HUB_INSTANCE=team
+          export AIHUB_IMAGE_API=aihub-api@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          export AIHUB_IMAGE_WORKER=aihub-worker@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          export AIHUB_IMAGE_MIGRATE=aihub-migrate@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          export AIHUB_IMAGE_ARTIFACT=aihub-artifact@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          mkdir -p instances/team
+          test -f instances/team/secrets.env || cp instances/_template/secrets.env.example instances/team/secrets.env
+          docker compose -f deploy/docker/docker-compose.scale.yml config --quiet
+      - name: Restore drill
+        run: |
+          chmod +x deploy/scripts/*.sh
+          ./deploy/scripts/restore_drill.sh
 
   web:
     runs-on: ubuntu-latest

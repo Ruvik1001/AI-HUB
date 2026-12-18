@@ -1,3 +1,4 @@
+# Local development profile — mock LLM by default; auto-migrate on API startup.
 name: aihub
 
 services:
@@ -30,7 +31,10 @@ services:
   api:
     build:
       context: ../..
-      dockerfile: deploy/docker/Dockerfile.api
+      dockerfile: deploy/docker/Dockerfile.runtime
+      target: api
+      args:
+        AIHUB_WITH_VOICE: ${AIHUB_WITH_VOICE:-0}
     environment:
       DATABASE_URL: postgresql+asyncpg://aihub:aihub@postgres:5432/aihub
       REDIS_URL: redis://redis:6379/0
@@ -48,6 +52,8 @@ services:
       WHISPER_MODEL: ${WHISPER_MODEL:-tiny}
       PIPER_VOICE: ${PIPER_VOICE:-ru_RU-dmitri-medium}
       HUB_FILES_DIR: /data/hub-files
+      AIHUB_AUTO_MIGRATE: ${AIHUB_AUTO_MIGRATE:-1}
+      AIHUB_EXECUTION_PROFILE: ${AIHUB_EXECUTION_PROFILE:-dev}
     volumes:
       - ../../instances/_template:/instance:ro
       - voice_models:/data/voice-models
@@ -60,30 +66,35 @@ services:
       redis:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
       interval: 10s
       timeout: 5s
       retries: 10
+    user: "10001:10001"
 
   worker:
     build:
       context: ../..
-      dockerfile: deploy/docker/Dockerfile.worker
+      dockerfile: deploy/docker/Dockerfile.runtime
+      target: worker
     environment:
       REDIS_URL: redis://redis:6379/0
       DATABASE_URL: postgresql+asyncpg://aihub:aihub@postgres:5432/aihub
       LLM_MOCK: "1"
+      AIHUB_WORKER_ROLE: ${AIHUB_WORKER_ROLE:-all}
     depends_on:
       redis:
         condition: service_healthy
       api:
         condition: service_started
+    user: "10001:10001"
     profiles: ["full"]
 
   bot:
     build:
       context: ../..
-      dockerfile: deploy/docker/Dockerfile.bot
+      dockerfile: deploy/docker/Dockerfile.runtime
+      target: bot
     environment:
       API_BASE_URL: http://api:8000
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
@@ -91,6 +102,7 @@ services:
     depends_on:
       api:
         condition: service_started
+    user: "10001:10001"
     profiles: ["full"]
 
   web:
@@ -104,6 +116,7 @@ services:
     depends_on:
       api:
         condition: service_started
+    user: "10001:10001"
     profiles: ["full"]
 
   litellm:

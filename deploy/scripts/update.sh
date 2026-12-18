@@ -3,6 +3,7 @@ set -euo pipefail
 
 INSTANCE=""
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+COMPOSE_FILE="${COMPOSE_FILE:-$ROOT/deploy/docker/docker-compose.prod.yml}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -25,9 +26,14 @@ if [[ -f "$INST_DIR/secrets.env" ]]; then
 fi
 
 export HUB_ID="$INSTANCE"
-COMPOSE_FILE="$ROOT/deploy/docker/docker-compose.yml"
-echo "Pulling / rebuilding..."
-git -C "$ROOT" pull --ff-only || true
-docker compose -f "$COMPOSE_FILE" -p "aihub-$INSTANCE" up -d --build postgres redis api
-"$ROOT/deploy/scripts/healthcheck.sh" --instance "$INSTANCE"
+export HUB_INSTANCE="$INSTANCE"
+: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}"
+
+echo "Backing up before update…"
+"$ROOT/deploy/scripts/backup.sh" "$INSTANCE" "$ROOT/backups" || true
+
+echo "Rebuilding / recreating (migrate job runs first)…"
+docker compose -f "$COMPOSE_FILE" -p "aihub-$INSTANCE" up -d --build
+API_URL="${API_URL:-http://localhost:${API_PORT:-8100}/readyz}" \
+  "$ROOT/deploy/scripts/healthcheck.sh" --instance "$INSTANCE"
 echo "Update complete."

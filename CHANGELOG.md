@@ -8,6 +8,7 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- Deployment profiles: local / single-node prod / multi-container scale Compose; unified non-root `Dockerfile.runtime` targets (api, worker, artifact, bot, migrate); controlled migrate job (`AIHUB_AUTO_MIGRATE=0`); backup checksums + restore drill; release workflow (SBOM/Trivy/metadata); ops docs `DEPLOYMENT.md`, `UPGRADE_AND_ROLLBACK.md`, `MIGRATIONS.md`, compatibility matrix + release checklist
 - Operations plane (`packages/ops`): telemetry ingest, incident workflow L0–L4, allowlisted runbooks, kill switch, acceptance simulations
 - Integration plane (`packages/integrations`): GitHub / Linear / Calendar / Meeting connectors + Alembic `0004`
 - Artifact Factory package + DOCX/PPTX structural QA path

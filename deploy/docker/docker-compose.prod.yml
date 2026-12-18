@@ -1,12 +1,27 @@
-# Lean production stack for shared AI Hub (no host DB ports; no LiteLLM sidecar).
+# Single-node self-hosted production profile.
+# Secrets: instances/${HUB_INSTANCE}/secrets.env (never bake into image).
+# Migrate runs once before API; API has AIHUB_AUTO_MIGRATE=0.
 name: aihub-team
+
+x-app-build: &app_build
+  context: ../..
+  dockerfile: deploy/docker/Dockerfile.runtime
+
+x-security: &security_defaults
+  read_only: true
+  security_opt:
+    - no-new-privileges:true
+  tmpfs:
+    - /tmp:size=256m,mode=1777
+  cap_drop:
+    - ALL
 
 services:
   postgres:
     image: pgvector/pgvector:pg16
     environment:
       POSTGRES_USER: aihub
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aihub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       POSTGRES_DB: aihub
     volumes:
       - aihub_pgdata:/var/lib/postgresql/data
@@ -16,29 +31,56 @@ services:
       timeout: 5s
       retries: 15
     restart: unless-stopped
+    networks: [hub]
 
   redis:
     image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - aihub_redis:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 10
     restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    networks: [hub]
 
-  api:
+  migrate:
     build:
-      context: ../..
-      dockerfile: deploy/docker/Dockerfile.api
+      <<: *app_build
+      target: migrate
+    image: ${AIHUB_IMAGE_RUNTIME:-aihub-runtime}:${AIHUB_IMAGE_TAG:-local}-migrate
     env_file:
       - ../../instances/${HUB_INSTANCE:-team}/secrets.env
     environment:
-      DATABASE_URL: postgresql+asyncpg://aihub:${POSTGRES_PASSWORD:-aihub}@postgres:5432/aihub
+      DATABASE_URL: postgresql+asyncpg://aihub:${POSTGRES_PASSWORD}@postgres:5432/aihub
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    networks: [hub]
+    <<: *security_defaults
+
+  api:
+    build:
+      <<: *app_build
+      target: api
+    image: ${AIHUB_IMAGE_RUNTIME:-aihub-runtime}:${AIHUB_IMAGE_TAG:-local}-api
+    env_file:
+      - ../../instances/${HUB_INSTANCE:-team}/secrets.env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://aihub:${POSTGRES_PASSWORD}@postgres:5432/aihub
       REDIS_URL: redis://redis:6379/0
       HUB_ID: ${HUB_ID:-team}
       HUB_MODE: shared
       HUB_CONFIG_PATH: /instance/hub.yaml
       AIHUB_EXECUTION_PROFILE: production
+      AIHUB_AUTO_MIGRATE: "0"
+      AIHUB_SCHEMA_MODE: alembic
       LLM_MOCK: "0"
       CORS_ORIGINS: ${CORS_ORIGINS:-*}
       VOICE_MODELS_DIR: /data/voice-models
@@ -47,6 +89,7 @@ services:
       WHISPER_COMPUTE_TYPE: ${WHISPER_COMPUTE_TYPE:-int8}
       PIPER_VOICE: ${PIPER_VOICE:-ru_RU-dmitri-medium}
       HUB_FILES_DIR: /data/hub-files
+      DEPLOYMENT_VERSION: ${DEPLOYMENT_VERSION:-unknown}
     volumes:
       - ../../instances/${HUB_INSTANCE:-team}:/instance:ro
       - aihub_voice_models:/data/voice-models
@@ -58,17 +101,74 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/readyz"]
       interval: 10s
       timeout: 5s
       retries: 15
+      start_period: 20s
     restart: unless-stopped
+    stop_grace_period: 30s
+    user: "10001:10001"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    cap_drop:
+      - ALL
+    deploy:
+      resources:
+        limits:
+          cpus: "${API_CPU_LIMIT:-2.0}"
+          memory: ${API_MEM_LIMIT:-2G}
+    networks: [hub]
+
+  worker:
+    build:
+      <<: *app_build
+      target: worker
+    image: ${AIHUB_IMAGE_RUNTIME:-aihub-runtime}:${AIHUB_IMAGE_TAG:-local}-worker
+    env_file:
+      - ../../instances/${HUB_INSTANCE:-team}/secrets.env
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql+asyncpg://aihub:${POSTGRES_PASSWORD}@postgres:5432/aihub
+      AIHUB_WORKER_ROLE: all
+      AIHUB_EXECUTION_PROFILE: production
+      LLM_MOCK: "0"
+      DEPLOYMENT_VERSION: ${DEPLOYMENT_VERSION:-unknown}
+    depends_on:
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    stop_grace_period: 45s
+    user: "10001:10001"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    cap_drop:
+      - ALL
+    deploy:
+      resources:
+        limits:
+          cpus: "${WORKER_CPU_LIMIT:-2.0}"
+          memory: ${WORKER_MEM_LIMIT:-2G}
+    networks: [hub]
 
   bot:
     build:
-      context: ../..
-      dockerfile: deploy/docker/Dockerfile.bot
+      <<: *app_build
+      target: bot
+    image: ${AIHUB_IMAGE_RUNTIME:-aihub-runtime}:${AIHUB_IMAGE_TAG:-local}-bot
     env_file:
       - ../../instances/${HUB_INSTANCE:-team}/secrets.env
     environment:
@@ -78,6 +178,16 @@ services:
       api:
         condition: service_healthy
     restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop:
+      - ALL
+    networks: [hub]
+    profiles: ["bot"]
 
   web:
     build:
@@ -85,8 +195,8 @@ services:
       dockerfile: deploy/docker/Dockerfile.web
       args:
         NEXT_PUBLIC_API_URL: ""
+    image: ${AIHUB_IMAGE_WEB:-aihub-web}:${AIHUB_IMAGE_TAG:-local}
     environment:
-      # Same-origin proxy to API container (avoids browser localhost/CORS issues)
       API_INTERNAL_URL: http://api:8000
       NEXT_PUBLIC_API_URL: ""
     ports:
@@ -95,9 +205,21 @@ services:
       api:
         condition: service_healthy
     restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    networks: [hub]
     profiles: ["web"]
+
+networks:
+  hub:
+    driver: bridge
 
 volumes:
   aihub_pgdata:
+  aihub_redis:
   aihub_voice_models:
   aihub_hub_files:

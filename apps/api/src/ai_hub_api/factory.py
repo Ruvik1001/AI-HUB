@@ -20,15 +20,20 @@ async def lifespan(app: FastAPI):
     except RuntimeError:
         init_db(settings)
         engine = get_engine()
-    # Alembic is authoritative for Postgres. Never hide migrate failures with create_all.
+    # Alembic is authoritative for Postgres. Production: run migrate job once
+    # (AIHUB_AUTO_MIGRATE=0) so multiple API replicas never race destructive DDL.
     schema_mode = os.getenv("AIHUB_SCHEMA_MODE", "alembic").lower()
+    auto_migrate = os.getenv("AIHUB_AUTO_MIGRATE", "1").lower() in {"1", "true", "yes"}
     if schema_mode == "alembic" and settings.database_url.startswith("postgresql"):
-        from ai_hub_core.migrate import upgrade_head
+        if auto_migrate:
+            from ai_hub_core.migrate import upgrade_head
 
-        await asyncio.to_thread(upgrade_head, settings.database_url)
+            await asyncio.to_thread(upgrade_head, settings.database_url)
     elif schema_mode == "create_all" or settings.database_url.startswith("sqlite"):
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+    elif schema_mode == "alembic" and not auto_migrate:
+        pass  # schema applied by release migrate job
     else:
         raise RuntimeError(
             f"Unsupported schema mode {schema_mode!r} for {settings.database_url.split('://', 1)[0]}"

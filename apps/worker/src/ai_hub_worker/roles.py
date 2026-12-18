@@ -16,9 +16,17 @@ ROLE_AGENT = "agent"
 ROLE_ARTIFACT = "artifact"
 ROLE_INTEGRATIONS = "integrations"
 ROLE_SCHEDULER = "scheduler"
+ROLE_TOOLS = "tools"  # tool/MCP-heavy jobs; still same image until Stage-2 isolation
 
 KNOWN_ROLES = frozenset(
-    {ROLE_ALL, ROLE_AGENT, ROLE_ARTIFACT, ROLE_INTEGRATIONS, ROLE_SCHEDULER}
+    {
+        ROLE_ALL,
+        ROLE_AGENT,
+        ROLE_ARTIFACT,
+        ROLE_INTEGRATIONS,
+        ROLE_SCHEDULER,
+        ROLE_TOOLS,
+    }
 )
 
 
@@ -61,13 +69,20 @@ ROLE_CONFIGS: dict[str, WorkerRoleConfig] = {
         enable_cron=True,
         description="Outbox dispatch, lease recovery, fair nudge",
     ),
+    ROLE_TOOLS: WorkerRoleConfig(
+        name=ROLE_TOOLS,
+        functions=("run_task",),
+        enable_cron=False,
+        description="Native/MCP tool execution jobs (logical tool gateway)",
+    ),
 }
 
 # Optional handler-name prefixes when AIHUB_WORKER_HANDLER_PREFIX is set
 ROLE_HANDLER_PREFIXES: dict[str, tuple[str, ...]] = {
     ROLE_ARTIFACT: ("artifact.", "render.", "qa."),
     ROLE_INTEGRATIONS: ("integration.", "webhook.", "sync."),
-    ROLE_AGENT: ("agent.", "chat.", "mcp.", "tool.", "memory."),
+    ROLE_AGENT: ("agent.", "chat.", "memory."),
+    ROLE_TOOLS: ("mcp.", "tool.", "ssh.", "local."),
 }
 
 

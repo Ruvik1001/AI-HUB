@@ -1,0 +1,98 @@
+# syntax=docker/dockerfile:1.7
+# Unified Python runtime — one commit + uv.lock; process selected by target / AIHUB_PROCESS.
+# Targets: api | worker | bot | migrate | artifact
+
+ARG PYTHON_IMAGE=python:3.12-slim-bookworm
+ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.6
+
+FROM ${UV_IMAGE} AS uvbin
+
+FROM ${PYTHON_IMAGE} AS base
+COPY --from=uvbin /uv /usr/local/bin/uv
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      curl ca-certificates tini \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10001 aihub \
+    && useradd --uid 10001 --gid 10001 --home-dir /app --shell /usr/sbin/nologin aihub \
+    && mkdir -p /app /data /tmp/aihub \
+    && chown -R aihub:aihub /app /data /tmp/aihub
+
+WORKDIR /app
+COPY --chown=aihub:aihub pyproject.toml uv.lock README.md LICENSE ./
+COPY --chown=aihub:aihub packages ./packages
+COPY --chown=aihub:aihub apps ./apps
+COPY --chown=aihub:aihub deploy/docker/entrypoint ./deploy/docker/entrypoint
+
+ENV PATH="/app/.venv/bin:$PATH" \
+    PYTHONPATH=/app \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    AIHUB_PROCESS=api \
+    HOME=/app
+
+USER aihub
+
+# ---------- API (voice extras optional via build-arg) ----------
+FROM base AS api
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ffmpeg \
+      libavformat-dev libavcodec-dev libavdevice-dev libavutil-dev \
+      libavfilter-dev libswscale-dev libswresample-dev \
+      build-essential pkg-config \
+    && rm -rf /var/lib/apt/lists/* \
+    && chown -R aihub:aihub /app
+USER aihub
+ARG AIHUB_WITH_VOICE=1
+RUN if [ "$AIHUB_WITH_VOICE" = "1" ]; then \
+      uv sync --frozen --no-dev --package ai-hub-api --extra voice; \
+    else \
+      uv sync --frozen --no-dev --package ai-hub-api; \
+    fi
+ENV VOICE_MODELS_DIR=/data/voice-models \
+    HUB_FILES_DIR=/data/hub-files \
+    AIHUB_PROCESS=api
+EXPOSE 8000
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["uvicorn", "ai_hub_api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+
+# ---------- Worker (role via AIHUB_WORKER_ROLE) ----------
+FROM base AS worker
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
+USER aihub
+RUN uv sync --frozen --no-dev --package ai-hub-worker
+ENV AIHUB_PROCESS=worker \
+    AIHUB_WORKER_ROLE=all
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["arq", "ai_hub_worker.main.WorkerSettings"]
+
+# ---------- Artifact worker (LibreOffice for visual QA) ----------
+FROM worker AS artifact
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      libreoffice-writer libreoffice-impress libreoffice-draw \
+      fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /tmp/lo && chown -R aihub:aihub /tmp/lo
+USER aihub
+ENV AIHUB_WORKER_ROLE=artifact \
+    AIHUB_ARTIFACT_LIBREOFFICE=1 \
+    AIHUB_PROCESS=artifact
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["arq", "ai_hub_worker.main.WorkerSettings"]
+
+# ---------- Bot ----------
+FROM base AS bot
+RUN uv sync --frozen --no-dev --package ai-hub-bot
+ENV AIHUB_PROCESS=bot
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["python", "-m", "ai_hub_bot.main"]
+
+# ---------- Controlled migrate job (one-shot) ----------
+FROM base AS migrate
+RUN uv sync --frozen --no-dev --package ai-hub-core
+ENV AIHUB_PROCESS=migrate
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["python", "-m", "ai_hub_core", "migrate"]

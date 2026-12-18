@@ -23,5 +23,15 @@ def alembic_config(database_url: str | None = None) -> Config:
 
 
 def upgrade_head(database_url: str | None = None) -> None:
-    """Apply migrations to head. Safe to call on every API startup."""
+    """Apply migrations to head.
+
+    Prefer a dedicated migrate job in production (`AIHUB_AUTO_MIGRATE=0` on API).
+    Expand/contract: additive columns first; drop only in a later release (see
+    docs/operations/MIGRATIONS.md).
+    """
     command.upgrade(alembic_config(database_url), "head")
+
+
+def current_revision(database_url: str | None = None) -> None:
+    """Print Alembic current revision(s) to stdout."""
+    command.current(alembic_config(database_url))

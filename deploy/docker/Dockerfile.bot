@@ -1,9 +1,31 @@
-FROM python:3.12-slim
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+# Bot image (non-root). Prefer Dockerfile.runtime --target bot
+# syntax=docker/dockerfile:1.7
+ARG PYTHON_IMAGE=python:3.12-slim-bookworm
+ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.6
+FROM ${UV_IMAGE} AS uvbin
+FROM ${PYTHON_IMAGE}
+COPY --from=uvbin /uv /usr/local/bin/uv
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates tini \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10001 aihub \
+    && useradd --uid 10001 --gid 10001 --home-dir /app --shell /usr/sbin/nologin aihub \
+    && mkdir -p /app /tmp/aihub \
+    && chown -R aihub:aihub /app /tmp/aihub
+
 WORKDIR /app
-COPY pyproject.toml README.md LICENSE ./
-COPY packages ./packages
-COPY apps ./apps
-RUN uv sync --no-dev --package ai-hub-bot
-ENV PATH="/app/.venv/bin:$PATH"
+COPY --chown=aihub:aihub pyproject.toml uv.lock README.md LICENSE ./
+COPY --chown=aihub:aihub packages ./packages
+COPY --chown=aihub:aihub apps ./apps
+
+USER aihub
+RUN uv sync --frozen --no-dev --package ai-hub-bot
+
+ENV PATH="/app/.venv/bin:$PATH" \
+    PYTHONPATH=/app \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    AIHUB_PROCESS=bot \
+    HOME=/app
+
+ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["python", "-m", "ai_hub_bot.main"]

@@ -1,7 +1,8 @@
+# syntax=docker/dockerfile:1.7
 FROM node:20-alpine AS deps
 WORKDIR /app
 COPY apps/web/package.json apps/web/package-lock.json* ./
-RUN npm install
+RUN npm ci
 
 FROM node:20-alpine AS builder
 WORKDIR /app
@@ -15,15 +16,18 @@ RUN npm run build
 
 FROM node:20-alpine AS runner
 WORKDIR /app
+RUN addgroup -g 10001 -S aihub && adduser -u 10001 -S -G aihub aihub \
+    && mkdir -p /app /.next \
+    && chown -R aihub:aihub /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV API_INTERNAL_URL=http://api:8000
-# Empty = browser uses same-origin /api via Next rewrites
 ENV NEXT_PUBLIC_API_URL=
-COPY --from=builder /app/.next ./.next
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/package.json ./package.json
-COPY --from=builder /app/public ./public
-COPY --from=builder /app/next.config.mjs ./next.config.mjs
+COPY --from=builder --chown=aihub:aihub /app/.next ./.next
+COPY --from=builder --chown=aihub:aihub /app/node_modules ./node_modules
+COPY --from=builder --chown=aihub:aihub /app/package.json ./package.json
+COPY --from=builder --chown=aihub:aihub /app/public ./public
+COPY --from=builder --chown=aihub:aihub /app/next.config.mjs ./next.config.mjs
+USER aihub
 EXPOSE 3000
 CMD ["npm", "start"]
