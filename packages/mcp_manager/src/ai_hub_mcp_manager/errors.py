@@ -30,7 +30,18 @@ _SECRET_KEYS = frozenset(
 
 
 class McpInvokeDenied(PermissionError):
-    """Grant / policy denial."""
+    """Grant / policy denial. Public message is sanitized; reason_code for audit."""
+
+    def __init__(
+        self,
+        message: str = "not_authorized",
+        *,
+        reason_code: str = "not_authorized",
+        decision_id: str | None = None,
+    ):
+        super().__init__(message)
+        self.reason_code = reason_code
+        self.decision_id = decision_id
 
 
 class McpRuntimeError(RuntimeError):

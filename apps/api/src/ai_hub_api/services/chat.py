@@ -635,7 +635,10 @@ async def chat(
             )
             return {"ok": True, "queued": True, "note": "will persist after turn"}
         if name.startswith("mcp."):
+            from ai_hub_agents.approvals import create_pending
             from ai_hub_agents.policy_engine import Decision, PolicyRequest, evaluate
+            from ai_hub_core.tool_registry import RiskClass, infer_mcp_risk
+            from ai_hub_mcp_manager.authz import SAFE_DENY_MESSAGE, McpAuthzContext
             from ai_hub_mcp_manager.errors import McpInvokeDenied
             from ai_hub_mcp_manager.manager import McpManager
 
@@ -656,19 +659,69 @@ async def chat(
                     "reason": pol.reason,
                     "category": pol.category,
                 }
-            # Re-check grants on server immediately before invoke
+            # Canonical authz: authenticated identity + conversation.project_id (not tool args)
+            mcp_ctx = McpAuthzContext(
+                hub_id=ctx.hub_id,
+                user_id=ctx.user.id,
+                role=role_s,
+                project_id=getattr(conv, "project_id", None),
+            )
+            bare = name.rsplit(".", 1)[-1]
+            risk = infer_mcp_risk(bare, None)
+            elevated = risk in {
+                RiskClass.EXECUTE,
+                RiskClass.EXTERNAL_SEND,
+                RiskClass.PRODUCTION_CHANGE,
+            }
+            approved = bool(call_args.pop("_approved", False) or call_args.pop("approved", False))
+            if elevated and not approved:
+                try:
+                    pending = create_pending(
+                        user_id=str(ctx.user.id),
+                        hub_id=ctx.hub_id,
+                        tool=name,
+                        host="mcp",
+                        command=bare,
+                        channel=body.channel or "web",
+                        meta={"mcp_tool": name},
+                        require_durable=True,
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    return {
+                        "ok": False,
+                        "error": SAFE_DENY_MESSAGE,
+                        "reason_code": "mcp_approval_store_unavailable",
+                        "message": str(exc)[:200],
+                    }
+                return {
+                    "ok": False,
+                    "needs_approval": True,
+                    "approval_id": pending.id,
+                    "tool": name,
+                    "host": "mcp",
+                    "command": bare,
+                    "reason_code": "mcp_approval_required",
+                }
             mgr = McpManager(session, ctx.hub_id)
             try:
                 inv = await mgr.invoke_namespaced(
                     tool_id=name,
                     arguments=call_args,
-                    user_id=ctx.user.id,
-                    role=role_s,
+                    ctx=mcp_ctx,
+                    approved=approved or not elevated,
                 )
             except McpInvokeDenied as exc:
-                return {"ok": False, "error": "mcp_denied", "message": str(exc)}
+                return {
+                    "ok": False,
+                    "error": SAFE_DENY_MESSAGE,
+                    "reason_code": getattr(exc, "reason_code", SAFE_DENY_MESSAGE),
+                    "decision_id": getattr(exc, "decision_id", None),
+                }
             out = dict(inv.output or {})
             out.setdefault("ok", inv.ok)
+            if inv.decision:
+                out.setdefault("decision_id", inv.decision.decision_id)
+                out.setdefault("reason_code", inv.decision.reason_code)
             return out
         if (name == "ssh_run" or name.startswith("ssh_")) and not operator_on:
             return {
@@ -760,21 +813,35 @@ async def chat(
     # Dynamic MCP tools (granted only) — same OpenAI tools path as native
     try:
         from ai_hub_core.tool_registry import RiskClass
+        from ai_hub_mcp_manager.authz import McpAuthzContext
         from ai_hub_mcp_manager.manager import McpManager
 
         _role = ctx.role.value if hasattr(ctx.role, "value") else str(ctx.role)
         _mcp_mgr = McpManager(session, ctx.hub_id)
-        _mcp_specs = await _mcp_mgr.tool_specs_for_user(
+        _mcp_ctx = McpAuthzContext(
+            hub_id=ctx.hub_id,
             user_id=ctx.user.id,
             role=_role,
-            limit=24,
+            project_id=getattr(conv, "project_id", None),
         )
+        _mcp_specs = await _mcp_mgr.tool_specs_for_user(ctx=_mcp_ctx, limit=24)
         if mode == "ask":
             _mcp_specs = [s for s in _mcp_specs if s.risk == RiskClass.READ]
         mcp_granted_ids[:] = [s.id for s in _mcp_specs]
         tools_full.extend(s.to_openai() for s in _mcp_specs)
-    except Exception:  # noqa: BLE001 — MCP must not break chat
+    except Exception as _mcp_exc:  # noqa: BLE001 — typed soft-fail, no silent empty pass
+        import logging
+
+        logging.getLogger("ai_hub_api.chat").warning(
+            "mcp_catalog_load_failed",
+            extra={"hub_id": ctx.hub_id, "error": type(_mcp_exc).__name__},
+        )
         mcp_granted_ids.clear()
+        # Surface soft failure for operators without breaking the turn
+        system_extra += (
+            "\n\n[Hub] MCP catalog unavailable this turn "
+            f"({type(_mcp_exc).__name__}); continuing without MCP tools."
+        )
 
     tools_research = filter_tool_specs(
         tools_full, {"web_fetch", "http_request", "hub_file_read"}

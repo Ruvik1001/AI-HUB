@@ -6,6 +6,7 @@ import re
 import time
 import uuid
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any
 
 from ai_hub_core.audit import write_audit
@@ -21,6 +22,18 @@ from ai_hub_core.tool_registry import (
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ai_hub_mcp_manager.authz import (
+    REASON_ALLOWED,
+    REASON_APPROVAL_REQUIRED,
+    REASON_SERVER_DISABLED,
+    REASON_SERVER_NOT_FOUND,
+    SAFE_DENY_MESSAGE,
+    AuthzDecision,
+    McpAuthzContext,
+    evaluate_grants_for_tool,
+    strip_scope_spoof_keys,
+    validate_grant_subject,
+)
 from ai_hub_mcp_manager.errors import McpInvokeDenied, McpRuntimeError
 from ai_hub_mcp_manager.sdk_runtime import call_tool_async, discover_async
 
@@ -58,6 +71,7 @@ class InvokeResult:
     ok: bool
     output: dict
     audited: bool = True
+    decision: AuthzDecision | None = None
 
 
 def _redact_args(arguments: dict | None) -> dict:
@@ -72,6 +86,10 @@ def _redact_args(arguments: dict | None) -> dict:
                 s = s[:200] + "…"
             out[k] = s
     return out
+
+
+def _slug_name(name: str) -> str:
+    return re.sub(r"[^a-z0-9_-]+", "_", (name or "").lower()).strip("_")[:64] or "unnamed"
 
 
 class McpManager:
@@ -125,7 +143,6 @@ class McpManager:
         if config is not None:
             merged = dict(server.config or {})
             merged.update(config)
-            # Never echo secrets back into config from blank UI fields
             server.config = merged
         await self.session.flush()
         return server
@@ -151,21 +168,90 @@ class McpManager:
         project_id: uuid.UUID | None = None,
         tool_allow: list[str] | None = None,
         tool_deny: list[str] | None = None,
+        expires_at: datetime | None = None,
+        actor_user_id: uuid.UUID | None = None,
     ) -> McpGrant:
+        invalid = validate_grant_subject(role=role, user_id=user_id)
+        if invalid:
+            raise ValueError(invalid)
+        server = await self.get_server(server_id)
+        if not server:
+            raise LookupError("server_not_found")
         grant = McpGrant(
             hub_id=self.hub_id,
             server_id=server_id,
-            role=role,
+            role=(role.strip().lower() if role else None),
             user_id=user_id,
+            project_id=project_id,
             tool_allow=tool_allow or [],
             tool_deny=tool_deny or [],
+            expires_at=expires_at,
+            revoked_at=None,
         )
-        # project_id column added in migration — set if present
-        if project_id is not None and hasattr(grant, "project_id"):
-            grant.project_id = project_id  # type: ignore[attr-defined]
         self.session.add(grant)
         await self.session.flush()
+        if actor_user_id:
+            await write_audit(
+                self.session,
+                hub_id=self.hub_id,
+                user_id=actor_user_id,
+                action="mcp.grant.create",
+                resource=str(grant.id),
+                details={
+                    "server_id": str(server_id),
+                    "role": grant.role,
+                    "user_id": str(user_id) if user_id else None,
+                    "project_id": str(project_id) if project_id else None,
+                    "tool_allow": grant.tool_allow,
+                    "tool_deny": grant.tool_deny,
+                    "expires_at": expires_at.isoformat() if expires_at else None,
+                },
+            )
         return grant
+
+    async def list_grants(
+        self,
+        *,
+        server_id: uuid.UUID | None = None,
+        include_revoked: bool = False,
+    ) -> list[McpGrant]:
+        q = select(McpGrant).where(McpGrant.hub_id == self.hub_id)
+        if server_id is not None:
+            q = q.where(McpGrant.server_id == server_id)
+        if not include_revoked:
+            q = q.where(McpGrant.revoked_at.is_(None))
+        result = await self.session.execute(q)
+        return list(result.scalars().all())
+
+    async def get_grant(self, grant_id: uuid.UUID) -> McpGrant | None:
+        g = await self.session.get(McpGrant, grant_id)
+        if not g or g.hub_id != self.hub_id:
+            return None
+        return g
+
+    async def revoke_grant(
+        self,
+        grant_id: uuid.UUID,
+        *,
+        actor_user_id: uuid.UUID | None = None,
+    ) -> McpGrant | None:
+        """Soft-revoke. Next execution-time check fails even if tool schema was discovered."""
+        g = await self.get_grant(grant_id)
+        if not g:
+            return None
+        if g.revoked_at is None:
+            g.revoked_at = datetime.now(timezone.utc)
+            await self.session.flush()
+            if actor_user_id:
+                await write_audit(
+                    self.session,
+                    hub_id=self.hub_id,
+                    user_id=actor_user_id,
+                    action="mcp.grant.revoke",
+                    resource=str(grant_id),
+                    details={"server_id": str(g.server_id)},
+                )
+        return g
 
     async def _grants_for(self, server_id: uuid.UUID) -> list[McpGrant]:
         result = await self.session.execute(
@@ -173,12 +259,24 @@ class McpManager:
         )
         return list(result.scalars().all())
 
-    def _grant_matches(self, g: McpGrant, *, role: str, user_id: uuid.UUID) -> bool:
-        if g.user_id and g.user_id != user_id:
-            return False
-        if g.role and g.role != role:
-            return False
-        return True
+    async def authorize_tool(
+        self,
+        *,
+        server_id: uuid.UUID,
+        tool: str,
+        ctx: McpAuthzContext,
+    ) -> AuthzDecision:
+        """Execution-time source of truth (also used for catalog filtering)."""
+        if ctx.hub_id != self.hub_id:
+            return AuthzDecision(False, "mcp_hub_mismatch")
+        server = await self.get_server(server_id)
+        if not server:
+            # Do not reveal cross-hub existence
+            return AuthzDecision(False, REASON_SERVER_NOT_FOUND)
+        if not server.enabled:
+            return AuthzDecision(False, REASON_SERVER_DISABLED)
+        grants = await self._grants_for(server_id)
+        return evaluate_grants_for_tool(grants, ctx=ctx, tool=tool)
 
     async def tool_allowed(
         self,
@@ -187,22 +285,18 @@ class McpManager:
         *,
         role: str,
         user_id: uuid.UUID,
+        project_id: uuid.UUID | None = None,
+        hub_id: str | None = None,
     ) -> bool:
-        """Deny-by-default; any matching deny overrides allow."""
-        grants = await self._grants_for(server_id)
-        matching = [g for g in grants if self._grant_matches(g, role=role, user_id=user_id)]
-        if not matching:
-            return False
-        bare = tool
-        for g in matching:
-            deny = g.tool_deny or []
-            if "*" in deny or tool in deny or bare in deny:
-                return False
-        for g in matching:
-            allow = g.tool_allow or []
-            if "*" in allow or tool in allow or bare in allow:
-                return True
-        return False
+        """Compat wrapper — prefer authorize_tool with McpAuthzContext."""
+        ctx = McpAuthzContext(
+            hub_id=hub_id or self.hub_id,
+            user_id=user_id,
+            role=role,
+            project_id=project_id,
+        )
+        decision = await self.authorize_tool(server_id=server_id, tool=tool, ctx=ctx)
+        return decision.allowed
 
     async def discover(self, server_id: uuid.UUID, *, user_id: uuid.UUID | None = None) -> dict[str, Any]:
         server = await self.get_server(server_id)
@@ -227,6 +321,8 @@ class McpManager:
             cfg["_discovered_prompts"] = result.prompts
             cfg["_health"] = health
             server.config = cfg
+            server.status = "ready"
+            server.protocol_version = result.protocol_version
             await self.session.flush()
             if user_id:
                 await write_audit(
@@ -253,8 +349,19 @@ class McpManager:
             }
             cfg["_health"] = health
             server.config = cfg
+            server.status = "failed"
             await self.session.flush()
             return {"ok": False, "server_id": str(server_id), "health": health, **exc.error.to_dict()}
+
+    def _risk_for_tool(self, server: McpServer, tool: str) -> RiskClass:
+        discovered = (server.config or {}).get("_discovered_tools") or []
+        for t in discovered:
+            if isinstance(t, dict) and str(t.get("name") or "") == tool:
+                return infer_mcp_risk(
+                    tool,
+                    t.get("annotations") if isinstance(t.get("annotations"), dict) else {},
+                )
+        return infer_mcp_risk(tool, None)
 
     async def invoke(
         self,
@@ -262,28 +369,87 @@ class McpManager:
         server_id: uuid.UUID,
         tool: str,
         arguments: dict,
-        user_id: uuid.UUID,
-        role: str,
+        ctx: McpAuthzContext,
+        approved: bool = False,
     ) -> InvokeResult:
-        allowed = await self.tool_allowed(server_id, tool, role=role, user_id=user_id)
-        if not allowed:
+        """Authorize immediately before side effect; strip spoofed scope keys from args."""
+        decision = await self.authorize_tool(server_id=server_id, tool=tool, ctx=ctx)
+        if not decision.allowed:
             await write_audit(
                 self.session,
                 hub_id=self.hub_id,
-                user_id=user_id,
+                user_id=ctx.user_id,
                 action="mcp.deny",
                 resource=str(server_id),
-                details={"tool": tool, "args": _redact_args(arguments)},
+                details={**decision.to_audit_details(), "tool": tool, "args": _redact_args(arguments)},
             )
-            raise McpInvokeDenied(f"Tool {tool} denied")
+            raise McpInvokeDenied(
+                SAFE_DENY_MESSAGE,
+                reason_code=decision.reason_code,
+                decision_id=decision.decision_id,
+            )
 
         server = await self.get_server(server_id)
         if not server or not server.enabled:
-            raise McpInvokeDenied("server_disabled")
+            raise McpInvokeDenied(
+                SAFE_DENY_MESSAGE,
+                reason_code=REASON_SERVER_DISABLED,
+                decision_id=decision.decision_id,
+            )
+
+        risk = self._risk_for_tool(server, tool)
+        needs_approval = risk in {
+            RiskClass.EXECUTE,
+            RiskClass.EXTERNAL_SEND,
+            RiskClass.PRODUCTION_CHANGE,
+        }
+        if needs_approval and not approved:
+            deny = AuthzDecision(
+                False,
+                REASON_APPROVAL_REQUIRED,
+                decision_id=decision.decision_id,
+                matching_grant_ids=decision.matching_grant_ids,
+                requires_approval=True,
+            )
+            await write_audit(
+                self.session,
+                hub_id=self.hub_id,
+                user_id=ctx.user_id,
+                action="mcp.deny",
+                resource=str(server_id),
+                details={**deny.to_audit_details(), "tool": tool, "risk": risk.value},
+            )
+            raise McpInvokeDenied(
+                SAFE_DENY_MESSAGE,
+                reason_code=REASON_APPROVAL_REQUIRED,
+                decision_id=decision.decision_id,
+            )
+
+        # Re-check grants immediately before side effect (revoke race)
+        decision2 = await self.authorize_tool(server_id=server_id, tool=tool, ctx=ctx)
+        if not decision2.allowed:
+            await write_audit(
+                self.session,
+                hub_id=self.hub_id,
+                user_id=ctx.user_id,
+                action="mcp.deny",
+                resource=str(server_id),
+                details={
+                    **decision2.to_audit_details(),
+                    "tool": tool,
+                    "phase": "pre_side_effect",
+                },
+            )
+            raise McpInvokeDenied(
+                SAFE_DENY_MESSAGE,
+                reason_code=decision2.reason_code,
+                decision_id=decision2.decision_id,
+            )
+
+        safe_args = strip_scope_spoof_keys(arguments if isinstance(arguments, dict) else {})
         cfg = dict(server.config or {})
         t = (server.transport or "stdio").lower()
 
-        # Backward compatible: stdio without enabled_runtime stays honest unimplemented
         if t == "stdio" and not cfg.get("enabled_runtime"):
             output = {
                 "tool": tool,
@@ -291,58 +457,65 @@ class McpManager:
                 "runtime": "disabled",
                 "error": "mcp_runtime_not_enabled",
                 "hint": "Set config.enabled_runtime=true and command/args, or use transport=memory",
+                "decision_id": decision2.decision_id,
             }
             await write_audit(
                 self.session,
                 hub_id=self.hub_id,
-                user_id=user_id,
+                user_id=ctx.user_id,
                 action="mcp.invoke.stub",
                 resource=str(server_id),
-                details={"tool": tool, "status": "unimplemented"},
+                details={"tool": tool, "status": "unimplemented", **decision2.to_audit_details()},
             )
-            return InvokeResult(ok=False, output=output)
+            return InvokeResult(ok=False, output=output, decision=decision2)
 
         t0 = time.perf_counter()
         try:
-            output = await call_tool_async(cfg, t, tool, arguments if isinstance(arguments, dict) else {})
+            output = await call_tool_async(cfg, t, tool, safe_args)
         except McpRuntimeError as exc:
             output = exc.error.to_dict()
             output["tool"] = tool
             output["runtime"] = "mcp_sdk"
         elapsed_ms = int((time.perf_counter() - t0) * 1000)
         output["duration_ms"] = elapsed_ms
+        output["decision_id"] = decision2.decision_id
+        output["reason_code"] = REASON_ALLOWED
         await write_audit(
             self.session,
             hub_id=self.hub_id,
-            user_id=user_id,
+            user_id=ctx.user_id,
             action="mcp.invoke" if output.get("status") == "ok" else "mcp.invoke.error",
             resource=str(server_id),
             details={
                 "tool": tool,
                 "status": output.get("status"),
                 "duration_ms": elapsed_ms,
-                "args": _redact_args(arguments),
+                "args": _redact_args(safe_args),
+                **decision2.to_audit_details(),
             },
         )
-        return InvokeResult(ok=bool(output.get("status") == "ok" or output.get("ok")), output=output)
+        return InvokeResult(
+            ok=bool(output.get("status") == "ok" or output.get("ok")),
+            output=output,
+            decision=decision2,
+        )
 
     async def invoke_namespaced(
         self,
         *,
         tool_id: str,
         arguments: dict,
-        user_id: uuid.UUID,
-        role: str,
+        ctx: McpAuthzContext,
+        approved: bool = False,
     ) -> InvokeResult:
         parsed = parse_mcp_tool_id(tool_id)
         if not parsed:
-            raise McpInvokeDenied("invalid_mcp_tool_id")
+            raise McpInvokeDenied(SAFE_DENY_MESSAGE, reason_code="invalid_mcp_tool_id")
         server_slug, tool_name = parsed
         servers = await self.list_servers(include_disabled=False)
         server = next((s for s in servers if _slug_name(s.name) == server_slug), None)
         if not server:
-            raise McpInvokeDenied("mcp_server_not_found")
-        # Prefer original tool name from discovery cache
+            raise McpInvokeDenied(SAFE_DENY_MESSAGE, reason_code=REASON_SERVER_NOT_FOUND)
         discovered = (server.config or {}).get("_discovered_tools") or []
         real_name = tool_name
         for t in discovered:
@@ -353,19 +526,18 @@ class McpManager:
             server_id=server.id,
             tool=real_name,
             arguments=arguments,
-            user_id=user_id,
-            role=role,
+            ctx=ctx,
+            approved=approved,
         )
 
     async def tool_specs_for_user(
         self,
         *,
-        user_id: uuid.UUID,
-        role: str,
+        ctx: McpAuthzContext,
         query: str | None = None,
         limit: int = 32,
     ) -> list[ToolSpec]:
-        """Granted MCP tools as ToolSpec list for ModelRouter (lazy / filtered)."""
+        """Discovery-time filter uses the same authorize_tool policy as execution."""
         limit = max(1, min(int(limit), 64))
         q = (query or "").strip().lower()
         specs: list[ToolSpec] = []
@@ -374,11 +546,10 @@ class McpManager:
             cfg = dict(server.config or {})
             tools = cfg.get("_discovered_tools")
             if not tools:
-                # Auto-discover memory fixtures; skip heavy stdio unless already discovered
                 if (server.transport or "").lower() in {"memory", "fixture", "inprocess"} or cfg.get(
                     "auto_discover"
                 ):
-                    await self.discover(server.id, user_id=user_id)
+                    await self.discover(server.id, user_id=ctx.user_id)
                     cfg = dict(server.config or {})
                     tools = cfg.get("_discovered_tools") or []
                 else:
@@ -389,13 +560,16 @@ class McpManager:
                 name = str(t.get("name") or "")
                 if not name:
                     continue
-                if not await self.tool_allowed(server.id, name, role=role, user_id=user_id):
+                decision = await self.authorize_tool(server_id=server.id, tool=name, ctx=ctx)
+                if not decision.allowed:
                     continue
                 tid = mcp_tool_id(server.name, name)
                 desc = str(t.get("description") or name)
                 if q and q not in tid.lower() and q not in desc.lower() and q not in name.lower():
                     continue
-                risk = infer_mcp_risk(name, t.get("annotations") if isinstance(t.get("annotations"), dict) else {})
+                risk = infer_mcp_risk(
+                    name, t.get("annotations") if isinstance(t.get("annotations"), dict) else {}
+                )
                 specs.append(
                     ToolSpec(
                         id=tid,
@@ -421,13 +595,9 @@ class McpManager:
                             RiskClass.PRODUCTION_CHANGE,
                         },
                         timeout_seconds=float(cfg.get("timeout") or 60),
-                        meta={"bare_name": name},
+                        meta={"bare_name": name, "authz_reason": decision.reason_code},
                     )
                 )
                 if len(specs) >= limit:
                     return specs
         return specs
-
-
-def _slug_name(name: str) -> str:
-    return re.sub(r"[^a-z0-9_-]+", "_", (name or "").lower()).strip("_")[:64] or "unnamed"

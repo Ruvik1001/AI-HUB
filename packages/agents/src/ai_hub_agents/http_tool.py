@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ipaddress
 import re
 import socket
 from html.parser import HTMLParser
@@ -53,34 +52,35 @@ class _TextExtractor(HTMLParser):
 
 
 def _is_blocked_ip(ip: str) -> bool:
-    try:
-        addr = ipaddress.ip_address(ip)
-    except ValueError:
-        return False
-    return bool(
-        addr.is_private
-        or addr.is_loopback
-        or addr.is_link_local
-        or addr.is_reserved
-        or addr.is_multicast
-        or addr.is_unspecified
-    )
+    from ai_hub_core.outbound_policy import is_blocked_ip
+
+    return is_blocked_ip(ip)
 
 
 def host_allowed(host: str, *, allow_private: bool = False) -> tuple[bool, str]:
+    """Assistant http_request host check — shared IP classification with MCP policy.
+
+    Note: ``allow_private`` remains for Operator Mode only (not a global MCP bypass).
+    MCP private access must use per-server egress_allowlist.
+    """
+    from ai_hub_core.outbound_policy import BLOCKED_HOST_SUFFIXES as _CORE_SUFFIXES
+    from ai_hub_core.outbound_policy import is_blocked_ip, parse_host_as_ip
+
     host = (host or "").strip().lower().rstrip(".")
     if not host:
         return False, "empty host"
-    if host == "localhost" or host.endswith(BLOCKED_HOST_SUFFIXES):
+    suffixes = tuple(set(BLOCKED_HOST_SUFFIXES) | set(_CORE_SUFFIXES))
+    if host == "localhost" or any(host.endswith(s) for s in suffixes):
         if allow_private:
             return True, ""
         return False, f"blocked host: {host}"
+    lit = None
     try:
-        ipaddress.ip_address(host)
-    except ValueError:
-        pass
-    else:
-        if _is_blocked_ip(host) and not allow_private:
+        lit = parse_host_as_ip(host)
+    except Exception:  # noqa: BLE001 — OutboundPolicyError on octal forms
+        return False, "blocked IP form"
+    if lit is not None:
+        if is_blocked_ip(lit) and not allow_private:
             return False, f"blocked IP: {host}"
         return True, ""
     try:
@@ -89,7 +89,7 @@ def host_allowed(host: str, *, allow_private: bool = False) -> tuple[bool, str]:
         return False, f"DNS failed: {exc}"
     for info in infos:
         ip = info[4][0]
-        if _is_blocked_ip(ip) and not allow_private:
+        if is_blocked_ip(ip) and not allow_private:
             return False, f"host resolves to blocked IP {ip}"
     return True, ""
 

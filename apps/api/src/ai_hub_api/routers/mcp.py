@@ -2,16 +2,28 @@ from __future__ import annotations
 
 import uuid
 
-from ai_hub_core.models import Role
+from ai_hub_core.models import Project, Role
+from ai_hub_mcp_manager.authz import SAFE_DENY_MESSAGE, McpAuthzContext
 from ai_hub_mcp_manager.errors import McpInvokeDenied
 from ai_hub_mcp_manager.manager import McpManager
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_hub_api.deps import AuthContext, get_current_user, get_db, require_roles
 from ai_hub_api.schemas import McpGrantIn, McpInvokeIn, McpRegister, McpServerUpdate
 
 router = APIRouter(tags=["mcp"])
+
+
+def _authz_ctx(ctx: AuthContext, *, project_id: uuid.UUID | None = None) -> McpAuthzContext:
+    role = ctx.role.value if hasattr(ctx.role, "value") else str(ctx.role)
+    return McpAuthzContext(
+        hub_id=ctx.hub_id,
+        user_id=ctx.user.id,
+        role=role,
+        project_id=project_id,
+    )
 
 
 def _server_public(s, *, strip_secrets: bool = True) -> dict:
@@ -41,6 +53,31 @@ def _server_public(s, *, strip_secrets: bool = True) -> dict:
     }
 
 
+def _grant_public(g) -> dict:
+    return {
+        "id": str(g.id),
+        "server_id": str(g.server_id),
+        "role": g.role,
+        "user_id": str(g.user_id) if g.user_id else None,
+        "project_id": str(g.project_id) if g.project_id else None,
+        "tool_allow": list(g.tool_allow or []),
+        "tool_deny": list(g.tool_deny or []),
+        "expires_at": g.expires_at.isoformat() if getattr(g, "expires_at", None) else None,
+        "revoked_at": g.revoked_at.isoformat() if getattr(g, "revoked_at", None) else None,
+        "created_at": g.created_at.isoformat() if getattr(g, "created_at", None) else None,
+    }
+
+
+async def _ensure_project_in_hub(
+    session: AsyncSession, hub_id: str, project_id: uuid.UUID
+) -> None:
+    result = await session.execute(
+        select(Project).where(Project.id == project_id, Project.hub_id == hub_id)
+    )
+    if result.scalar_one_or_none() is None:
+        raise HTTPException(400, "project_not_in_hub")
+
+
 @router.get("/api/v1/mcp/templates")
 async def mcp_templates(
     ctx: AuthContext = Depends(get_current_user),
@@ -56,7 +93,6 @@ async def mcp_list_servers(
     include_disabled: bool = Query(False),
 ) -> list[dict]:
     mgr = McpManager(session, ctx.hub_id)
-    # Admins see disabled; members only enabled
     role = ctx.role.value if hasattr(ctx.role, "value") else str(ctx.role)
     show_disabled = include_disabled and role in {"owner", "admin"}
     servers = await mgr.list_servers(include_disabled=show_disabled)
@@ -148,12 +184,30 @@ async def mcp_catalog_for_chat(
     session: AsyncSession = Depends(get_db),
     q: str | None = Query(None),
     limit: int = Query(32, ge=1, le=64),
+    project_id: uuid.UUID | None = Query(None),
 ) -> dict:
     """Granted MCP tools as the model would see them (namespaced ids)."""
+    if project_id is not None:
+        await _ensure_project_in_hub(session, ctx.hub_id, project_id)
     mgr = McpManager(session, ctx.hub_id)
-    role = ctx.role.value if hasattr(ctx.role, "value") else str(ctx.role)
-    specs = await mgr.tool_specs_for_user(user_id=ctx.user.id, role=role, query=q, limit=limit)
+    specs = await mgr.tool_specs_for_user(
+        ctx=_authz_ctx(ctx, project_id=project_id),
+        query=q,
+        limit=limit,
+    )
     return {"tools": [s.to_public_dict() for s in specs]}
+
+
+@router.get("/api/v1/mcp/grants")
+async def mcp_list_grants(
+    ctx: AuthContext = Depends(require_roles(Role.OWNER, Role.ADMIN)),
+    session: AsyncSession = Depends(get_db),
+    server_id: uuid.UUID | None = Query(None),
+    include_revoked: bool = Query(False),
+) -> dict:
+    mgr = McpManager(session, ctx.hub_id)
+    grants = await mgr.list_grants(server_id=server_id, include_revoked=include_revoked)
+    return {"grants": [_grant_public(g) for g in grants]}
 
 
 @router.post("/api/v1/mcp/grants")
@@ -162,16 +216,41 @@ async def mcp_grant(
     ctx: AuthContext = Depends(require_roles(Role.OWNER, Role.ADMIN)),
     session: AsyncSession = Depends(get_db),
 ) -> dict:
+    if body.project_id is not None:
+        await _ensure_project_in_hub(session, ctx.hub_id, body.project_id)
     mgr = McpManager(session, ctx.hub_id)
-    g = await mgr.set_grant(
-        body.server_id,
-        role=body.role,
-        user_id=body.user_id,
-        tool_allow=body.tool_allow,
-        tool_deny=body.tool_deny,
-    )
+    try:
+        g = await mgr.set_grant(
+            body.server_id,
+            role=body.role,
+            user_id=body.user_id,
+            project_id=body.project_id,
+            tool_allow=body.tool_allow,
+            tool_deny=body.tool_deny,
+            expires_at=body.expires_at,
+            actor_user_id=ctx.user.id,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(404, "server_not_found") from exc
     await session.commit()
-    return {"id": str(g.id)}
+    return _grant_public(g)
+
+
+@router.delete("/api/v1/mcp/grants/{grant_id}")
+async def mcp_revoke_grant(
+    grant_id: uuid.UUID,
+    ctx: AuthContext = Depends(require_roles(Role.OWNER, Role.ADMIN)),
+    session: AsyncSession = Depends(get_db),
+) -> dict:
+    mgr = McpManager(session, ctx.hub_id)
+    g = await mgr.revoke_grant(grant_id, actor_user_id=ctx.user.id)
+    if not g:
+        # Same safe message whether missing or cross-hub
+        raise HTTPException(404, SAFE_DENY_MESSAGE)
+    await session.commit()
+    return {"ok": True, "id": str(g.id), "revoked_at": g.revoked_at.isoformat() if g.revoked_at else None}
 
 
 @router.post("/api/v1/mcp/invoke")
@@ -180,18 +259,30 @@ async def mcp_invoke(
     ctx: AuthContext = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> dict:
-    """Manual invoke (backward compatible). Chat loop uses namespaced tools."""
+    """Manual invoke. AuthZ from authenticated identity; project_id on body is ignored for authz."""
+    # Intentional: do not take project/hub/user from body for authority.
+    # Optional body.project_id only if verified as membership — use query on catalog instead.
+    project_id = body.project_id
+    if project_id is not None:
+        await _ensure_project_in_hub(session, ctx.hub_id, project_id)
     mgr = McpManager(session, ctx.hub_id)
     try:
         result = await mgr.invoke(
             server_id=body.server_id,
             tool=body.tool,
             arguments=body.arguments,
-            user_id=ctx.user.id,
-            role=ctx.role.value,
+            ctx=_authz_ctx(ctx, project_id=project_id),
+            approved=bool(body.approved),
         )
     except McpInvokeDenied as exc:
         await session.commit()
-        raise HTTPException(403, str(exc)) from exc
+        raise HTTPException(
+            403,
+            {
+                "error": SAFE_DENY_MESSAGE,
+                "reason_code": getattr(exc, "reason_code", SAFE_DENY_MESSAGE),
+                "decision_id": getattr(exc, "decision_id", None),
+            },
+        ) from exc
     await session.commit()
     return result.output

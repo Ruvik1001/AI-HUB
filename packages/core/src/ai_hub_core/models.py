@@ -217,6 +217,10 @@ class McpGrant(Base):
     project_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
     tool_allow: Mapped[list] = mapped_column(JSON, default=list)
     tool_deny: Mapped[list] = mapped_column(JSON, default=list)
+    # Lifecycle (Alembic 0006); soft-revoke + expiry — execution-time enforcement
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class DeviceSession(Base):

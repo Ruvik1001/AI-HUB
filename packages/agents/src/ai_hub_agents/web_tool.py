@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import ipaddress
 import re
-import socket
 from html.parser import HTMLParser
 from urllib.parse import urlparse
 
@@ -13,13 +11,6 @@ import httpx
 MAX_BYTES = 1_500_000
 DEFAULT_CHARS = 14_000
 TIMEOUT = 25.0
-
-BLOCKED_HOST_SUFFIXES = (
-    ".local",
-    ".internal",
-    ".localhost",
-    ".lan",
-)
 
 
 class _TextExtractor(HTMLParser):
@@ -47,45 +38,11 @@ class _TextExtractor(HTMLParser):
         return "\n".join(self._chunks)
 
 
-def _is_blocked_ip(ip: str) -> bool:
-    try:
-        addr = ipaddress.ip_address(ip)
-    except ValueError:
-        return False  # not an IP literal
-    return bool(
-        addr.is_private
-        or addr.is_loopback
-        or addr.is_link_local
-        or addr.is_reserved
-        or addr.is_multicast
-        or addr.is_unspecified
-    )
-
-
 def _host_allowed(host: str) -> tuple[bool, str]:
-    host = (host or "").strip().lower().rstrip(".")
-    if not host:
-        return False, "empty host"
-    if host == "localhost" or host.endswith(BLOCKED_HOST_SUFFIXES):
-        return False, f"blocked host: {host}"
-    # Literal IP in URL
-    try:
-        ipaddress.ip_address(host)
-    except ValueError:
-        pass
-    else:
-        if _is_blocked_ip(host):
-            return False, f"blocked IP: {host}"
-        return True, ""
-    try:
-        infos = socket.getaddrinfo(host, None)
-    except socket.gaierror as exc:
-        return False, f"DNS failed: {exc}"
-    for info in infos:
-        ip = info[4][0]
-        if _is_blocked_ip(ip):
-            return False, f"host resolves to blocked IP {ip}"
-    return True, ""
+    from ai_hub_agents.http_tool import host_allowed
+
+    ok, reason = host_allowed(host, allow_private=False)
+    return ok, reason
 
 
 def _html_to_text(html: str) -> str:

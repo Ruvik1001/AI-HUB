@@ -195,16 +195,24 @@ class McpServerUpdate(BaseModel):
 
 class McpGrantIn(BaseModel):
     server_id: uuid.UUID
+    # At least one of role / user_id required (validated in manager).
     role: str | None = None
     user_id: uuid.UUID | None = None
+    # NULL = tenant-wide; set = project-scoped (exact match at enforcement).
+    project_id: uuid.UUID | None = None
     tool_allow: list[str] = Field(default_factory=lambda: ["*"])
     tool_deny: list[str] = Field(default_factory=list)
+    expires_at: datetime | None = None
 
 
 class McpInvokeIn(BaseModel):
     server_id: uuid.UUID
     tool: str
     arguments: dict[str, Any] = Field(default_factory=dict)
+    # Verified project membership only — never trust hub/user/role from arguments.
+    project_id: uuid.UUID | None = None
+    # Elevated MCP risk tools require explicit approval (or AIHUB_APPROVALS_MEMORY tests).
+    approved: bool = False
 
 
 class OperatorEnable(BaseModel):

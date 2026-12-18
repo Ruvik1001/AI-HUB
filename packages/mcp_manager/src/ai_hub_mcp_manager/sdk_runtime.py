@@ -14,7 +14,6 @@ from mcp.client.streamable_http import streamable_http_client
 
 from ai_hub_mcp_manager.errors import McpRuntimeError
 from ai_hub_mcp_manager.fixtures import get_fixture
-from ai_hub_mcp_manager.network_policy import validate_mcp_http_url
 from ai_hub_mcp_manager.stdio_policy import resolve_command
 
 log = logging.getLogger(__name__)
@@ -127,25 +126,50 @@ async def _with_client(config: dict[str, Any], transport: str, fn):
             return await fn(client)
 
     if t in {"http", "streamable_http", "streamable-http"}:
-        url = validate_mcp_http_url(str(config.get("url") or ""))
+        from ai_hub_mcp_manager.secure_http import authorize_mcp_url, build_mcp_async_client
+
+        dest = authorize_mcp_url(str(config.get("url") or ""), config=config)
+        url = dest.url
         headers = config.get("headers") if isinstance(config.get("headers"), dict) else {}
         # Never put tokens in query; Authorization header only
         auth_header = config.get("authorization") or config.get("auth_header")
         hdrs = {str(k): str(v) for k, v in headers.items() if str(k).lower() != "authorization"}
         if auth_header:
             hdrs["Authorization"] = str(auth_header)
-        async with httpx2.AsyncClient(
-            headers=hdrs or None,
-            timeout=httpx2.Timeout(30.0, read=max(timeout, 300.0)),
-            follow_redirects=False,
-        ) as http_client:
+        async with build_mcp_async_client(config=config, headers=hdrs or None) as http_client:
             transport_cm = streamable_http_client(url, http_client=http_client)
             async with Client(transport_cm, read_timeout_seconds=timeout) as client:
                 return await fn(client)
 
     if t == "sse":
-        url = validate_mcp_http_url(str(config.get("url") or ""))
-        async with Client(sse_client(url), read_timeout_seconds=timeout) as client:
+        from ai_hub_mcp_manager.secure_http import authorize_mcp_url, build_mcp_async_client
+
+        dest = authorize_mcp_url(str(config.get("url") or ""), config=config)
+        url = dest.url
+        headers = config.get("headers") if isinstance(config.get("headers"), dict) else {}
+        auth_header = config.get("authorization") or config.get("auth_header")
+        hdrs = {str(k): str(v) for k, v in (headers or {}).items() if str(k).lower() != "authorization"}
+        if auth_header:
+            hdrs["Authorization"] = str(auth_header)
+
+        def _sse_factory(
+            headers: dict | None = None,
+            timeout: httpx2.Timeout | None = None,
+            auth=None,
+        ) -> httpx2.AsyncClient:
+            # Pin-IP transport + no redirects; config closed over from outer scope
+            return build_mcp_async_client(config=config, headers=dict(headers or hdrs))
+
+        async with Client(
+            sse_client(
+                url,
+                headers=hdrs or None,
+                timeout=min(timeout, 30.0),
+                sse_read_timeout=max(timeout, 300.0),
+                httpx_client_factory=_sse_factory,
+            ),
+            read_timeout_seconds=timeout,
+        ) as client:
             return await fn(client)
 
     if t == "stdio":
