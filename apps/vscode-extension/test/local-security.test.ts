@@ -28,7 +28,9 @@ describe("path boundary", () => {
   it("blocks traversal and sensitive names", () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "aihub-ws-"));
     try {
-      assert.throws(() => resolveInWorkspace("..\\..\\Windows\\System32", root));
+      // Use platform separators — backslash is not a path separator on POSIX CI.
+      const outside = ["..", "..", "Windows", "System32"].join(path.sep);
+      assert.throws(() => resolveInWorkspace(outside, root));
       assert.throws(() => resolveInWorkspace(".env", root));
       assert.throws(() => resolveInWorkspace("secrets/x", root));
       const ok = resolveInWorkspace("src/app.ts", root);

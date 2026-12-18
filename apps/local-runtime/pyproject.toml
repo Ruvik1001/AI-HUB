@@ -22,5 +22,10 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/ai_hub_local_runtime"]
 
+# Catalog JSON is under a `data/` name that root .gitignore would omit from VCS selection;
+# force-include on both sdist and wheel so `uv build` (sdist→wheel) keeps the seed.
+[tool.hatch.build.targets.sdist.force-include]
+"src/ai_hub_local_runtime/data" = "src/ai_hub_local_runtime/data"
+
 [tool.hatch.build.targets.wheel.force-include]
 "src/ai_hub_local_runtime/data" = "ai_hub_local_runtime/data"

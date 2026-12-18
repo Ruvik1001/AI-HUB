@@ -103,23 +103,31 @@ def _exe_allowlisted(basename: str) -> bool:
 
 
 def resolve_executable(candidate: str) -> Path:
-    """Resolve and validate basename against allowlist."""
+    """Resolve and validate basename against allowlist.
+
+    Do not follow symlinks for the returned path: venv `python` often links to a
+    versioned toolcache binary, and executing the realpath drops venv site-packages
+    (fixture_engine then exits with ModuleNotFoundError).
+    """
     raw = (candidate or "").strip()
     if not raw:
         raise ProcessPolicyError("empty_executable")
     if os.sep in raw or (os.altsep and os.altsep in raw):
-        path = Path(raw).resolve()
+        path = Path(os.path.abspath(raw))
         base = path.name.lower()
-        if not _exe_allowlisted(base):
+        real_base = Path(os.path.realpath(path)).name.lower() if path.exists() else base
+        if not (_exe_allowlisted(base) or _exe_allowlisted(real_base)):
             raise ProcessPolicyError(f"executable_not_allowlisted:{base}")
-        if not path.is_file():
+        if not path.exists():
             raise ProcessPolicyError(f"executable_not_found:{path}")
         return path
     found = shutil.which(raw)
     if not found:
         raise ProcessPolicyError(f"executable_not_on_path:{raw}")
-    path = Path(found).resolve()
-    if not _exe_allowlisted(path.name.lower()):
+    path = Path(os.path.abspath(found))
+    base = path.name.lower()
+    real_base = Path(os.path.realpath(path)).name.lower() if path.exists() else base
+    if not (_exe_allowlisted(base) or _exe_allowlisted(real_base)):
         raise ProcessPolicyError(f"executable_not_allowlisted:{path.name}")
     return path
 
