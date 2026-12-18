@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import os
 import subprocess
 import sys
 import time
-from pathlib import Path
 
 import pytest
 from ai_hub_mcp_manager.errors import McpRuntimeError
@@ -26,7 +24,6 @@ from ai_hub_mcp_manager.sandbox.resolve import (
     set_sandbox_adapter_override,
 )
 from ai_hub_mcp_manager.sdk_runtime import _bound_tool_response
-
 
 DIGEST = "a" * 64
 PINNED = f"ghcr.io/example/mcp-fs@sha256:{DIGEST}"
