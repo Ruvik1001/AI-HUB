@@ -8,6 +8,7 @@ import time
 
 import pytest
 from ai_hub_mcp_manager.errors import McpRuntimeError
+from ai_hub_mcp_manager.runtime.schema_ops import sanitize_tool_output
 from ai_hub_mcp_manager.sandbox.docker_adapter import build_docker_run_argv
 from ai_hub_mcp_manager.sandbox.env_scrub import merge_sandbox_env, scrub_config_env, scrub_host_env
 from ai_hub_mcp_manager.sandbox.fake_adapter import FakeSandboxAdapter
@@ -23,7 +24,6 @@ from ai_hub_mcp_manager.sandbox.resolve import (
     prepare_stdio_launch,
     set_sandbox_adapter_override,
 )
-from ai_hub_mcp_manager.sdk_runtime import _bound_tool_response
 
 DIGEST = "a" * 64
 PINNED = f"ghcr.io/example/mcp-fs@sha256:{DIGEST}"
@@ -183,7 +183,7 @@ def test_workspace_cleanup_on_success(monkeypatch, tmp_path):
 
 def test_tool_response_overflow_truncated():
     big = {"ok": True, "status": "ok", "content": [{"type": "text", "text": "x" * 5000}]}
-    out = _bound_tool_response(big, max_bytes=200)
+    out = sanitize_tool_output(big, max_bytes=200)
     assert out.get("truncated") is True
     raw_len = len(str(out.get("content")))
     assert raw_len < 5000

@@ -39,15 +39,28 @@ def _server_public(s, *, strip_secrets: bool = True) -> dict:
     }
     if "env" in cfg and strip_secrets:
         safe_cfg["env_keys"] = list((cfg.get("env") or {}).keys()) if isinstance(cfg.get("env"), dict) else []
+    lifecycle = (cfg.get("_lifecycle") or (health or {}).get("status") or getattr(s, "status", None) or "unknown")
     return {
         "id": str(s.id),
         "name": s.name,
         "transport": s.transport,
         "enabled": s.enabled,
-        "status": getattr(s, "status", None) or (health or {}).get("status") or "unknown",
+        "status": lifecycle,
+        "lifecycle": lifecycle,
         "protocol_version": getattr(s, "protocol_version", None)
         or (health or {}).get("protocol_version"),
         "health": health,
+        "diagnostics": {
+            "status": lifecycle,
+            "correlation_id": (health or {}).get("correlation_id"),
+            "error": (health or {}).get("error"),
+            "category": (health or {}).get("category"),
+            "message": (health or {}).get("message"),
+            "warnings": (health or {}).get("warnings") or [],
+            "cache_hit": (health or {}).get("cache_hit"),
+            "discovery_stale": bool(cfg.get("_discovery_stale")),
+            "tool_count": len(tools),
+        },
         "tool_count": len(tools),
         "config": safe_cfg,
     }

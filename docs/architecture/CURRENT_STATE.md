@@ -63,9 +63,10 @@ High level:
 | AuthZ | Hub grants allow/deny; deny wins; project scope + soft revoke (Prompt 02) |
 | Network | Shared outbound policy + pin-IP; MCP no redirects (Prompt 03) |
 | STDIO sandbox | Production Docker/Podman fail-closed; `trusted_local_dev` opt-in only ([MCP_STDIO_SANDBOX.md](../security/MCP_STDIO_SANDBOX.md)) |
-| Honesty | STDIO without `enabled_runtime` returns unimplemented stub (not fake success) |
+| Runtime lifecycle | States, timeouts, cancel, circuit breaker, discovery cache, taxonomy ([MCP_OPERATIONS.md](../integrations/MCP_OPERATIONS.md)); SDK pinned `mcp==2.3.0` |
+| Honesty | STDIO without `enabled_runtime` returns unimplemented stub (not fake success); catalog failures surface correlation_id |
 
-**Residual gaps:** silent catalog errors; trusted worker binaries (LibreOffice/git/ffmpeg) not yet under same sandbox adapter; RLS fail-open (R-03).
+**Residual gaps:** long-lived MCP session pool; trusted worker binaries (LibreOffice/git/ffmpeg) not yet under same sandbox adapter; RLS fail-open (R-03).
 
 ---
 

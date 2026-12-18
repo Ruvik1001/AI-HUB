@@ -35,8 +35,22 @@ from ai_hub_mcp_manager.authz import (
     validate_grant_subject,
 )
 from ai_hub_mcp_manager.errors import McpInvokeDenied, McpRuntimeError
+from ai_hub_mcp_manager.runtime.cache import (
+    DiscoveryCache,
+    cache_ttl_seconds,
+    discovery_fingerprint,
+    grant_epoch,
+    invalidate_discovery,
+    read_cache,
+    write_cache,
+)
+from ai_hub_mcp_manager.runtime.circuit import circuit_for
+from ai_hub_mcp_manager.runtime.lifecycle import LifecycleState, apply_health, state_from_error_code
+from ai_hub_mcp_manager.runtime.namespace import estimate_schema_tokens, filter_colliding_specs
+from ai_hub_mcp_manager.runtime.retries import RetryPolicy, with_bounded_retry
 from ai_hub_mcp_manager.sandbox.profiles import ExecutionProfile, resolve_execution_profile
 from ai_hub_mcp_manager.sdk_runtime import call_tool_async, discover_async
+from ai_hub_mcp_manager.taxonomy import new_correlation_id, operator_log_fields
 
 BUILTIN_TEMPLATES = [
     {
@@ -175,7 +189,10 @@ class McpManager:
         if config is not None:
             merged = dict(server.config or {})
             merged.update(config)
+            # Config change invalidates discovery cache (fingerprint mismatch on next discover).
+            merged = invalidate_discovery(merged)
             server.config = merged
+            server.status = LifecycleState.UNKNOWN.value
         await self.session.flush()
         return server
 
@@ -221,6 +238,8 @@ class McpManager:
             revoked_at=None,
         )
         self.session.add(grant)
+        # New grant changes authorization surface — bump epoch so cached tool lists re-authorize path refreshes.
+        server.config = invalidate_discovery(dict(server.config or {}), bump_grant_epoch=True)
         await self.session.flush()
         if actor_user_id:
             await write_audit(
@@ -273,6 +292,10 @@ class McpManager:
             return None
         if g.revoked_at is None:
             g.revoked_at = datetime.now(timezone.utc)
+            server = await self.get_server(g.server_id)
+            if server:
+                cfg = invalidate_discovery(dict(server.config or {}), bump_grant_epoch=True)
+                server.config = cfg
             await self.session.flush()
             if actor_user_id:
                 await write_audit(
@@ -281,7 +304,7 @@ class McpManager:
                     user_id=actor_user_id,
                     action="mcp.grant.revoke",
                     resource=str(grant_id),
-                    details={"server_id": str(g.server_id)},
+                    details={"server_id": str(g.server_id), "discovery_invalidated": True},
                 )
         return g
 
@@ -330,37 +353,128 @@ class McpManager:
         decision = await self.authorize_tool(server_id=server_id, tool=tool, ctx=ctx)
         return decision.allowed
 
-    async def discover(self, server_id: uuid.UUID, *, user_id: uuid.UUID | None = None) -> dict[str, Any]:
+    async def discover(
+        self,
+        server_id: uuid.UUID,
+        *,
+        user_id: uuid.UUID | None = None,
+        force: bool = False,
+    ) -> dict[str, Any]:
         server = await self.get_server(server_id)
         if not server:
             raise LookupError("server_not_found")
+        if not server.enabled:
+            cfg = dict(server.config or {})
+            health = apply_health(cfg, state=LifecycleState.DISABLED, message="server disabled")
+            server.config = cfg
+            server.status = LifecycleState.DISABLED.value
+            await self.session.flush()
+            return {"ok": False, "server_id": str(server_id), "health": health}
+
         cfg = dict(server.config or {})
+        corr = new_correlation_id()
+        fp = discovery_fingerprint(cfg, server.transport)
+        epoch = grant_epoch(cfg)
+        cached = read_cache(cfg)
+        if not force and cached and cached.fresh(fingerprint=fp, grant_epoch=epoch):
+            health = apply_health(
+                cfg,
+                state=LifecycleState.READY,
+                correlation_id=corr,
+                extra={
+                    "protocol_version": cached.protocol_version,
+                    "tool_count": len(cached.tools),
+                    "cache_hit": True,
+                },
+            )
+            cfg["_discovered_tools"] = cached.tools
+            cfg["_discovered_resources"] = cached.resources
+            cfg["_discovered_prompts"] = cached.prompts
+            cfg.pop("_discovery_stale", None)
+            server.config = cfg
+            server.status = LifecycleState.READY.value
+            await self.session.flush()
+            return {
+                "ok": True,
+                "server_id": str(server_id),
+                "health": health,
+                "tools": cached.tools,
+                "resources": cached.resources,
+                "prompts": cached.prompts,
+                "cache_hit": True,
+                "correlation_id": corr,
+            }
+
         cfg["_sandbox_audit"] = {
             "hub_id": self.hub_id,
             "tenant_id": self.hub_id,
             "actor_id": str(user_id) if user_id else None,
             "tool": "discover",
             "server_id": str(server_id),
+            "trace_id": corr,
         }
+        apply_health(cfg, state=LifecycleState.CONNECTING, correlation_id=corr)
+        server.config = cfg
+        server.status = LifecycleState.CONNECTING.value
+        await self.session.flush()
+
         t0 = time.perf_counter()
+        remote = (server.transport or "").lower() in {"http", "streamable_http", "streamable-http", "sse"}
+        breaker = circuit_for(f"{self.hub_id}:{server_id}") if remote else None
+
+        async def _do_discover():
+            if breaker:
+                breaker.before_call()
+            return await discover_async(cfg, server.transport)
+
         try:
-            result = await discover_async(cfg, server.transport)
+            if remote:
+                result = await with_bounded_retry(
+                    _do_discover,
+                    policy=RetryPolicy(max_attempts=3),
+                    operation="discover",
+                    allow_retry=True,
+                )
+            else:
+                result = await _do_discover()
+            if breaker:
+                breaker.record_success()
             elapsed_ms = int((time.perf_counter() - t0) * 1000)
-            health = {
-                "status": "ready",
-                "protocol_version": result.protocol_version,
-                "server_info": result.server_info,
-                "capabilities": result.capabilities,
-                "tool_count": len(result.tools),
-                "latency_ms": elapsed_ms,
-                "error": None,
-            }
+            state = LifecycleState.DEGRADED if result.degraded else LifecycleState.READY
+            health = apply_health(
+                cfg,
+                state=state,
+                correlation_id=corr,
+                extra={
+                    "protocol_version": result.protocol_version,
+                    "server_info": result.server_info,
+                    "capabilities": result.capabilities,
+                    "tool_count": len(result.tools),
+                    "latency_ms": elapsed_ms,
+                    "warnings": result.warnings,
+                    "cache_hit": False,
+                },
+            )
             cfg["_discovered_tools"] = result.tools
             cfg["_discovered_resources"] = result.resources
             cfg["_discovered_prompts"] = result.prompts
-            cfg["_health"] = health
+            cfg.pop("_discovery_stale", None)
+            write_cache(
+                cfg,
+                DiscoveryCache(
+                    fingerprint=fp,
+                    fetched_at=time.time(),
+                    ttl_seconds=cache_ttl_seconds(cfg),
+                    protocol_version=result.protocol_version,
+                    server_info=result.server_info,
+                    tools=result.tools,
+                    resources=result.resources,
+                    prompts=result.prompts,
+                    grant_epoch=epoch,
+                ),
+            )
             server.config = cfg
-            server.status = "ready"
+            server.status = state.value
             server.protocol_version = result.protocol_version
             await self.session.flush()
             if user_id:
@@ -370,7 +484,13 @@ class McpManager:
                     user_id=user_id,
                     action="mcp.discover",
                     resource=str(server_id),
-                    details={"tool_count": len(result.tools), "latency_ms": elapsed_ms},
+                    details={
+                        "tool_count": len(result.tools),
+                        "latency_ms": elapsed_ms,
+                        "correlation_id": corr,
+                        "degraded": result.degraded,
+                        "warnings": result.warnings[:8],
+                    },
                 )
             return {
                 "ok": True,
@@ -379,18 +499,45 @@ class McpManager:
                 "tools": result.tools,
                 "resources": result.resources,
                 "prompts": result.prompts,
+                "warnings": result.warnings,
+                "correlation_id": corr,
             }
         except McpRuntimeError as exc:
-            health = {
-                "status": "failed",
-                "error": exc.error.code,
-                "message": exc.error.message,
-            }
-            cfg["_health"] = health
+            if breaker:
+                breaker.record_failure()
+            state = state_from_error_code(exc.error.code)
+            health = apply_health(
+                cfg,
+                state=state,
+                correlation_id=exc.error.correlation_id or corr,
+                error_code=exc.error.code,
+                message=exc.error.message,
+                extra={"category": exc.error.category.value},
+            )
+            # Keep previous tools if any, mark stale — never silent-clear without status
+            if cfg.get("_discovered_tools"):
+                cfg["_discovery_stale"] = True
             server.config = cfg
-            server.status = "failed"
+            server.status = state.value
             await self.session.flush()
-            return {"ok": False, "server_id": str(server_id), "health": health, **exc.error.to_dict()}
+            import logging
+
+            logging.getLogger(__name__).warning(
+                "mcp_discover_failed",
+                extra=operator_log_fields(
+                    correlation_id=exc.error.correlation_id or corr,
+                    code=exc.error.code,
+                    category=exc.error.category,
+                    server_id=str(server_id),
+                ),
+            )
+            return {
+                "ok": False,
+                "server_id": str(server_id),
+                "health": health,
+                "tools_stale": bool(cfg.get("_discovery_stale")),
+                **exc.error.to_dict(),
+            }
 
     def _risk_for_tool(self, server: McpServer, tool: str) -> RiskClass:
         discovered = (server.config or {}).get("_discovered_tools") or []
@@ -529,20 +676,77 @@ class McpManager:
             )
             return InvokeResult(ok=False, output=output, decision=decision2)
 
+        # Resolve schema + idempotency from discovery cache
+        input_schema = None
+        idempotent = False
+        for tdef in (cfg.get("_discovered_tools") or []):
+            if isinstance(tdef, dict) and str(tdef.get("name") or "") == tool:
+                input_schema = tdef.get("input_schema") if isinstance(tdef.get("input_schema"), dict) else None
+                ann = tdef.get("annotations") if isinstance(tdef.get("annotations"), dict) else {}
+                idempotent = bool(ann.get("idempotentHint")) or (
+                    isinstance(cfg.get("idempotent_tools"), list) and tool in cfg["idempotent_tools"]
+                )
+                break
+
+        remote = t in {"http", "streamable_http", "streamable-http", "sse"}
+        breaker = circuit_for(f"{self.hub_id}:{server_id}") if remote else None
         t0 = time.perf_counter()
         try:
-            output = await call_tool_async(cfg, t, tool, safe_args)
+            if breaker:
+                breaker.before_call()
+
+            async def _invoke():
+                return await call_tool_async(
+                    cfg,
+                    t,
+                    tool,
+                    safe_args,
+                    input_schema=input_schema,
+                    idempotent=idempotent,
+                )
+
+            # Retries only when tool is marked idempotent (never duplicate side effects).
+            if remote and idempotent:
+                output = await with_bounded_retry(
+                    _invoke,
+                    policy=RetryPolicy(max_attempts=2),
+                    operation="invoke",
+                    allow_retry=True,
+                )
+            else:
+                output = await _invoke()
+            if breaker:
+                breaker.record_success()
+            apply_health(
+                cfg,
+                state=LifecycleState.READY,
+                correlation_id=decision2.decision_id,
+                extra={"last_invoke_ok": True},
+            )
+            server.config = cfg
         except McpRuntimeError as exc:
+            if breaker:
+                breaker.record_failure()
             output = exc.error.to_dict()
             output["tool"] = tool
             output["runtime"] = "mcp_sdk"
             if isinstance(cfg.get("_sandbox_plan_meta"), dict):
                 output["sandbox"] = dict(cfg["_sandbox_plan_meta"])
+            apply_health(
+                cfg,
+                state=state_from_error_code(exc.error.code),
+                correlation_id=exc.error.correlation_id,
+                error_code=exc.error.code,
+                message=exc.error.message,
+                extra={"category": exc.error.category.value},
+            )
+            server.config = cfg
         elapsed_ms = int((time.perf_counter() - t0) * 1000)
         output["duration_ms"] = elapsed_ms
         output["decision_id"] = decision2.decision_id
         output["reason_code"] = REASON_ALLOWED
         sandbox_meta = output.get("sandbox") if isinstance(output.get("sandbox"), dict) else {}
+        await self.session.flush()
         await write_audit(
             self.session,
             hub_id=self.hub_id,
@@ -557,6 +761,9 @@ class McpManager:
                 "project_id": str(ctx.project_id) if ctx.project_id else None,
                 "actor_id": str(ctx.user_id),
                 "trace_id": decision2.decision_id,
+                "correlation_id": output.get("correlation_id") or decision2.decision_id,
+                "category": output.get("category"),
+                "idempotent": idempotent,
                 **sandbox_meta,
                 **decision2.to_audit_details(),
             },
@@ -603,23 +810,41 @@ class McpManager:
         ctx: McpAuthzContext,
         query: str | None = None,
         limit: int = 32,
+        max_schema_tokens: int = 12_000,
     ) -> list[ToolSpec]:
-        """Discovery-time filter uses the same authorize_tool policy as execution."""
+        """Discovery-time filter uses the same authorize_tool policy as execution.
+
+        Enforces mcp.* namespace (no native collision), tool count limit, and schema
+        token budget with transparent degradation metadata on truncated specs.
+        """
         limit = max(1, min(int(limit), 64))
         q = (query or "").strip().lower()
         specs: list[ToolSpec] = []
+        schema_tokens = 0
+        degraded: list[dict[str, str]] = []
         servers = await self.list_servers(include_disabled=False)
         for server in servers:
             cfg = dict(server.config or {})
+            # Stale after grant revoke — force refresh when auto_discover / memory
             tools = cfg.get("_discovered_tools")
-            if not tools:
+            stale = bool(cfg.get("_discovery_stale"))
+            if not tools or stale:
                 if (server.transport or "").lower() in {"memory", "fixture", "inprocess"} or cfg.get(
                     "auto_discover"
                 ):
-                    await self.discover(server.id, user_id=ctx.user_id)
+                    disc = await self.discover(server.id, user_id=ctx.user_id, force=stale)
+                    if not disc.get("ok") and not tools:
+                        degraded.append(
+                            {
+                                "server": server.name,
+                                "reason": str(disc.get("error") or "discover_failed"),
+                                "correlation_id": str(disc.get("correlation_id") or ""),
+                            }
+                        )
+                        continue
                     cfg = dict(server.config or {})
-                    tools = cfg.get("_discovered_tools") or []
-                else:
+                    tools = cfg.get("_discovered_tools") or tools or []
+                elif not tools:
                     continue
             for t in tools:
                 if not isinstance(t, dict):
@@ -637,15 +862,30 @@ class McpManager:
                 risk = infer_mcp_risk(
                     name, t.get("annotations") if isinstance(t.get("annotations"), dict) else {}
                 )
+                schema = (
+                    t.get("input_schema")
+                    if isinstance(t.get("input_schema"), dict)
+                    else {"type": "object", "properties": {}}
+                )
+                tok = estimate_schema_tokens(schema)
+                if schema_tokens + tok > max_schema_tokens and specs:
+                    degraded.append(
+                        {
+                            "server": server.name,
+                            "tool": name,
+                            "reason": "schema_token_budget",
+                        }
+                    )
+                    continue
+                schema_tokens += tok
+                ann = t.get("annotations") if isinstance(t.get("annotations"), dict) else {}
                 specs.append(
                     ToolSpec(
                         id=tid,
                         display_name=f"{server.name}/{name}",
                         description=f"[MCP:{server.name}] {desc}"[:500],
                         kind=ToolKind.MCP,
-                        input_schema=t.get("input_schema")
-                        if isinstance(t.get("input_schema"), dict)
-                        else {"type": "object", "properties": {}},
+                        input_schema=schema,
                         output_schema=t.get("output_schema")
                         if isinstance(t.get("output_schema"), dict)
                         else None,
@@ -656,7 +896,7 @@ class McpManager:
                         execution_location=(
                             "mcp_sandbox"
                             if (server.transport or "").lower() == "stdio"
-                            else "mcp_subprocess"
+                            else "mcp_remote"
                         ),
                         risk=risk,
                         requires_approval=(
@@ -671,9 +911,32 @@ class McpManager:
                             or bool((cfg.get("sandbox") or {}).get("requires_approval"))
                         ),
                         timeout_seconds=float(cfg.get("timeout") or 60),
-                        meta={"bare_name": name, "authz_reason": decision.reason_code},
+                        idempotent=bool(ann.get("idempotentHint")),
+                        meta={
+                            "bare_name": name,
+                            "authz_reason": decision.reason_code,
+                            "lifecycle": (cfg.get("_health") or {}).get("status"),
+                        },
                     )
                 )
                 if len(specs) >= limit:
-                    return specs
-        return specs
+                    degraded.append({"reason": "tool_limit", "limit": str(limit)})
+                    break
+            if len(specs) >= limit:
+                break
+
+        kept, collisions = filter_colliding_specs(specs)
+        if collisions:
+            degraded.extend(collisions)
+        # Attach degradation for callers that inspect meta on first spec / chat
+        if degraded and kept:
+            meta = dict(kept[0].meta or {})
+            meta["catalog_degraded"] = degraded[:32]
+            kept[0].meta = meta
+        elif degraded and not kept:
+            # Return empty but chat path should surface correlation — stash on manager
+            self._last_catalog_degraded = degraded  # type: ignore[attr-defined]
+        return kept
+
+    def last_catalog_degradation(self) -> list[dict[str, str]]:
+        return list(getattr(self, "_last_catalog_degraded", []) or [])

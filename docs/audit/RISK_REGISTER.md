@@ -16,7 +16,7 @@ Likelihood / Impact: H / M / L
 | MCP HTTP SSRF / redirect / DNS rebinding | **PARTIAL** — private IP blocked; rebind/SSE **NEEDS_RUNTIME** | `03_MCP_NETWORK_SECURITY` |
 | STDIO isolation / env / cleanup | Allowlist **ALREADY_FIXED**; sandbox **NEEDS_RUNTIME** | `04_MCP_STDIO_SANDBOX` |
 | tool timeout/cancel/size limits | Timeouts/abort **present**; size limits uneven | `05_MCP_RUNTIME_RELIABILITY` |
-| MCP errors silently swallowed | **CONFIRMED** in chat catalog path | `05` |
+| MCP errors silently swallowed | **ALREADY_FIXED** (correlation + taxonomy; degraded warnings) | `05` |
 | durable job state/idempotency/recovery | Core claim/lease **ALREADY_FIXED**; RETRY without re-enqueue **CONFIRMED** (R-18) | `08_DURABLE_JOBS_AND_RECOVERY` |
 | artifact visual vs structural QA | Structural **present**; visual **CONFIRMED** weak | `06_ARTIFACT_VISUAL_QA` |
 | bounded repair loop | **CONFIRMED** hints-only / unused `max_retries` | `06` |
@@ -122,16 +122,16 @@ Likelihood / Impact: H / M / L
 
 | Field | Value |
 |-------|--------|
-| Status | **CONFIRMED** |
-| Severity | P1 |
-| Likelihood | H |
-| Impact | M (false sense of “no MCP”; hides outages) |
-| Evidence | `chat.py` `except Exception: mcp_granted_ids.clear()` with comment “MCP must not break chat”; `sdk_runtime._list_all_resources` `except Exception: pass`; list_prompts/resources log.debug only |
-| Owner/module | `services/chat.py`, `sdk_runtime.py` |
-| Remediation | Typed soft-fail with audit/metric/correlation; never empty `pass` on authz paths |
-| Test needed | Yes — case 10 |
-| Release blocker | No for security; **Yes** for operable MCP GA claim |
-| Next prompt | `05_MCP_RUNTIME_RELIABILITY` |
+| Status | **ALREADY_FIXED** — soft-fail with `correlation_id` + category; discover failures keep stale tools marked; capability list failures → `degraded` warnings |
+| Severity | P1 residual if UI ignores `diagnostics` |
+| Likelihood | L |
+| Impact | M |
+| Evidence | `chat.py` catalog path; `manager.discover`; `sdk_runtime` warnings; `docs/integrations/MCP_OPERATIONS.md` |
+| Owner/module | `services/chat.py`, `manager.py`, `runtime/` |
+| Remediation | Done in Prompt 05 |
+| Test needed | Covered in `test_mcp_runtime_lifecycle.py` |
+| Release blocker | No |
+| Next prompt | — |
 
 ### R-08 — Durable jobs idempotency / recovery
 

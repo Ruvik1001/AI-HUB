@@ -330,7 +330,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "ai-hub-core", editable = "packages/core" },
-    { name = "mcp", specifier = ">=2.3.0,<3" },
+    { name = "mcp", specifier = ">=2.3.0,<2.4" },
     { name = "pyyaml", specifier = ">=6.0" },
 ]
 

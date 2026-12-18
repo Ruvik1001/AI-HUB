@@ -829,18 +829,38 @@ async def chat(
             _mcp_specs = [s for s in _mcp_specs if s.risk == RiskClass.READ]
         mcp_granted_ids[:] = [s.id for s in _mcp_specs]
         tools_full.extend(s.to_openai() for s in _mcp_specs)
-    except Exception as _mcp_exc:  # noqa: BLE001 — typed soft-fail, no silent empty pass
+    except Exception as _mcp_exc:  # noqa: BLE001 — typed soft-fail with correlation, never silent
         import logging
+        import secrets
 
+        from ai_hub_mcp_manager.errors import McpRuntimeError
+
+        _corr = (
+            _mcp_exc.error.correlation_id
+            if isinstance(_mcp_exc, McpRuntimeError)
+            else secrets.token_hex(8)
+        )
+        _code = _mcp_exc.error.code if isinstance(_mcp_exc, McpRuntimeError) else type(_mcp_exc).__name__
+        _cat = (
+            _mcp_exc.error.category.value
+            if isinstance(_mcp_exc, McpRuntimeError)
+            else "internal"
+        )
         logging.getLogger("ai_hub_api.chat").warning(
             "mcp_catalog_load_failed",
-            extra={"hub_id": ctx.hub_id, "error": type(_mcp_exc).__name__},
+            extra={
+                "hub_id": ctx.hub_id,
+                "error": type(_mcp_exc).__name__,
+                "correlation_id": _corr,
+                "error_code": _code,
+                "error_category": _cat,
+            },
         )
         mcp_granted_ids.clear()
-        # Surface soft failure for operators without breaking the turn
         system_extra += (
             "\n\n[Hub] MCP catalog unavailable this turn "
-            f"({type(_mcp_exc).__name__}); continuing without MCP tools."
+            f"(status={_cat}; code={_code}; correlation_id={_corr}); "
+            "continuing without MCP tools."
         )
 
     tools_research = filter_tool_specs(

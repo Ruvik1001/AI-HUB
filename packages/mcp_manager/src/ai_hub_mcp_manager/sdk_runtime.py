@@ -1,9 +1,8 @@
-"""MCP client runtime backed by official Python SDK (v2.x)."""
+"""MCP client runtime backed by official Python SDK (pinned v2.3.0)."""
 
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from dataclasses import dataclass, field
 from typing import Any
@@ -15,14 +14,21 @@ from mcp.client.streamable_http import streamable_http_client
 
 from ai_hub_mcp_manager.errors import McpRuntimeError
 from ai_hub_mcp_manager.fixtures import get_fixture
+from ai_hub_mcp_manager.runtime.cancel import check_cancelled
+from ai_hub_mcp_manager.runtime.schema_ops import sanitize_tool_output, validate_tool_arguments
+from ai_hub_mcp_manager.runtime.timeouts import TimeoutBudget, timeouts_from_config
 from ai_hub_mcp_manager.sandbox.contracts import DEFAULT_LIMITS, limits_from_config
 from ai_hub_mcp_manager.sandbox.resolve import (
     cleanup_stdio_launch,
     prepare_stdio_launch,
     sandbox_audit_metadata,
 )
+from ai_hub_mcp_manager.taxonomy import classify_exception
 
 log = logging.getLogger(__name__)
+
+# Official SDK pin (do not bump blindly — see docs/integrations/MCP_OPERATIONS.md).
+MCP_SDK_VERSION = "2.3.0"
 
 
 @dataclass
@@ -33,6 +39,8 @@ class DiscoverResult:
     tools: list[dict[str, Any]] = field(default_factory=list)
     resources: list[dict[str, Any]] = field(default_factory=list)
     prompts: list[dict[str, Any]] = field(default_factory=list)
+    warnings: list[dict[str, str]] = field(default_factory=list)
+    degraded: bool = False
 
 
 def _tool_to_dict(tool: Any) -> dict[str, Any]:
@@ -69,11 +77,22 @@ def _prompt_to_dict(p: Any) -> dict[str, Any]:
     }
 
 
-async def _list_all_tools(client: Client) -> list[dict[str, Any]]:
+async def _list_all_tools(client: Client, *, budget: TimeoutBudget) -> list[dict[str, Any]]:
     tools: list[dict[str, Any]] = []
     cursor = None
-    for _ in range(50):  # pagination bound
-        result = await client.list_tools(cursor=cursor) if cursor else await client.list_tools()
+
+    async def _once() -> Any:
+        return await client.list_tools(cursor=cursor) if cursor else await client.list_tools()
+
+    for _ in range(50):
+        try:
+            result = await asyncio.wait_for(_once(), timeout=budget.list_tools_seconds)
+        except TimeoutError as exc:
+            raise McpRuntimeError(
+                "mcp_list_timeout",
+                "list_tools exceeded timeout",
+                retryable=True,
+            ) from exc
         batch = getattr(result, "tools", None) or []
         tools.extend(_tool_to_dict(t) for t in batch)
         cursor = getattr(result, "next_cursor", None) or getattr(result, "nextCursor", None)
@@ -82,53 +101,74 @@ async def _list_all_tools(client: Client) -> list[dict[str, Any]]:
     return tools
 
 
-async def _list_all_resources(client: Client) -> list[dict[str, Any]]:
-    try:
-        caps = client.server_capabilities
-        if caps and getattr(caps, "resources", None) is None:
-            return []
-    except Exception:  # noqa: BLE001
-        pass
+async def _list_all_resources(
+    client: Client, *, budget: TimeoutBudget
+) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    warnings: list[dict[str, str]] = []
+    caps = client.server_capabilities
+    has_resources = bool(caps and getattr(caps, "resources", None) is not None)
+    if not has_resources:
+        return [], warnings
     out: list[dict[str, Any]] = []
     cursor = None
     try:
         for _ in range(50):
-            result = await client.list_resources(cursor=cursor) if cursor else await client.list_resources()
+            result = await asyncio.wait_for(
+                client.list_resources(cursor=cursor) if cursor else client.list_resources(),
+                timeout=budget.list_tools_seconds,
+            )
             batch = getattr(result, "resources", None) or []
             out.extend(_resource_to_dict(r) for r in batch)
             cursor = getattr(result, "next_cursor", None)
             if not cursor:
                 break
-    except Exception as exc:  # noqa: BLE001
-        log.debug("list_resources skipped: %s", exc)
-    return out
+    except Exception as exc:  # noqa: BLE001 — surface as degraded warning, do not silent-empty without status
+        code, _, _ = classify_exception(exc)
+        warnings.append({"code": code, "message": f"list_resources failed: {exc}"[:200]})
+        log.warning("mcp_list_resources_failed", extra={"error": type(exc).__name__, "code": code})
+    return out, warnings
 
 
-async def _list_all_prompts(client: Client) -> list[dict[str, Any]]:
+async def _list_all_prompts(
+    client: Client, *, budget: TimeoutBudget
+) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    warnings: list[dict[str, str]] = []
+    caps = client.server_capabilities
+    has_prompts = bool(caps and getattr(caps, "prompts", None) is not None)
+    if not has_prompts:
+        return [], warnings
     out: list[dict[str, Any]] = []
     cursor = None
     try:
         for _ in range(50):
-            result = await client.list_prompts(cursor=cursor) if cursor else await client.list_prompts()
+            result = await asyncio.wait_for(
+                client.list_prompts(cursor=cursor) if cursor else client.list_prompts(),
+                timeout=budget.list_tools_seconds,
+            )
             batch = getattr(result, "prompts", None) or []
             out.extend(_prompt_to_dict(p) for p in batch)
             cursor = getattr(result, "next_cursor", None)
             if not cursor:
                 break
     except Exception as exc:  # noqa: BLE001
-        log.debug("list_prompts skipped: %s", exc)
-    return out
+        code, _, _ = classify_exception(exc)
+        warnings.append({"code": code, "message": f"list_prompts failed: {exc}"[:200]})
+        log.warning("mcp_list_prompts_failed", extra={"error": type(exc).__name__, "code": code})
+    return out, warnings
 
 
 async def _with_client(config: dict[str, Any], transport: str, fn):
-    """Open a Client for config, run fn(client), close."""
+    """Open a Client for config, run fn(client), close. Owns session lifecycle."""
+    check_cancelled(config)
     t = (transport or config.get("transport") or "stdio").lower()
-    timeout = float(config.get("timeout") or 60)
+    budget = timeouts_from_config(config)
+    read_timeout = budget.client_read_timeout()
 
     if t in {"memory", "fixture", "inprocess"}:
         fixture = str(config.get("fixture") or "echo")
         server = get_fixture(fixture)
-        async with Client(server, read_timeout_seconds=timeout) as client:
+        async with Client(server, read_timeout_seconds=read_timeout) as client:
+            check_cancelled(config)
             return await fn(client)
 
     if t in {"http", "streamable_http", "streamable-http"}:
@@ -137,14 +177,21 @@ async def _with_client(config: dict[str, Any], transport: str, fn):
         dest = authorize_mcp_url(str(config.get("url") or ""), config=config)
         url = dest.url
         headers = config.get("headers") if isinstance(config.get("headers"), dict) else {}
-        # Never put tokens in query; Authorization header only
         auth_header = config.get("authorization") or config.get("auth_header")
         hdrs = {str(k): str(v) for k, v in headers.items() if str(k).lower() != "authorization"}
         if auth_header:
             hdrs["Authorization"] = str(auth_header)
+        max_sse = config.get("max_sse_event_size")
+        if max_sse is None:
+            max_sse = int(limits_from_config(config).tool_response_bytes)
         async with build_mcp_async_client(config=config, headers=hdrs or None) as http_client:
-            transport_cm = streamable_http_client(url, http_client=http_client)
-            async with Client(transport_cm, read_timeout_seconds=timeout) as client:
+            transport_cm = streamable_http_client(
+                url,
+                http_client=http_client,
+                max_sse_event_size=max_sse,
+            )
+            async with Client(transport_cm, read_timeout_seconds=read_timeout) as client:
+                check_cancelled(config)
                 return await fn(client)
 
     if t == "sse":
@@ -163,19 +210,19 @@ async def _with_client(config: dict[str, Any], transport: str, fn):
             timeout: httpx2.Timeout | None = None,
             auth=None,
         ) -> httpx2.AsyncClient:
-            # Pin-IP transport + no redirects; config closed over from outer scope
             return build_mcp_async_client(config=config, headers=dict(headers or hdrs))
 
         async with Client(
             sse_client(
                 url,
                 headers=hdrs or None,
-                timeout=min(timeout, 30.0),
-                sse_read_timeout=max(timeout, 300.0),
+                timeout=min(budget.connect_seconds, 30.0),
+                sse_read_timeout=max(budget.read_seconds, 300.0),
                 httpx_client_factory=_sse_factory,
             ),
-            read_timeout_seconds=timeout,
+            read_timeout_seconds=read_timeout,
         ) as client:
+            check_cancelled(config)
             return await fn(client)
 
     if t == "stdio":
@@ -184,7 +231,6 @@ async def _with_client(config: dict[str, Any], transport: str, fn):
                 "mcp_runtime_not_enabled",
                 "Set config.enabled_runtime=true and command/args for STDIO",
             )
-        # Isolation boundary: never bare-host launch in production (allowlist ≠ sandbox).
         audit_ctx = config.get("_sandbox_audit") if isinstance(config.get("_sandbox_audit"), dict) else {}
         plan = prepare_stdio_launch(
             config,
@@ -196,16 +242,17 @@ async def _with_client(config: dict[str, Any], transport: str, fn):
             trace_id=audit_ctx.get("trace_id"),
             server_id=audit_ctx.get("server_id"),
         )
-        # Stash for callers / invoke result enrichment
         config["_sandbox_plan_meta"] = sandbox_audit_metadata(plan)
-        wall = min(timeout, float(plan.limits.wall_clock_seconds or timeout))
+        wall = min(read_timeout, float(plan.limits.wall_clock_seconds or read_timeout))
         params = StdioServerParameters(
             command=plan.command,
             args=list(plan.args),
             env=dict(plan.env),
         )
         try:
+            check_cancelled(config)
             async with Client(params, read_timeout_seconds=wall) as client:
+                check_cancelled(config)
                 return await fn(client)
         finally:
             cleanup_stdio_launch(plan)
@@ -213,31 +260,15 @@ async def _with_client(config: dict[str, Any], transport: str, fn):
     raise McpRuntimeError("unsupported_transport", f"transport {t!r} not supported")
 
 
-def _bound_tool_response(payload: dict[str, Any], *, max_bytes: int) -> dict[str, Any]:
-    """Truncate oversized tool payloads (stdout/response bound)."""
-    raw = json.dumps(payload, default=str)
-    if len(raw.encode("utf-8")) <= max_bytes:
-        return payload
-    out = dict(payload)
-    content = out.get("content")
-    if isinstance(content, list):
-        out["content"] = content[:1]
-        if content:
-            block = dict(content[0]) if isinstance(content[0], dict) else {"type": "text", "text": str(content[0])}
-            text = str(block.get("text") or "")[: max(0, max_bytes // 2)]
-            block["text"] = text + "…[truncated]"
-            out["content"] = [block]
-    out["structured_content"] = None
-    out["truncated"] = True
-    out["truncate_reason"] = "tool_response_bytes"
-    return out
-
-
 async def discover_async(config: dict[str, Any], transport: str) -> DiscoverResult:
+    budget = timeouts_from_config(config)
+
     async def _run(client: Client) -> DiscoverResult:
-        tools = await _list_all_tools(client)
-        resources = await _list_all_resources(client)
-        prompts = await _list_all_prompts(client)
+        check_cancelled(config)
+        tools = await _list_all_tools(client, budget=budget)
+        resources, w_res = await _list_all_resources(client, budget=budget)
+        prompts, w_pr = await _list_all_prompts(client, budget=budget)
+        warnings = [*w_res, *w_pr]
         info = client.server_info
         caps = client.server_capabilities
         return DiscoverResult(
@@ -247,9 +278,31 @@ async def discover_async(config: dict[str, Any], transport: str) -> DiscoverResu
             tools=tools,
             resources=resources,
             prompts=prompts,
+            warnings=warnings,
+            degraded=bool(warnings),
         )
 
-    return await _with_client(config, transport, _run)
+    try:
+        return await asyncio.wait_for(
+            _with_client(config, transport, _run),
+            timeout=budget.overall_seconds,
+        )
+    except TimeoutError as exc:
+        raise McpRuntimeError(
+            "mcp_timeout",
+            "discovery exceeded overall deadline",
+            retryable=True,
+        ) from exc
+    except McpRuntimeError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        code, cat, retryable = classify_exception(exc)
+        raise McpRuntimeError(
+            code,
+            str(exc)[:500],
+            retryable=retryable,
+            category=cat,
+        ) from exc
 
 
 async def call_tool_async(
@@ -257,39 +310,82 @@ async def call_tool_async(
     transport: str,
     tool: str,
     arguments: dict[str, Any],
+    *,
+    input_schema: dict[str, Any] | None = None,
+    idempotent: bool = False,
 ) -> dict[str, Any]:
     limits = limits_from_config(config) if (transport or "").lower() == "stdio" else DEFAULT_LIMITS
+    # HTTP also respects tool_response_bytes from sandbox.limits or default
+    max_bytes = int(
+        (config.get("sandbox") or {}).get("limits", {}).get("tool_response_bytes")
+        if isinstance(config.get("sandbox"), dict)
+        else limits.tool_response_bytes
+    ) or int(limits.tool_response_bytes)
+    budget = timeouts_from_config(config)
+    safe_args = validate_tool_arguments(arguments, input_schema)
 
     async def _run(client: Client) -> dict[str, Any]:
-        result = await client.call_tool(tool, arguments or {})
+        check_cancelled(config)
+        try:
+            result = await asyncio.wait_for(
+                client.call_tool(tool, safe_args or {}),
+                timeout=budget.invoke_seconds,
+            )
+        except TimeoutError as exc:
+            raise McpRuntimeError(
+                "mcp_invoke_timeout",
+                f"tool {tool!r} exceeded invoke timeout",
+                retryable=False,
+            ) from exc
         content = []
         for block in getattr(result, "content", None) or []:
             if hasattr(block, "model_dump"):
                 content.append(block.model_dump(exclude_none=True))
             else:
-                content.append({"type": getattr(block, "type", "text"), "text": getattr(block, "text", str(block))})
+                content.append(
+                    {"type": getattr(block, "type", "text"), "text": getattr(block, "text", str(block))}
+                )
         structured = getattr(result, "structured_content", None)
         is_error = bool(getattr(result, "is_error", False))
         payload = {
             "ok": not is_error,
             "status": "error" if is_error else "ok",
             "runtime": "mcp_sdk",
+            "sdk_version": MCP_SDK_VERSION,
             "tool": tool,
             "content": content,
             "structured_content": structured,
             "is_error": is_error,
             "protocol_version": str(client.protocol_version) if client.protocol_version else None,
+            "idempotent": idempotent,
         }
         if isinstance(config.get("_sandbox_plan_meta"), dict):
             payload["sandbox"] = dict(config["_sandbox_plan_meta"])
-        return _bound_tool_response(payload, max_bytes=int(limits.tool_response_bytes))
+        return sanitize_tool_output(payload, max_bytes=max_bytes)
 
+    # Never auto-retry non-idempotent tool calls (duplicate side effects).
     try:
-        return await _with_client(config, transport, _run)
+        return await asyncio.wait_for(
+            _with_client(config, transport, _run),
+            timeout=budget.overall_seconds,
+        )
     except McpRuntimeError:
         raise
+    except TimeoutError as exc:
+        raise McpRuntimeError(
+            "mcp_invoke_timeout",
+            "tool call exceeded overall deadline",
+            retryable=False,
+        ) from exc
     except Exception as exc:  # noqa: BLE001
-        raise McpRuntimeError("mcp_call_failed", str(exc)[:500], retryable=True) from exc
+        code, cat, retryable = classify_exception(exc)
+        # Tool side effects: never mark retryable unless explicitly idempotent
+        raise McpRuntimeError(
+            code,
+            str(exc)[:500],
+            retryable=bool(idempotent and retryable),
+            category=cat,
+        ) from exc
 
 
 def discover_sync(config: dict[str, Any], transport: str) -> DiscoverResult:
