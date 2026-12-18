@@ -72,4 +72,4 @@ flowchart TB
 | `privacy` | redaction, path allowlists |
 | `voice` | STT/TTS |
 
-См. также: [deploy.ru.md](deploy.ru.md), [agents.ru.md](agents.ru.md), [privacy.ru.md](privacy.ru.md), [cost.ru.md](cost.ru.md).
+См. также: [request-flow.ru.md](request-flow.ru.md), [agents.ru.md](agents.ru.md), [deploy.ru.md](deploy.ru.md), [privacy.ru.md](privacy.ru.md), [cost.ru.md](cost.ru.md).

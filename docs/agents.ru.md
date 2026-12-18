@@ -1,30 +1,52 @@
-# Агенты и режимы сессии
+# Агенты и skills
 
-## Режимы
+## Режимы сессии
 
 | Режим | Поведение | Тир по умолчанию |
 |---|---|---|
 | **Ask** | Ответы; read-only tools | nano / cheap |
-| **Plan** | Исследование + план; без apply | cheap → strong для финала |
-| **Agent** | Исполнение: правки, MCP, tasks | по агенту |
+| **Plan** | Исследование + план; без apply | cheap → сильнее для финала |
+| **Agent** | Исполнение: правки, MCP, tools | по агенту |
 | **Debug** | Гипотезы → repro → минимальный фикс | cheap + standard |
-| **Multitask** | Параллельные задачи | per-task |
+| **Multitask** | Durable Task + параллельная работа | per-task |
 
-## Роутер
+Полный пайплайн хода (auth → skills → fast/оркестрация): [request-flow.ru.md](request-flow.ru.md).
+
+## Агенты ≠ skills
+
+- **Агент** — персона (кто отвечает): цель, тир модели, system prompt, дефолтные skill id.
+- **Skill** — плейбук в system prompt (как работать): DoD, coding craft, презентации, …
 
 ```mermaid
 flowchart LR
-  msg[User_message] --> router[Nano_router]
-  router --> agent[Niche_agent]
-  agent --> skills[Skills]
-  agent --> mcp[MCP_grants]
-  agent --> llm[Model_tier]
+  msg[Сообщение] --> router[Keyword_route_agent]
+  router --> agent[Персона_агента]
+  agent --> bind[SkillCatalog.bind]
+  msg --> suggest[Skill_по_ключевым_словам]
+  suggest --> bind
+  bind --> llm[LLM_плюс_tools]
+  llm --> more[skills_list_или_skills_apply]
 ```
 
-![Agent router](assets/agent-router.svg)
+Working Profile подмешивается **до** skills.
 
-Working Profile подмешивается **до** skills, чтобы предпочтения переживали смену роли.
+## Где лежат
 
-## Каталог (40+)
+| Что | Путь |
+|-----|------|
+| Реестр агентов + keyword-роутер | `packages/agents/src/ai_hub_agents/catalog.py` |
+| Опциональные YAML агентов | `packages/agents/agents_catalog/*.yaml` |
+| Файлы skills | `packages/skills/skills_catalog/` |
+| Лоадер + `SKILL_TRIGGERS` | `packages/skills/src/ai_hub_skills/catalog.py` |
 
-Product, Backend, Frontend, Data, Quality, Docs/biz, Ops, AI, Meta — YAML в `packages/agents/agents_catalog/`. Свои роли можно добавлять без правок ядра.
+## Как skills цепляются на ход
+
+1. База — `skills` выбранного агента (или `cost_aware`).
+2. Добавляются id из `SkillCatalog.suggest(message)` по ключевым словам.
+3. В VS Code всегда `codebase_nav`; в Agent/Debug/Multitask ещё `coding_craft`.
+4. `bind(...)` склеивает тексты плейбуков в `system_extra`.
+5. Модель может догрузить ещё через `skills_list` / `skills_apply`.
+
+## Каталог агентов (40+)
+
+Product, Backend, Frontend, Data, Quality, Docs/biz, Ops, AI, Meta — см. EN [agents.md](agents.md) или `catalog.py`. Свои роли — YAML в `agents_catalog/` без правок ядра.

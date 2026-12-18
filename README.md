@@ -72,7 +72,8 @@ Details: [docs/deploy.md](docs/deploy.md), [docs/operations.md](docs/operations.
 | How to use | [docs/how-to-use.md](docs/how-to-use.md) | [docs/how-to-use.ru.md](docs/how-to-use.ru.md) |
 | Cost | [docs/cost.md](docs/cost.md) | [docs/cost.ru.md](docs/cost.ru.md) |
 | Privacy | [docs/privacy.md](docs/privacy.md) | [docs/privacy.ru.md](docs/privacy.ru.md) |
-| Agents | [docs/agents.md](docs/agents.md) | [docs/agents.ru.md](docs/agents.ru.md) |
+| Agents & skills | [docs/agents.md](docs/agents.md) | [docs/agents.ru.md](docs/agents.ru.md) |
+| Request flow | [docs/request-flow.md](docs/request-flow.md) | [docs/request-flow.ru.md](docs/request-flow.ru.md) |
 | Roadmap | [docs/roadmap.md](docs/roadmap.md) | [docs/roadmap.ru.md](docs/roadmap.ru.md) |
 | Security | [docs/security.md](docs/security.md) | [docs/security.ru.md](docs/security.ru.md) |
 | Operations | [docs/operations.md](docs/operations.md) | [docs/operations.ru.md](docs/operations.ru.md) |

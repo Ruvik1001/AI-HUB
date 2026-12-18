@@ -45,7 +45,8 @@ curl http://localhost:8000/health
 
 - [Архитектура](docs/architecture.ru.md) · [Деплой](docs/deploy.ru.md) · [Локальный запуск](docs/local-run.ru.md)
 - [Как пользоваться](docs/how-to-use.ru.md) · [Стоимость](docs/cost.ru.md) · [Privacy](docs/privacy.ru.md)
-- [Агенты](docs/agents.ru.md) · [Роадмап](docs/roadmap.ru.md) · [Безопасность](docs/security.ru.md) · [Эксплуатация](docs/operations.ru.md)
+- [Агенты и skills](docs/agents.ru.md) · [Как проходит запрос](docs/request-flow.ru.md)
+- [Роадмап](docs/roadmap.ru.md) · [Безопасность](docs/security.ru.md) · [Эксплуатация](docs/operations.ru.md)
 - [Участие](CONTRIBUTING.ru.md)
 
 ## Участие
