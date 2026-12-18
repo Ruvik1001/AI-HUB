@@ -1,5 +1,7 @@
 # Final acceptance — independent review
 
+> **Prompt 15 RC (authoritative for ship/no-ship):** see [`docs/releases/RELEASE_CANDIDATE_REPORT.md`](../releases/RELEASE_CANDIDATE_REPORT.md) — recommendation **`READY_FOR_LIMITED_BETA`**. This document remains the earlier E2E/adversarial scorecard (Prompts 01–09 era).
+
 **Date:** 2026-12-18  
 **Tree:** working copy `AI-HUB` (post PROMPT 01–09 work)  
 **Method:** evidence from pytest/extension runs + code/path search. **Own implementation is not treated as proof.**  
