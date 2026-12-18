@@ -1,21 +1,24 @@
-# Integration framework
+# Фреймворк интеграций
 
-Коннекторы SaaS — пакет `packages/integrations`. Это не замена MCP и не перепись chat orchestration.
+Коннекторы в `packages/integrations`. Не заменяют MCP и не переписывают chat. Не один generic HTTP handler.
+
+## Готовность категорий (честно)
+
+| Категория | Первый коннектор | Readiness | Mock E2E | Live E2E |
+|-----------|------------------|-----------|----------|----------|
+| Repository | GitHub | beta | pass | **NOT RUN** |
+| Tracker | Linear (Jira не shipped) | experimental | pass | **NOT RUN** |
+| Calendar | Google (MS Graph не shipped) | experimental | pass | **NOT RUN** |
+| Meeting | meeting ingest | experimental | pass | **NOT RUN** |
+| Notify | telegram_notify | beta/experimental | pass | **NOT RUN** |
+
+GitLab / Jira / Slack / email / MS Graph / Zoom live — **not shipped**.
 
 ## Правила
 
-- Токены только в Fernet `secret_blob` (не в JSON configs / audit / LLM).
-- Запись наружу — через approval.
-- OAuth календаря ≠ согласие на транскрипт встречи.
-- Webhook идемпотентен по `delivery_fingerprint`; задачи — по `provider+external_id`.
+- Токены только Fernet `secret_blob`; не в логах/LLM
+- `connected` только после HEALTH
+- PKCE S256 на authorize
+- Consent на транскрипты отдельно от calendar OAuth
 
-## Провайдеры v1
-
-| Provider | Назначение |
-|----------|------------|
-| github | E2E: OAuth → repos/issues/PR/checks → webhook → Task |
-| linear | Task tracker |
-| google_calendar | События + prep; инвайты с confirmation |
-| meeting | Транскрипт только с `transcript_consent` |
-
-Мок: `AIHUB_INTEGRATIONS_MOCK=1`. Подробности EN: [integrations.md](integrations.md).
+UI: `/integrations`. Подробности EN: [integrations.md](integrations.md).

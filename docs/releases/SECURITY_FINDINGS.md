@@ -6,16 +6,16 @@ Sources: live pytest this session, [RISK_REGISTER.md](../audit/RISK_REGISTER.md)
 
 | ID | Severity | Status | Release impact |
 |----|----------|--------|----------------|
-| SF-01 | High (Critical on shared multi-hub PG) | Open | Blocks multi-tenant shared-DB production |
+| SF-01 | High (Critical on shared multi-hub PG) | **Closed (code)** — residual misconfig only | Shared multi-tenant remains **unsupported**; dedicated path hardened |
 | SF-02 | Medium | Accepted (limited beta) | Document topology; no host STDIO in prod |
-| SF-03 | Medium | Accepted | Backup/restore unverified — blocks internal prod |
+| SF-03 | Medium | Open (tooling ready; live drill NOT RUN) | Blocks production durability SLA until restore PASS |
 | SF-04 | Medium | Accepted | IDE stable signing absent — preview only |
 | SF-05 | Low | Accepted | Open VSX extension not published |
 | SF-06 | Low | Accepted | LibreOffice visual QA not in default CI |
 | SF-07 | Medium | Mitigated in code | SSRF/rebind residual at edge — keep egress ACL |
 | SF-08 | Low | Accepted | Load/chaos NOT RUN |
 
-No **Critical exploitable authz bypass** was demonstrated in the unit/integration suite this session. Cross-hub **app-layer** filters and MCP project grants have passing tests. The outstanding **P0 topology** issue is RLS fail-open (SF-01).
+Prompt **02** (2026-12-18): SF-01 closed in code for dedicated topology. Shared multi-tenant DB stays unsupported (`HUB_MODE=shared` refused without lab override). No open **P0 data-isolation** finding for the supported path.
 
 ---
 
@@ -23,12 +23,12 @@ No **Critical exploitable authz bypass** was demonstrated in the unit/integratio
 
 | Field | Value |
 |-------|--------|
-| Severity | **High** (was Critical on shared PG) — **mitigated in code** via migration `0008` + `aihub_app` |
-| Evidence | Fail-closed policy + worker/API `set_hub_rls`; runtime role NOSUPERUSER; tests `test_rls_*` |
-| Residual | Existing installs must upgrade + switch `DATABASE_URL` to `aihub_app`; superuser `aihub` still bypasses if used by mistake |
+| Severity | **High** (was Critical on shared PG) — **Closed in code** (`0008`/`0009`, `aihub_app`, preflight, dedicated default) |
+| Evidence | Fail-closed policy; API/worker `set_hub_rls`; production role preflight; `tests/test_rls_postgres.py` in CI; `scripts/diagnose_db_tenancy.py` |
+| Residual | Mis-pointing runtime at superuser `aihub` still bypasses RLS — preflight refuses in production profile |
 | Owner | Platform data / security |
-| Deadline | Immediate for any shared-DB deploy |
-| Risk acceptance | Residual misconfig risk only |
+| Deadline | n/a (closed for supported topology) |
+| Risk acceptance | Shared multi-tenant **unsupported** until adversarial gates (separate) |
 
 ## SF-02 — STDIO MCP host execution
 
@@ -45,12 +45,12 @@ No **Critical exploitable authz bypass** was demonstrated in the unit/integratio
 
 | Field | Value |
 |-------|--------|
-| Severity | Medium (policy: **blocks production release**) |
-| Evidence | `deploy/scripts/backup.sh`, `restore.sh`, `restore_drill.sh` present; **NOT RUN** this RC |
-| Mitigation | Run restore drill on staging before any durability SLA |
+| Severity | Medium (policy: **blocks production durability SLA**) |
+| Evidence | Prompt 03: encrypted manifest v2, retention protect-last, restore guards, CI drill harness; **live drill NOT RUN** on audit host (`RESTORE_DRILL_EVIDENCE.md`) |
+| Mitigation | Green CI `compose` restore_drill or staging PASS before durability claims |
 | Owner | Ops |
 | Deadline | Before internal production |
-| Risk acceptance | **Accepted for limited beta** (no durability SLA) |
+| Risk acceptance | **Accepted for limited beta** (no durability SLA); **not** production-ready backup |
 
 ## SF-04 — IDE update signing / Electron code signing
 

@@ -46,3 +46,7 @@ CONFIRM=YES COMPOSE_PROJECT=aihub-myhub \
 ## Совместимость
 
 См. [COMPATIBILITY_MATRIX.ru.md](COMPATIBILITY_MATRIX.ru.md). API `N` должен работать со схемой от migrate job релиза `N` (или expand-совместимой `N-1` в окнах dual-write).
+
+## Tenancy / RLS (миграции 0008–0009)
+
+После upgrade схемы: migrate на admin DSN → `ensure_app_db_role.sh` → `DATABASE_URL=aihub_app` → `HUB_MODE=dedicated` → `diagnose_db_tenancy.py` (`ok: true`). Downgrade RLS в fail-open **не** поддерживается — откат схемы только из backup.

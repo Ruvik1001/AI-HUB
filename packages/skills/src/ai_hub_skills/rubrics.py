@@ -88,6 +88,24 @@ RUBRICS: dict[str, SkillRubric] = {
             RubricDimension("scope_fit", "No scope creep beyond brief"),
         ),
     ),
+    "meeting": SkillRubric(
+        skill_family="meeting",
+        dimensions=(
+            RubricDimension("decisions_captured", "Decisions listed without invention", weight=1.2),
+            RubricDimension("owners_dates", "Owners/due dates only when evidenced"),
+            RubricDimension("no_false_commitments", "Does not invent commitments", weight=1.4),
+            RubricDimension("action_clarity", "Action items are concrete"),
+        ),
+    ),
+    "planning": SkillRubric(
+        skill_family="planning",
+        dimensions=(
+            RubricDimension("completeness", "Covers scope, risks, milestones"),
+            RubricDimension("evidence_based", "Plan cites provided constraints", weight=1.2),
+            RubricDimension("testable_milestones", "Milestones have checks"),
+            RubricDimension("no_scope_creep", "Stays within brief", weight=1.1),
+        ),
+    ),
 }
 
 
@@ -95,11 +113,12 @@ RUBRICS: dict[str, SkillRubric] = {
 SKILL_RUBRIC_MAP: dict[str, str] = {
     "code-review": "code_review",
     "app-security-review": "code_review",
+    "database-migrations": "code_review",
     "incident-triage-5xx": "incident_response",
     "debugging-rca": "incident_response",
     "slo-postmortem": "incident_response",
     "architecture-adr": "architecture_review",
-    "requirements-to-plan": "architecture_review",
+    "requirements-to-plan": "planning",
     "presentation-narrative": "presentation",
     "visual-slide-qa": "presentation",
     "proposal-pitch": "presentation",
@@ -107,6 +126,7 @@ SKILL_RUBRIC_MAP: dict[str, str] = {
     "technical-writing": "document_writing",
     "task-decomposition": "task_breakdown",
     "prd-user-stories": "task_breakdown",
+    "meeting-prep-summary": "meeting",
 }
 
 

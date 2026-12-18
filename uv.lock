@@ -23,6 +23,7 @@ members = [
     "ai-hub-integrations",
     "ai-hub-llm",
     "ai-hub-local-bridge",
+    "ai-hub-local-runtime",
     "ai-hub-mcp-manager",
     "ai-hub-memory",
     "ai-hub-ops",
@@ -198,7 +199,7 @@ requires-dist = [
 
 [[package]]
 name = "ai-hub-factory"
-version = "0.1.0"
+version = "0.2.0a0"
 source = { virtual = "." }
 dependencies = [
     { name = "ai-hub-agents" },
@@ -210,6 +211,7 @@ dependencies = [
     { name = "ai-hub-integrations" },
     { name = "ai-hub-llm" },
     { name = "ai-hub-local-bridge" },
+    { name = "ai-hub-local-runtime" },
     { name = "ai-hub-mcp-manager" },
     { name = "ai-hub-memory" },
     { name = "ai-hub-ops" },
@@ -246,6 +248,7 @@ requires-dist = [
     { name = "ai-hub-integrations", editable = "packages/integrations" },
     { name = "ai-hub-llm", editable = "packages/llm" },
     { name = "ai-hub-local-bridge", editable = "apps/local-bridge" },
+    { name = "ai-hub-local-runtime", editable = "apps/local-runtime" },
     { name = "ai-hub-mcp-manager", editable = "packages/mcp_manager" },
     { name = "ai-hub-memory", editable = "packages/memory" },
     { name = "ai-hub-ops", editable = "packages/ops" },
@@ -317,6 +320,29 @@ dependencies = [
 requires-dist = [
     { name = "ai-hub-privacy", editable = "packages/privacy" },
     { name = "typer", specifier = ">=0.12" },
+]
+
+[[package]]
+name = "ai-hub-local-runtime"
+version = "0.1.0"
+source = { editable = "apps/local-runtime" }
+dependencies = [
+    { name = "ai-hub-core" },
+    { name = "ai-hub-llm" },
+    { name = "fastapi" },
+    { name = "httpx" },
+    { name = "typer" },
+    { name = "uvicorn", extra = ["standard"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "ai-hub-core", editable = "packages/core" },
+    { name = "ai-hub-llm", editable = "packages/llm" },
+    { name = "fastapi", specifier = ">=0.115" },
+    { name = "httpx", specifier = ">=0.27" },
+    { name = "typer", specifier = ">=0.12" },
+    { name = "uvicorn", extras = ["standard"], specifier = ">=0.30" },
 ]
 
 [[package]]

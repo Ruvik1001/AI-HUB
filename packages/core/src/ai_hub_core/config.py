@@ -18,8 +18,11 @@ class BudgetConfig(BaseModel):
     daily_usd: float = 5.0
     monthly_usd: float = 80.0
     hub_monthly_usd: float = 300.0
+    project_monthly_usd: float | None = None  # optional hard stop per project
     soft_alert_pct: float = 0.7
     hard_alert_pct: float = 0.9
+    max_output_tokens: int = 8192
+    max_concurrent_per_user: int = 4
 
 
 class SeedUser(BaseModel):
@@ -56,8 +59,11 @@ class Settings(BaseSettings):
 
     hub_id: str = "dev"
     hub_mode: HubMode = HubMode.DEDICATED
+    # Shared multi-tenant DB is unsupported unless AIHUB_ALLOW_SHARED_MULTI_TENANT=1 (lab only).
     # Prefer aihub_app (NOSUPERUSER) so RLS applies; use aihub only for DDL/migrate.
     database_url: str = "postgresql+asyncpg://aihub_app:aihub@localhost:5432/aihub"
+    # When true (default in production profile), refuse start if DSN role is not aihub_app.
+    enforce_app_db_role: bool = True
     redis_url: str = "redis://localhost:6379/0"
     jwt_secret: str = "change-me-in-production-please-use-long-secret"
     jwt_algorithm: str = "HS256"

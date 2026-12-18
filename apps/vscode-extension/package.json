@@ -148,7 +148,18 @@
           "type": "string",
           "enum": ["auto", "powershell", "cmd", "bash", "sh"],
           "default": "auto",
-          "description": "Shell for local_run: auto = PowerShell on Windows, bash on Linux/Ubuntu"
+          "description": "Shell metadata / trusted interactive terminal only (not used for typed ops)"
+        },
+        "aihub.executionProfile": {
+          "type": "string",
+          "enum": ["production", "dev", "test"],
+          "default": "production",
+          "description": "production = no free-form host shell; typed local_exec only"
+        },
+        "aihub.allowTrustedShell": {
+          "type": "boolean",
+          "default": false,
+          "description": "Allow interactive free-form shell with per-command approval (requires executionProfile=dev|test)"
         }
       }
     }

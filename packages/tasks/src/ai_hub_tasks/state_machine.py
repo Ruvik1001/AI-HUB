@@ -8,11 +8,12 @@ from enum import Enum
 class TaskStatus(str, Enum):
     PENDING = "pending"
     QUEUED = "queued"
+    SCHEDULED = "scheduled"  # delayed retry / cron — next_run_at in future
     RUNNING = "running"
     WAITING_CONFIRMATION = "waiting_confirmation"
     WAITING_APPROVAL = "waiting_approval"
     PAUSED = "paused"
-    RETRY = "retry"
+    RETRY = "retry"  # engine; UI may show "retrying"
     COMPLETED = "completed"
     FAILED = "failed"
     CANCELLED = "cancelled"
@@ -33,6 +34,7 @@ TERMINAL = frozenset(
 CLAIMABLE = frozenset(
     {
         TaskStatus.QUEUED.value,
+        TaskStatus.SCHEDULED.value,
         TaskStatus.RETRY.value,
         TaskStatus.PENDING.value,
         TaskStatus.RUNNING.value,  # only with expired lease
@@ -44,6 +46,7 @@ ALLOWED: dict[str, frozenset[str]] = {
     TaskStatus.PENDING.value: frozenset(
         {
             TaskStatus.QUEUED.value,
+            TaskStatus.RUNNING.value,  # claim may skip explicit queue in inline/dev
             TaskStatus.WAITING_CONFIRMATION.value,
             TaskStatus.CANCELLED.value,
             TaskStatus.EXPIRED.value,
@@ -58,9 +61,21 @@ ALLOWED: dict[str, frozenset[str]] = {
     TaskStatus.QUEUED.value: frozenset(
         {
             TaskStatus.RUNNING.value,
+            TaskStatus.SCHEDULED.value,
             TaskStatus.CANCELLED.value,
             TaskStatus.EXPIRED.value,
             TaskStatus.PAUSED.value,
+            TaskStatus.DEAD_LETTER.value,  # max_attempts exceeded at claim
+            TaskStatus.FAILED.value,
+        }
+    ),
+    TaskStatus.SCHEDULED.value: frozenset(
+        {
+            TaskStatus.QUEUED.value,
+            TaskStatus.RUNNING.value,
+            TaskStatus.CANCELLED.value,
+            TaskStatus.EXPIRED.value,
+            TaskStatus.DEAD_LETTER.value,
         }
     ),
     TaskStatus.RUNNING.value: frozenset(
@@ -68,6 +83,7 @@ ALLOWED: dict[str, frozenset[str]] = {
             TaskStatus.COMPLETED.value,
             TaskStatus.FAILED.value,
             TaskStatus.RETRY.value,
+            TaskStatus.SCHEDULED.value,
             TaskStatus.CANCELLED.value,
             TaskStatus.WAITING_APPROVAL.value,
             TaskStatus.PAUSED.value,
@@ -78,6 +94,7 @@ ALLOWED: dict[str, frozenset[str]] = {
     TaskStatus.RETRY.value: frozenset(
         {
             TaskStatus.QUEUED.value,
+            TaskStatus.SCHEDULED.value,
             TaskStatus.RUNNING.value,
             TaskStatus.FAILED.value,
             TaskStatus.DEAD_LETTER.value,

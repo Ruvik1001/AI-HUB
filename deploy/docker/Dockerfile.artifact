@@ -1,0 +1,31 @@
+# Pinned LibreOffice artifact worker image — non-root, no secrets, job-dir only.
+# Build:
+#   docker pull debian:bookworm-slim
+#   DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' debian:bookworm-slim)
+#   # rewrite FROM to debian@sha256:... then:
+#   docker build -f deploy/docker/Dockerfile.artifact -t aihub-artifact:local .
+#   docker image inspect aihub-artifact:local --format='{{index .RepoDigests 0}}'
+# Export digest as AIHUB_IMAGE_ARTIFACT / AIHUB_ARTIFACT_LO_IMAGE.
+FROM debian:bookworm-slim
+
+USER root
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        libreoffice-writer-nogui \
+        libreoffice-impress-nogui \
+        fonts-dejavu-core \
+        fonts-liberation \
+        ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --create-home --uid 10001 --shell /usr/sbin/nologin artifact \
+    && mkdir -p /jobs && chown artifact:artifact /jobs
+
+ENV HOME=/home/artifact \
+    AIHUB_ARTIFACT_LO_TIMEOUT=120 \
+    AIHUB_ARTIFACT_ALLOW_STUB_PDF=0 \
+    AIHUB_EXECUTION_PROFILE=production
+
+WORKDIR /jobs
+USER artifact
+# Entry provided by compose/k8s. No Docker socket. Mount only /jobs.
+CMD ["soffice", "--version"]

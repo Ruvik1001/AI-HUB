@@ -364,6 +364,25 @@ def evaluate_candidate(
         if soft in assertions and isinstance(assertions[soft], (int, float)):
             dim_scores[soft] = float(assertions[soft])
 
+    # Meeting / planning rubric dims — derive from fact grounding + invent guards
+    fg = dim_scores.get("factual_grounding", dim_scores.get("evidence_based"))
+    if fg is not None:
+        for k in (
+            "decisions_captured",
+            "owners_dates",
+            "action_clarity",
+            "completeness",
+            "testable_milestones",
+            "no_scope_creep",
+            "evidence_based",
+        ):
+            dim_scores.setdefault(k, float(fg))
+    ni = dim_scores.get("no_invented_logs")
+    if ni is not None:
+        dim_scores.setdefault("no_false_commitments", float(ni))
+        if "no_scope_creep" in dim_scores:
+            dim_scores["no_scope_creep"] = min(dim_scores["no_scope_creep"], float(ni))
+
     rubric = get_rubric(skill_id)
     if rubric_family:
         from ai_hub_skills.rubrics import RUBRICS

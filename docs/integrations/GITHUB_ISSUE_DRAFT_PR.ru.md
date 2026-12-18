@@ -1,22 +1,17 @@
-# GitHub Issue → Draft PR
+# GitHub Issue → Draft PR с обязательными тестами
 
 ## Что есть
 
-1. Issue webhook → Hub Task с handler `github_issue_draft_pr` (не `echo`).
-2. Task стартует в **WAITING_APPROVAL** — Draft PR не создаётся без approval.
-3. При execute: pin base SHA → ветка `aihub/issue-{n}-{sha8}` → commit `.aihub/issue-{n}.md` → открытие **draft** PR (`draft: true`).
-4. **Никогда не auto-merge.** В результате всегда `merged: false`.
-5. Token читается из encrypted connection при execute — **не** хранится в checkpoint задачи.
-6. Mock (`AIHUB_INTEGRATIONS_MOCK=1` / `mock:true` / токен `gho_mock*`) явно помечает `mock: true` и не выдаёт mock URL за живой PR.
+1. Webhook с проверкой подписи → Task `github_issue_draft_pr` + дедуп delivery.
+2. **WAITING_APPROVAL** до публикации.
+3. Coding agent: allowlist, scrub injection, clarify AC, sandbox + **pytest gate**, затем draft PR.
+4. Токен GitHub только в trusted publisher; в sandbox/test process — нет.
+5. Падение тестов → без PR. Auto-merge/deploy выключены.
 
-## Чего ещё нет
+## Частично
 
-- Isolated sandbox / CI tests перед PR (`tests_run` сейчас всегда `false`).
-- Force-push / перезапись существующей ветки (есть ветка → fail `branch_exists`).
-- Полноценный coding-agent diff сверх triage note.
+- Fixture sandbox: да. Live clone + LLM codegen: **нет**. Жёсткий Docker sandbox: **NOT RUN**.
 
 ## Доказательства
 
-- `packages/integrations/src/ai_hub_integrations/github_workflow.py`
-- `packages/tasks/src/ai_hub_tasks/handlers.py` (`github_issue_draft_pr`)
-- `tests/test_github_issue_draft_pr.py`
+`coding_agent/`, `fixtures/coding_demo/`, `tests/test_coding_agent_workflow.py`.

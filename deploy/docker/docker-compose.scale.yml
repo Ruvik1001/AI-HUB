@@ -76,7 +76,7 @@ services:
       DATABASE_URL_ADMIN: postgresql+asyncpg://aihub:${POSTGRES_PASSWORD}@postgres:5432/aihub
       REDIS_URL: redis://redis:6379/0
       HUB_ID: ${HUB_ID:-team}
-      HUB_MODE: shared
+      HUB_MODE: dedicated
       HUB_CONFIG_PATH: /instance/hub.yaml
       AIHUB_EXECUTION_PROFILE: production
       AIHUB_AUTO_MIGRATE: "0"
@@ -118,6 +118,11 @@ services:
       AIHUB_EXECUTION_PROFILE: production
       LLM_MOCK: "0"
       DEPLOYMENT_VERSION: ${DEPLOYMENT_VERSION:-unknown}
+    deploy:
+      resources:
+        limits:
+          cpus: "${WORKER_CPU_LIMIT:-2.0}"
+          memory: ${WORKER_MEM_LIMIT:-2G}
 
   worker-tools:
     <<: *worker_common
@@ -129,6 +134,11 @@ services:
       AIHUB_EXECUTION_PROFILE: production
       LLM_MOCK: "0"
       DEPLOYMENT_VERSION: ${DEPLOYMENT_VERSION:-unknown}
+    deploy:
+      resources:
+        limits:
+          cpus: "${WORKER_CPU_LIMIT:-2.0}"
+          memory: ${WORKER_MEM_LIMIT:-2G}
 
   worker-artifact:
     <<: *worker_common
@@ -146,6 +156,11 @@ services:
     tmpfs:
       - /tmp:size=2g,mode=1777
     stop_grace_period: 120s
+    deploy:
+      resources:
+        limits:
+          cpus: "${ARTIFACT_CPU_LIMIT:-4.0}"
+          memory: ${ARTIFACT_MEM_LIMIT:-4G}
 
   worker-integrations:
     <<: *worker_common
@@ -157,6 +172,20 @@ services:
       AIHUB_EXECUTION_PROFILE: production
       LLM_MOCK: "0"
       DEPLOYMENT_VERSION: ${DEPLOYMENT_VERSION:-unknown}
+
+  worker-coding:
+    <<: *worker_common
+    image: ${AIHUB_IMAGE_WORKER}
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql+asyncpg://aihub_app:${POSTGRES_PASSWORD}@postgres:5432/aihub
+      AIHUB_WORKER_ROLE: coding
+      AIHUB_SANDBOX_ENABLED: ${AIHUB_SANDBOX_ENABLED:-0}
+      AIHUB_EXECUTION_PROFILE: production
+      LLM_MOCK: "0"
+      DEPLOYMENT_VERSION: ${DEPLOYMENT_VERSION:-unknown}
+    # No docker.sock by default — API never mounts it. Opt-in only on this service.
+    profiles: ["coding-sandbox"]
 
   scheduler:
     <<: *worker_common

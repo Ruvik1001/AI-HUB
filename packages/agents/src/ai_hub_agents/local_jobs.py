@@ -92,10 +92,15 @@ LOCAL_TOOL_NAMES = frozenset(
         "local_write",
         "local_list",
         "local_run",
+        "local_exec",
+        "local_ops_catalog",
         "local_grep",
         "local_glob",
         "local_tree",
         "local_apply_patch",
+        "local_staging_apply",
+        "local_staging_discard",
+        "local_staging_list",
         "device_deliver",
     }
 )
@@ -147,6 +152,9 @@ def heartbeat(user_id: str, meta: dict | None = None) -> None:
                 "workspace",
                 "path_sep",
                 "extension",
+                "bridge_protocol",
+                "exec_model",
+                "freeform_shell",
             }
             cleaned = {k: meta[k] for k in allowed if k in meta and meta[k] is not None}
             if cleaned:
@@ -400,19 +408,58 @@ LOCAL_TOOL_SPECS = [
     {
         "type": "function",
         "function": {
-            "name": "local_run",
+            "name": "local_exec",
             "description": (
-                "Run a shell command on the user's PC via VS Code bridge "
-                "(cwd=workspace). Shell is OS-native: PowerShell on Windows, bash on Linux/Ubuntu. "
-                "Match command syntax to device.os from bridge status. Prefer builds/tests/git."
+                "Run a typed local operation on the user's PC via VS Code bridge (argv catalog). "
+                "Preferred over local_run. Ops: git.status, git.diff, git.log, git.add, git.commit, "
+                "test.pytest, test.npm, build.npm, pkg.uv_sync, pkg.npm_ci. "
+                "High-risk ops require user approval in VS Code. No free-form shell."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "command": {"type": "string"},
+                    "op": {
+                        "type": "string",
+                        "description": "Catalog op id, e.g. git.status or test.pytest",
+                    },
+                    "path": {"type": "string"},
+                    "message": {"type": "string", "description": "For git.commit"},
+                    "target": {"type": "string", "description": "For test.pytest"},
+                    "script": {"type": "string", "description": "For build.npm allowlisted script"},
+                    "k": {"type": "string", "description": "pytest -k expression"},
                     "timeout_sec": {"type": "integer"},
                 },
-                "required": ["command"],
+                "required": ["op"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "local_ops_catalog",
+            "description": "List typed local_exec operations available on the PC bridge.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "local_run",
+            "description": (
+                "DEPRECATED free-form shell. Production profile rejects command strings. "
+                "Prefer local_exec {op}. If op is set, runs that typed op. "
+                "Interactive shell only when user enabled trusted shell (dev) and confirms."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "op": {"type": "string", "description": "Prefer typed op id"},
+                    "command": {
+                        "type": "string",
+                        "description": "Free-form shell — disabled in production",
+                    },
+                    "timeout_sec": {"type": "integer"},
+                },
             },
         },
     },

@@ -69,14 +69,20 @@ async def secrets_test(
     ctx: AuthContext = Depends(require_roles(Role.OWNER, Role.ADMIN)),
 ) -> dict:
     _ = ctx
-    # Never echo secret; return last4 + stub connectivity
+    # Never echo secret; format check only — does NOT persist or prove live connectivity.
     last4 = body.value[-4:] if len(body.value) >= 4 else "****"
     ok = len(body.value) >= 8
     return {
         "provider": body.provider,
         "ok": ok,
         "last4": last4,
-        "message": "Connection stub OK" if ok else "Value too short",
+        "persisted": False,
+        "live_connect": False,
+        "message": (
+            "Format check OK — not persisted; not a live provider probe"
+            if ok
+            else "Value too short for format check"
+        ),
     }
 
 

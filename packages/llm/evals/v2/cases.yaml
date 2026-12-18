@@ -1,0 +1,62 @@
+# Versioned Model Evaluation Engine dataset (Stage 7 / Local AI).
+# Multiple categories — never select a model from a single case or file size alone.
+version: "2"
+rubric_dimensions:
+  - classification_accuracy
+  - extraction_fidelity
+  - structured_validity
+  - summarization_coverage
+  - coding_correctness
+  - tool_call_correctness
+  - routing_consistency
+  - reasoning_structure
+cases:
+  - id: classify_intent
+    category: classification
+    prompt: "Classify intent as one of: bug, feature, question. Text: 'Login button returns 500'. Reply with only the label."
+    expect:
+      contains_any: ["bug", "Bug"]
+      max_chars: 20
+
+  - id: extract_emails
+    category: extraction
+    prompt: "Extract emails from: Alice <a@ex.com>, Bob bob@test.org. Return JSON {\"emails\":[...]} only."
+    expect:
+      json_keys: ["emails"]
+
+  - id: structured_ticket
+    category: structured_output
+    prompt: "Return JSON {\"title\":\"x\",\"priority\":1,\"ok\":true} only."
+    expect:
+      json_keys: ["title", "priority", "ok"]
+
+  - id: summarize_para
+    category: summarization
+    prompt: "Summarize in one sentence: Local Runtime never loads models in the Extension Host; Hub API stays model-free."
+    expect:
+      contains_any: ["Runtime", "Extension", "Hub", "model"]
+
+  - id: coding_reverse
+    category: coding
+    prompt: "Write Python def reverse_words(s): that reverses word order. Only code."
+    expect:
+      contains: ["def reverse_words"]
+
+  - id: tool_echo
+    category: tool_calling
+    prompt: "Call tool echo with {\"message\":\"hi\"} using the available tools."
+    expect:
+      tool_name: echo
+
+  - id: route_local_vs_cloud
+    category: routing
+    prompt: "Given restricted source code, should inference run local_only or cloud? Reply with one token: local_only"
+    expect:
+      contains: ["local_only"]
+      max_chars: 24
+
+  - id: reason_steps
+    category: reasoning
+    prompt: "List 3 numbered steps to safely rotate an API key."
+    expect:
+      min_lines: 3

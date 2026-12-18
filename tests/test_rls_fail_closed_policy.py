@@ -26,3 +26,14 @@ def test_migration_0008_policy_has_no_null_bypass():
 def test_rls_table_list_covers_core_tenants():
     for table in ("users", "conversations", "tasks", "mcp_servers", "mcp_grants"):
         assert table in RLS_HUB_TABLES
+
+
+def test_migration_0009_keeps_fail_closed_and_revokes_create():
+    root = Path(__file__).resolve().parents[1]
+    mig = (root / "packages/core/alembic/versions/0009_tenancy_role_hardening.py").read_text(
+        encoding="utf-8"
+    )
+    assert "REVOKE CREATE ON SCHEMA public FROM aihub_app" in mig
+    assert "IS NOT NULL" in mig
+    assert "NOBYPASSRLS" in mig
+    assert "down_revision" in mig and "0008" in mig

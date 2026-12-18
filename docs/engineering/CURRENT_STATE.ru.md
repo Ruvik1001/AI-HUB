@@ -67,7 +67,7 @@
 |------------|--------|----------|
 | OpenAI-compatible chat + tool rounds | **implemented** | `packages/llm/.../router.py` |
 | Provider chain (RouterAI / QCode / compatible base URLs) | **partial** | env-driven httpx; **пакет `litellm` не установлен** (`import litellm` → False) |
-| Provider circuit catalog | **partial** | `providers.py` не полностью ведёт chat chain |
+| Provider circuit catalog | **implemented** | `list_providers_status` + circuit в chain; Anthropic native не заявлен |
 | Tool markup recovery | **implemented** | `tool_parse.py` |
 | Streaming chat API | **stub / not GA** | product capabilities; только sync `POST /api/v1/chat` |
 
@@ -87,10 +87,10 @@
 | Official MCP Python SDK | **implemented** | `mcp>=2.3,<3` в `mcp_manager`; `sdk_runtime.py` |
 | Templates / register / grants / discover / invoke | **implemented** | `manager.py`, `routers/mcp.py` |
 | Memory fixture transport | **implemented** | `fixtures.echo_server`; E2E `tests/test_mcp_chat_loop.py` |
-| STDIO (allowlisted) | **partial** | `enabled_runtime` + `stdio_policy`; Client на вызов (pool пока нет) |
+| STDIO (allowlisted) | **partial** | sandbox fail-closed + session pool; live container E2E NOT RUN |
 | Streamable HTTP / SSE | **partial** | SDK path + SSRF policy; OAuth UI не сделан |
 | MCP tools в LLM `tools` array чата | **implemented** | `chat.py` merges granted `ToolSpec.to_openai()` |
-| Long-lived session pool / worker sandbox | **partial / next** | reconnect-on-each-call; Docker sandbox пока нет |
+| Long-lived session pool / worker sandbox | **implemented (beta)** | owner-task pool; Docker adapter unit; dind NOT RUN |
 | Web Tools admin | **partial** | discover/grant/enable/delete + catalog |
 | Agent `mcp_grants` YAML field | **stub** | всё ещё не используется; Hub grants DB — SoT |
 
@@ -101,10 +101,12 @@
 | Skill packages (`manifest.yaml` + `SKILL.md`) | **implemented** | `skills_catalog/first_party/` + overlays |
 | Keyword + intent selection (без per-turn LLM) | **implemented** | `selection.py`; limit ≤8, не жёстко capped at 3 |
 | Progressive bind + applied_skills reasons | **implemented** | `chat.py` + `progressive.py` |
-| Trust / lifecycle / aliases / presets | **implemented** | `trust.py`, `presets.yaml`, `LEGACY_ALIASES` |
+| Trust / lifecycle / aliases / presets | **implemented** | `trust.py`, `lifecycle.py` (approve + eval), quarantine |
+| Dep cycles / version pins | **implemented** | `deps.py` + selection warnings |
+| Supply-chain size/hash/revoke | **implemented** | import validate; no package code exec |
 | tools skills_list / skills_apply | **implemented** | только advisory text; без расширения authz |
 | SkillManifest validation при load | **implemented** | loader + permissions + trust gates |
-| Eval fixtures + dashboard API | **implemented** | `evals/`, `GET /api/v1/skills/evals/dashboard` |
+| Eval fixtures + dashboard API | **implemented** | selection+execution; `/skills` UI; live chat E2E NOT RUN |
 | Agents catalog + route_agent | **implemented** | `agents/catalog.py` |
 | Phase plan orchestration | **implemented** | `phase_plan.py` + chat branch |
 | Builtin agent `skills=[agent_id]` | **partial** | часто нет matching skill file |
@@ -143,7 +145,7 @@
 | Device job poll `local_*` | **implemented** | `devices.py`, `local_jobs.py`, extension |
 | VS Code chat UI | **improved (0.5.1)** | Markdown+CSP; tool cards; agent select; no tokens in DOM; unit+CSS fixtures |
 | Pending edits | **partial** | write-then-review; accept keeps disk |
-| local-bridge serve-stdio | **stub** | только CLI banner |
+| local-bridge serve-stdio | **implemented (FS)** | versioned JSON protocol; без shell/MCP claim |
 | Web shell | **partial** | Next pages; chat ~597 lines; secrets test stub |
 
 ### 3.9 Deploy / CI / backup
@@ -214,7 +216,7 @@
 
 **Можно (beta):** регистрировать серверы; discover; grants; merge выданных tools в chat tool loop; server-side grant re-check; audit; STDIO когда enabled.
 
-**Нельзя / not GA:** заявлять MCP GA; durable session pool; полный OAuth MCP UX; считать MCP servers trusted; worker-driven MCP как основной путь.
+**Нельзя / not GA:** заявлять MCP GA; полный OAuth MCP UX; считать MCP servers trusted; worker-driven MCP как основной путь; live container E2E без PASS.
 
 ### Почему доки/деки могут быть слабыми несмотря на presentation skill
 
@@ -230,7 +232,7 @@ Host split: `bridge.ts`, `localTools.ts`, `messages.ts`, `markdown.ts`, `version
 
 ### Опасно для автономии 24/7
 
-Незаданный RLS GUC на worker; `local_run` shell только с regex deny; произвольный binary MCP STDIO когда enabled; открытая shared registration; default/weak secrets; нет visual/production post-checks; multitask → echo handler; неограниченные tool rounds только soft-capped; нет durable multi-step ops класса Temporal beyond Task claim/lease.
+Незаданный RLS GUC на worker (dedicated path hardened); MCP STDIO live container E2E NOT RUN; открытая shared registration; default/weak secrets; нет visual/production post-checks; multitask → echo handler; неограниченные tool rounds только soft-capped; нет Temporal-class durable ops. Free-form local shell выключен в production (typed ops).
 
 ### Минимальный E2E, доказывающий ценность платформы первым
 

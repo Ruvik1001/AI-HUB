@@ -10,3 +10,7 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/ai_hub_llm"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"evals/v1/cases.yaml" = "ai_hub_llm/evals_data/cases.yaml"
+"evals/v2/cases.yaml" = "ai_hub_llm/evals_data/v2/cases.yaml"

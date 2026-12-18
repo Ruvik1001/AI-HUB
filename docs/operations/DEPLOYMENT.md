@@ -2,11 +2,16 @@
 
 ## Profiles
 
-| Profile | Compose file | Audience |
-|---------|--------------|----------|
+| Profile (Prompt 15) | Compose file | Audience |
+|---------------------|--------------|----------|
 | Local development | `deploy/docker/docker-compose.yml` | Contributors (`LLM_MOCK=1`, auto-migrate) |
-| Single-node production | `deploy/docker/docker-compose.prod.yml` | Self-hosted teams |
-| Multi-container scale | `deploy/docker/docker-compose.scale.yml` | Same site, split workers by role |
+| **single-host** | `deploy/docker/docker-compose.prod.yml` | Smallest supported self-hosted production |
+| **split-workers** | `docker-compose.scale.yml` + optional `workers-remote.yml` | API/DB/Redis on infra; workers on dedicated hosts/groups |
+| External PG/Redis | overlay `docker-compose.external-infra.yml` | Managed Postgres/Redis with TLS URLs |
+| **high-availability** | — | **Not implemented / not tested** — do not label HA |
+| Kubernetes / Helm | — | **Not shipped**; not required for normal use |
+
+Architecture: [ARCHITECTURE_TARGET.md](../architecture/ARCHITECTURE_TARGET.md), [TOPOLOGY_AND_SIZING.md](../architecture/TOPOLOGY_AND_SIZING.md).
 
 ### Why not Helm / Kubernetes (yet)
 
@@ -62,6 +67,25 @@ Dev also keeps `Dockerfile.api` / `.worker` / `.bot` aliases.
 - `cap_drop: ALL`, `no-new-privileges`
 - Secrets only via `env_file` / external secret store — **never** in image layers
 - Resource limits via Compose `deploy.resources` (honoured on Swarm; advisory on Compose)
+- **No** `/var/run/docker.sock` on API; coding sandbox socket is opt-in on `worker-coding` only
+
+## Split workers onto another host
+
+```bash
+# On worker host — pin digests from release metadata
+export AIHUB_IMAGE_WORKER=ghcr.io/org/aihub-runtime@sha256:...
+export EXTERNAL_REDIS_URL=redis://infra-host:6379/0
+export EXTERNAL_DATABASE_URL_APP=postgresql+asyncpg://aihub_app:...@infra-host:5432/aihub
+docker compose -f deploy/docker/docker-compose.workers-remote.yml \
+  --env-file deploy/.env -p aihub-workers up -d
+```
+
+## Backup / restore / rollback
+
+- Backup: `deploy/scripts/backup.sh`
+- Restore: `deploy/scripts/restore.sh` + [DISASTER_RECOVERY.md](DISASTER_RECOVERY.md)
+- Upgrade/rollback: [UPGRADE_AND_ROLLBACK.md](UPGRADE_AND_ROLLBACK.md)
+- Migrations: [MIGRATIONS.md](MIGRATIONS.md) (`AIHUB_AUTO_MIGRATE=0`, advisory lock)
 
 ## Health
 

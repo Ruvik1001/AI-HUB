@@ -26,6 +26,8 @@ VSCODE_BASE = frozenset(
         "local_write",
         "local_list",
         "local_run",
+        "local_exec",
+        "local_ops_catalog",
         "local_grep",
         "local_glob",
         "local_tree",
@@ -53,7 +55,9 @@ VSCODE_ASK = frozenset(
 BRIDGE_READ = frozenset(
     {"local_read", "local_list", "local_grep", "local_glob", "local_tree", "device_deliver"}
 )
-BRIDGE_WRITE = frozenset({"local_write", "local_run", "local_apply_patch"})
+BRIDGE_WRITE = frozenset(
+    {"local_write", "local_run", "local_exec", "local_ops_catalog", "local_apply_patch"}
+)
 
 
 def _tool_names(tools: list[dict[str, Any]]) -> set[str]:

@@ -1,0 +1,93 @@
+{
+  "$schema_comment": "Single source of truth for Hub ↔ IDE compatibility. Keep identical copy in AI-HUB-IDE/docs/contracts/HUB_IDE_CONTRACT.json.",
+  "schemaVersion": 1,
+  "updated": "2026-12-18",
+  "hub": {
+    "productVersionAuthority": "VERSION",
+    "currentProductVersion": "0.2.0-pilot",
+    "apiPrefix": "/api/v1",
+    "apiMajor": "v1",
+    "supportedProductRange": {
+      "min": "0.2.0",
+      "max": "0.3.99",
+      "notes": "SemVer channel suffixes (-pilot, -rc.N) allowed within range"
+    },
+    "expandContractPolicy": {
+      "additiveFields": "OK without bumping apiMajor",
+      "removeOrRename": "Requires deprecation window ≥1 pilot/rc release; document in CHANGELOG",
+      "breakingMajor": "Bump /api/v{N} and matrix; refuse silent clients"
+    }
+  },
+  "ide": {
+    "extensionId": "ai-hub.ai-hub",
+    "extensionVersion": "0.5.4",
+    "previousSupportedExtension": "0.5.3",
+    "minHostVscode": "1.90.0",
+    "recommendedHost": {
+      "upstreamTag": "1.151.0",
+      "upstreamSha": "b0a88f1ae0e77a6c2f8c67a67ff4f514ab307a97",
+      "node": "24.22.3",
+      "electronTarget": "43.8.13"
+    },
+    "auth": {
+      "client": "OS SecretStorage for Hub JWT access/refresh",
+      "providerSecrets": "server-side only — never in extension settings"
+    }
+  },
+  "matrix": {
+    "pairs": [
+      {
+        "id": "current-current",
+        "hub": "0.2.0-pilot",
+        "extension": "0.5.4",
+        "host": "1.151.0",
+        "status": "supported",
+        "evidence": "contract_unit"
+      },
+      {
+        "id": "current-hub-previous-ide",
+        "hub": "0.2.0-pilot",
+        "extension": "0.5.3",
+        "host": ">=1.90.0",
+        "status": "supported_best_effort",
+        "evidence": "matrix_policy"
+      },
+      {
+        "id": "new-ide-oldest-hub",
+        "hub": "0.2.0",
+        "extension": "0.5.4",
+        "host": "1.151.0",
+        "status": "supported_if_api_v1",
+        "evidence": "matrix_policy"
+      }
+    ]
+  },
+  "probes": {
+    "unauthenticated": ["/livez", "/readyz", "/health"],
+    "authenticated": ["/api/v1/product/capabilities", "/api/v1/me"]
+  },
+  "diagnostics": {
+    "map": {
+      "dns_tls_network": "unreachable → check apiUrl/VPN/TLS",
+      "401": "auth — Login / refresh / revoke",
+      "403": "forbidden — role/grants",
+      "429": "rate limit — backoff",
+      "5xx": "server error — retry / ops",
+      "readyz_not_ok": "migration pending or dependency down"
+    }
+  },
+  "capabilitiesUi": {
+    "rule": "Only render actions when capabilities.features[X].status is ready|beta|degraded; never invent available actions for config_required|unsupported|disabled"
+  },
+  "e2eScenarios": [
+    "clean_install_first_run",
+    "chat_real_or_mock_provider",
+    "project_context_agent_plan",
+    "approval_diff_apply_revert",
+    "mcp_grant_revoke",
+    "durable_task_reconnect",
+    "artifact_download",
+    "error_paths",
+    "independent_update"
+  ]
+}

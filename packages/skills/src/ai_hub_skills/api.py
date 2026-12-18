@@ -15,6 +15,8 @@ from ai_hub_skills.execution_eval import (
     run_all_execution_evals,
     run_execution_evals,
 )
+from ai_hub_skills.deps import resolve_dependencies
+from ai_hub_skills.lifecycle import promote
 from ai_hub_skills.manifest import SkillManifest, SkillRiskLevel, SkillStatus, SkillTrustLevel
 from ai_hub_skills.pinning import ProjectSkillPolicy, rollback_pin
 from ai_hub_skills.regression_gate import run_regression_gate
@@ -34,6 +36,8 @@ __all__ = [
     "ProjectSkillPolicy",
     "detect_intents",
     "select_skills",
+    "resolve_dependencies",
+    "promote",
     "run_skill_evals",
     "run_selection_evals",
     "run_all_evals",

@@ -5,13 +5,19 @@
 | 0.2.x-pilot | 16 (+ образ pgvector) | 7.x | как в release notes тега | prod: выкл. | Compose prod/scale |
 | main (dev) | 16 | 7.x | head workspace | вкл. | Локальный compose |
 
+См. также [releases/COMPATIBILITY_MATRIX.md](../releases/COMPATIBILITY_MATRIX.md), [contracts/HUB_IDE_CONTRACT.json](../contracts/HUB_IDE_CONTRACT.json).
+
 ## Клиентские поверхности
 
 | Клиент | Совместимый API |
 |--------|----------------|
 | Web (тот же релиз) | `/api/v1` |
-| Расширение VS Code 0.5.x | `/api/v1` JWT |
+| Расширение VS Code / AI-HUB `0.5.4` (prev `0.5.3` best-effort) | `/api/v1` JWT SecretStorage |
 | Telegram-бот (тот же релиз) | внутренний bot secret + API |
+
+## Пин IDE host (проверено)
+
+Code-OSS upstream `1.151.0` / SHA `b0a88f1ae0e77a6c2f8c67a67ff4f514ab307a97` / Node `24.22.3` / Electron `43.8.13` — см. IDE `UPSTREAM` и contract JSON.
 
 ## Продвижение образов
 

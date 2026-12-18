@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import os
+import time
 from typing import Any, Callable
 
 from pydantic import ValidationError
 
 from ai_hub_artifact_factory.content_models import DeckDocument, DocProfile, WordDocument
+from ai_hub_artifact_factory.package import assemble_package, build_provenance
 from ai_hub_artifact_factory.qa.engine import run_full_qa
 from ai_hub_artifact_factory.qa.repair import RepairBudget, run_bounded_repair
 from ai_hub_artifact_factory.qa.schema import ArtifactQAStatus
@@ -69,21 +71,59 @@ class ArtifactFactory:
             else os.getenv("AIHUB_ARTIFACT_LIBREOFFICE", "").lower() in {"1", "true", "yes"}
         )
         do_repair = self.repair if run_repair is None else run_repair
+        t0 = time.perf_counter()
+
+        def _finish(result: dict[str, Any]) -> dict[str, Any]:
+            try:
+                from ai_hub_core.observability.metrics import record_artifact
+
+                latency_ms = (time.perf_counter() - t0) * 1000
+                record_artifact(
+                    outcome="success" if result.get("ok") else "fail",
+                    latency_ms=latency_ms,
+                )
+            except Exception:  # noqa: BLE001
+                pass
+            return result
 
         try:
             if fmt == "pptx":
-                return self._pptx(title, slides or [], theme, lo, do_repair)
+                return _finish(self._pptx(title, slides or [], theme, lo, do_repair))
             if fmt in {"docx", "gost_docx"}:
                 prof = profile or ("gost_oriented" if fmt == "gost_docx" else "general")
-                return self._docx(title, sections or [], content, meta, prof, lo, fmt, do_repair)
+                return _finish(self._docx(title, sections or [], content, meta, prof, lo, fmt, do_repair))
             if fmt == "html":
                 data = render_html(title, content or "")
-                return {
+                return _finish(
+                    {
+                        "ok": True,
+                        "format": "html",
+                        "bytes": data,
+                        "content_type": "text/html",
+                        "ext": "html",
+                        "qa": {
+                            "passed": True,
+                            "structural_pass": True,
+                            "visual_pass": None,
+                            "render_ok": True,
+                            "statuses": [ArtifactQAStatus.QA_SKIPPED.value],
+                            "score": 1.0,
+                            "issues": [],
+                            "notes": ["html_passthrough"],
+                        },
+                        "markdown": None,
+                    }
+                )
+            text = content if content is not None else f"# {title}\n"
+            if fmt == "md" and title and not text.lstrip().startswith("#"):
+                text = f"# {title}\n\n{text}"
+            return _finish(
+                {
                     "ok": True,
-                    "format": "html",
-                    "bytes": data,
-                    "content_type": "text/html",
-                    "ext": "html",
+                    "format": fmt,
+                    "bytes": text.encode("utf-8"),
+                    "content_type": "text/markdown" if fmt == "md" else "text/plain",
+                    "ext": fmt,
                     "qa": {
                         "passed": True,
                         "structural_pass": True,
@@ -92,54 +132,38 @@ class ArtifactFactory:
                         "statuses": [ArtifactQAStatus.QA_SKIPPED.value],
                         "score": 1.0,
                         "issues": [],
-                        "notes": ["html_passthrough"],
+                        "notes": ["text_passthrough"],
                     },
-                    "markdown": None,
+                    "markdown": text if fmt == "md" else None,
                 }
-            text = content if content is not None else f"# {title}\n"
-            if fmt == "md" and title and not text.lstrip().startswith("#"):
-                text = f"# {title}\n\n{text}"
-            return {
-                "ok": True,
-                "format": fmt,
-                "bytes": text.encode("utf-8"),
-                "content_type": "text/markdown" if fmt == "md" else "text/plain",
-                "ext": fmt,
-                "qa": {
-                    "passed": True,
-                    "structural_pass": True,
-                    "visual_pass": None,
-                    "render_ok": True,
-                    "statuses": [ArtifactQAStatus.QA_SKIPPED.value],
-                    "score": 1.0,
-                    "issues": [],
-                    "notes": ["text_passthrough"],
-                },
-                "markdown": text if fmt == "md" else None,
-            }
+            )
         except ValidationError as exc:
-            return {
-                "ok": False,
-                "error": "content_validation_failed",
-                "details": exc.errors(),
-                "repair_hints": [
-                    "Fix typed content fields (layout, max lengths, unknown keys forbidden)"
-                ],
-            }
+            return _finish(
+                {
+                    "ok": False,
+                    "error": "content_validation_failed",
+                    "details": exc.errors(),
+                    "repair_hints": [
+                        "Fix typed content fields (layout, max lengths, unknown keys forbidden)"
+                    ],
+                }
+            )
         except Exception as exc:  # noqa: BLE001
-            return {
-                "ok": False,
-                "error": f"render_failed:{exc}",
-                "qa": {
-                    "passed": False,
-                    "structural_pass": False,
-                    "visual_pass": None,
-                    "render_ok": False,
-                    "statuses": [ArtifactQAStatus.RENDER_FAILED.value],
-                    "issues": [],
-                    "notes": [str(exc)[:200]],
-                },
-            }
+            return _finish(
+                {
+                    "ok": False,
+                    "error": f"render_failed:{exc}",
+                    "qa": {
+                        "passed": False,
+                        "structural_pass": False,
+                        "visual_pass": None,
+                        "render_ok": False,
+                        "statuses": [ArtifactQAStatus.RENDER_FAILED.value],
+                        "issues": [],
+                        "notes": [str(exc)[:200]],
+                    },
+                }
+            )
 
     def _evaluate_pptx(self, doc: DeckDocument, lo: bool):
         data = render_pptx(doc, load_image=self.load_image)
@@ -192,19 +216,34 @@ class ArtifactFactory:
         if lo and report.libreoffice_used and not pdf_bytes:
             pdf_bytes, _ = try_libreoffice_pdf(data, suffix=".pptx")
         md = render_markdown_from_deck(doc if isinstance(doc, DeckDocument) else DeckDocument.model_validate({"title": title, "slides": slides}))
-        # ok means OOXML produced; qa.passed is stricter
+        theme_id = doc.theme.template_id if isinstance(doc, DeckDocument) else None
+        qa_dict = report.to_dict()
+        prov = build_provenance(format="pptx", theme_id=theme_id)
+        package = assemble_package(
+            primary_bytes=data,
+            filename="deck.pptx",
+            content_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            qa=qa_dict,
+            markdown=md,
+            pdf_bytes=pdf_bytes,
+            provenance=prov,
+            repair_log=[{"fix": f} for f in (repair_meta.get("fixes_applied") or [])],
+        )
+        # ok means OOXML produced; visual_qa_ready is separate (never silent)
         return {
             "ok": True,
             "format": "pptx",
             "bytes": data,
             "content_type": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
             "ext": "pptx",
-            "qa": report.to_dict(),
+            "qa": qa_dict,
             "markdown": md,
             "pdf_bytes": pdf_bytes,
+            "provenance": prov,
+            "package": package,
             "model_summary": {
                 "slide_count": len(doc.slides) if isinstance(doc, DeckDocument) else len(slides),
-                "theme": doc.theme.template_id if isinstance(doc, DeckDocument) else None,
+                "theme": theme_id,
             },
             "repair_hints": [i.suggested_fix or i.repair_hint for i in report.issues if i.suggested_fix or i.repair_hint],
             **repair_meta,
@@ -273,15 +312,29 @@ class ArtifactFactory:
 
         pdf_bytes = getattr(self, "_last_pdf", None)
         md = render_markdown_from_word(doc if isinstance(doc, WordDocument) else WordDocument.model_validate({"title": title}))
+        qa_dict = report.to_dict()
+        prov = build_provenance(format="docx", theme_id=None)
+        package = assemble_package(
+            primary_bytes=data,
+            filename="document.docx",
+            content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            qa=qa_dict,
+            markdown=md,
+            pdf_bytes=pdf_bytes,
+            provenance=prov,
+            repair_log=[{"fix": f} for f in (repair_meta.get("fixes_applied") or [])],
+        )
         return {
             "ok": True,
             "format": "docx",
             "bytes": data,
             "content_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             "ext": "docx",
-            "qa": report.to_dict(),
+            "qa": qa_dict,
             "markdown": md,
             "pdf_bytes": pdf_bytes,
+            "provenance": prov,
+            "package": package,
             "model_summary": {
                 "profile": doc.profile.value if isinstance(doc, WordDocument) else profile,
                 "sections": len(doc.sections) if isinstance(doc, WordDocument) else len(sections),

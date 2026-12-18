@@ -1,17 +1,24 @@
 # Compatibility matrix
 
-| Hub release | Min Postgres | Redis | Alembic head (package) | API auto-migrate | Notes |
-|-------------|--------------|-------|--------------------------|------------------|-------|
-| 0.2.x-pilot | 16 (+pgvector image) | 7.x | as tagged in release notes | prod: off | Compose prod/scale |
-| main (dev) | 16 | 7.x | workspace head | on | Local compose |
+| Hub release | Min Postgres | Redis | Alembic head (package) | API auto-migrate | Upgrade from (N=1) | Notes |
+|-------------|--------------|-------|--------------------------|------------------|--------------------|-------|
+| 0.2.x-pilot | 16 (+pgvector image) | 7.x | as tagged in release notes | prod: off | previous 0.2.x-pilot RC | Compose prod/scale |
+| main (dev) | 16 | 7.x | workspace head | on | n/a | Local compose |
+| older than N−1 | — | — | — | — | **unsupported** | backup restore + forward-fix |
+
+See also [releases/COMPATIBILITY_MATRIX.md](../releases/COMPATIBILITY_MATRIX.md), [contracts/HUB_IDE_CONTRACT.json](../contracts/HUB_IDE_CONTRACT.json), [CHANNELS.md](../releases/CHANNELS.md), [SUPPLY_CHAIN.md](../releases/SUPPLY_CHAIN.md).
 
 ## Client surfaces
 
 | Client | Compatible API |
 |--------|----------------|
 | Web (same release) | `/api/v1` |
-| VS Code extension 0.5.x | `/api/v1` JWT |
+| VS Code / AI-HUB extension `0.5.4` (prev `0.5.3` best-effort) | `/api/v1` JWT SecretStorage |
 | Telegram bot (same release) | internal bot secret + API |
+
+## IDE host pin (tested)
+
+Code-OSS upstream `1.151.0` / SHA `b0a88f1ae0e77a6c2f8c67a67ff4f514ab307a97` / Node `24.22.3` / Electron `43.8.13` — see IDE `UPSTREAM` and contract JSON.
 
 ## Image promotion
 

@@ -12,5 +12,6 @@
 | [C4-containers.md](C4-containers.md) | Processes |
 | [C4-components.md](C4-components.md) | Package components |
 | [ADRs/](ADRs/) | Architecture decision records |
+| [local-ai/](local-ai/) | Local AI Platform design (Stage 1) |
 
 Engineering ADRs under `docs/engineering/ADR/` remain valid for MCP/artifacts/history; architecture ADRs here focus on boundaries and extraction.

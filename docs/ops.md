@@ -4,11 +4,15 @@
 
 Package: `packages/ops` (`ai-hub-ops`). Migration: Alembic `0005` (`ops_incidents`, `ops_telemetry_events` + RLS).
 
+**Status: beta.** Self-healing stays beta until multi-process chaos and live alert integration PASS. Unit path: normalize → incident → allowlisted runbook → verify (handlers simulated).
+
 ## Principles
 
-- Severity comes from **explicit service policy**, not a single error or model guess.
-- Remediation is **never** free-form shell/SSH on production. Runbooks are versioned, parameterized, tested, and permission-bound.
+- Severity comes from **explicit service policy**, not a single error or model guess. Policy overlays are operator-registered only — the model cannot promote autonomy.
+- Remediation is **never** free-form shell/SSH on production. Runbooks are versioned, parameterized, tested, and permission-bound. Alert text never constructs commands.
+- Incidents and delivery fingerprints persist in **PostgreSQL**; API hydrates open incidents after restart.
 - Hypotheses must cite **evidence ids** and **confidence**; missing telemetry → low confidence, no invented root cause.
+- Verification may require a **stability window** (`stability_samples` / `health_samples`).
 - Self-improvement may open PRs for runbooks/tests/docs/code; it **cannot** change policy, secrets, system prompt, security boundaries, or autonomy level.
 
 ## Action levels
@@ -57,10 +61,11 @@ Every remediation path: approval policy, timeout, max attempts, cooldown, circui
 | GET | `/api/v1/ops/incidents` | List |
 | GET | `/api/v1/ops/incidents/{id}` | Detail |
 | POST | `/api/v1/ops/incidents/{id}/cancel` | Stop workflow |
+| POST | `/api/v1/ops/incidents/{id}/approve` | Human approval for L3/L4 / gated runbooks |
 | GET/POST | `/api/v1/ops/kill-switch` | Emergency stop |
 | GET | `/api/v1/ops/dead-letter` | DLQ (admin) |
 | POST | `/api/v1/ops/simulate` | Acceptance sims (disable with `AIHUB_OPS_SIMULATIONS=0`) |
-| POST | `/api/v1/ops/webhooks/{source}?hub_id=` | Public ingest |
+| POST | `/api/v1/ops/webhooks/{source}?hub_id=` | Public ingest (durable dedup) |
 
 Webhook secret: `AIHUB_OPS_WEBHOOK_SECRET` (empty/`mock` accepts unsigned in lab).
 
@@ -70,4 +75,6 @@ Webhook secret: `AIHUB_OPS_WEBHOOK_SECRET` (empty/`mock` accepts unsigned in lab
 
 `transient_5xx`, `bad_deploy`, `db_unavailable`, `dependency_timeout`, `noisy_alert`, `duplicate_webhook`, `missing_telemetry`, `failed_rollback`.
 
-Tests: `tests/test_ops_incidents.py`.
+Tests: `tests/test_ops_incidents.py`, `tests/test_ops_persistence.py`.
+
+Live Sentry / Alertmanager / multi-process chaos: **NOT RUN**.

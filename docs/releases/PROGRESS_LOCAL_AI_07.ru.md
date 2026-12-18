@@ -1,0 +1,3 @@
+# PROGRESS Stage 7 (RU)
+
+Канон: [PROGRESS_LOCAL_AI_07.md](PROGRESS_LOCAL_AI_07.md).

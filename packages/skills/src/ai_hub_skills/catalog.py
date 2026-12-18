@@ -116,8 +116,18 @@ class SkillCatalog:
                 return
             raw.setdefault("trust_level", default_trust.value)
             raw.setdefault("id", directory.name)
+            man_text = man_path.read_text(encoding="utf-8")
             body = skill_path.read_text(encoding="utf-8") if skill_path.exists() else ""
-            raw["content_hash"] = compute_content_hash(man_path.read_text(encoding="utf-8"), body)
+            from ai_hub_skills.trust import check_package_size, is_revoked
+
+            size_errs = check_package_size(manifest_yaml=man_text, skill_md=body)
+            if size_errs:
+                self._load_errors.append(f"{directory}: {size_errs}")
+                return
+            raw["content_hash"] = compute_content_hash(man_text, body)
+            if is_revoked(str(raw.get("id") or directory.name), str(raw.get("version") or "")):
+                raw["revoked"] = True
+                raw["status"] = "disabled"
             self._register_raw(raw, body, path=str(directory))
         except Exception as exc:  # noqa: BLE001
             self._load_errors.append(f"{directory}: {exc}")

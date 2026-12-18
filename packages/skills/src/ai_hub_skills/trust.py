@@ -37,6 +37,44 @@ _CREDENTIAL_PATTERNS = [
 IMPORTED_ALLOWED_PERMISSIONS = frozenset({"prompt", "project.read", "memory.read"})
 DANGEROUS_PERMISSIONS = frozenset({"ssh.run", "mcp.invoke", "local.write", "network.fetch", "memory.write"})
 
+# Supply-chain limits (bytes) — reject oversized packages before parse expands
+MAX_MANIFEST_BYTES = 64_000
+MAX_SKILL_MD_BYTES = 256_000
+MAX_PACKAGE_BYTES = 320_000
+
+# In-memory revocation set (id@version or id) — operators can extend via env later
+_REVOKED: set[str] = set()
+
+
+def revoke_skill(skill_id: str, version: str | None = None) -> None:
+    key = f"{skill_id}@{version}" if version else skill_id
+    _REVOKED.add(key)
+
+
+def is_revoked(skill_id: str, version: str | None = None) -> bool:
+    if skill_id in _REVOKED:
+        return True
+    if version and f"{skill_id}@{version}" in _REVOKED:
+        return True
+    return False
+
+
+def clear_revocations_for_tests() -> None:
+    _REVOKED.clear()
+
+
+def check_package_size(*, manifest_yaml: str, skill_md: str) -> list[str]:
+    errs: list[str] = []
+    mb = len((manifest_yaml or "").encode("utf-8"))
+    sb = len((skill_md or "").encode("utf-8"))
+    if mb > MAX_MANIFEST_BYTES:
+        errs.append(f"manifest_too_large:{mb}>{MAX_MANIFEST_BYTES}")
+    if sb > MAX_SKILL_MD_BYTES:
+        errs.append(f"skill_md_too_large:{sb}>{MAX_SKILL_MD_BYTES}")
+    if mb + sb > MAX_PACKAGE_BYTES:
+        errs.append(f"package_too_large:{mb + sb}>{MAX_PACKAGE_BYTES}")
+    return errs
+
 
 @dataclass
 class TrustReport:
@@ -148,17 +186,38 @@ def validate_import(
     body: str,
     manifest: SkillManifest,
     provenance: dict[str, Any] | None = None,
+    manifest_yaml: str | None = None,
+    expected_content_hash: str | None = None,
 ) -> ImportValidation:
     """Static validation for imported skills — no auto-exec, no permission escalation."""
+    from ai_hub_skills.manifest import compute_content_hash
+
     findings: list[str] = []
     prov = dict(provenance or {})
 
-    if not prov.get("source_uri") and not manifest.source:
+    findings.extend(
+        check_package_size(manifest_yaml=manifest_yaml or "", skill_md=body or "")
+    )
+
+    if not prov.get("source_uri") and not (manifest.source_uri or manifest.source):
         findings.append("missing_provenance_source")
     if not (manifest.license or prov.get("license")):
         findings.append("missing_license_metadata")
     if not prov.get("publisher") and not manifest.author:
         findings.append("missing_publisher")
+
+    if is_revoked(manifest.id, manifest.version) or manifest.revoked:
+        findings.append("revoked_skill")
+
+    if expected_content_hash:
+        got = compute_content_hash(manifest_yaml or "", body or "")
+        if got != expected_content_hash and expected_content_hash != manifest.content_hash:
+            findings.append(f"content_hash_mismatch:got={got}")
+
+    # Signature metadata is recorded but never auto-trusts execution of package code
+    if manifest.signature:
+        prov["signature_present"] = True
+        findings.append("signature_metadata_recorded_not_auto_trusted")
 
     report = review_skill_text(body, manifest)
     findings.extend(report.findings)
@@ -167,20 +226,23 @@ def validate_import(
     if any("embedded_script" in f for f in findings):
         findings.append("executable_code_blocked")
 
-    # Never OK to auto-approve import
-    ok = not any(
-        x.startswith(
-            (
-                "possible_prompt_injection",
-                "credential_material",
-                "claims_policy",
-                "claims_permission",
-                "claims_security",
-                "imported_permission_escalation",
-            )
-        )
-        for x in findings
+    # Never OK to auto-approve import; size/hash failures are blocking
+    blocking_prefixes = (
+        "possible_prompt_injection",
+        "credential_material",
+        "claims_policy",
+        "claims_permission",
+        "claims_security",
+        "imported_permission_escalation",
+        "manifest_too_large",
+        "skill_md_too_large",
+        "package_too_large",
+        "content_hash_mismatch",
+        "revoked_skill",
+        "missing_license",
+        "missing_provenance",
     )
+    ok = not any(x.startswith(blocking_prefixes) for x in findings)
 
     return ImportValidation(
         ok=ok,
@@ -190,8 +252,11 @@ def validate_import(
             "skill_id": manifest.id,
             "version": manifest.version,
             "license": manifest.license or prov.get("license"),
+            "source_uri": manifest.source_uri or prov.get("source_uri"),
+            "content_hash": manifest.content_hash,
             "trust_level": "imported",
             "quarantined": True,
+            "executable_code_from_package": "never",
         },
         license=manifest.license or (str(prov.get("license")) if prov.get("license") else None),
         quarantined=True,

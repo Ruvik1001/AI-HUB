@@ -44,12 +44,28 @@ jobs:
           python-version: "3.12"
       - name: Sync
         run: uv sync --all-packages
+      - name: Authoritative VERSION
+        run: uv run python scripts/check_version.py
       - name: Ruff
         run: uv run ruff check .
       - name: Architecture boundaries
         run: uv run python scripts/check_architecture.py
       - name: Docs Russian siblings
         run: uv run python scripts/check_docs_ru.py
+      - name: Bandit SAST
+        run: |
+          pip install bandit -q
+          # JSON report always retained; HIGH+ hard-fails the gate (bandit has no CRITICAL tier)
+          bandit -q -r packages apps -x '**/tests/**','**/test_*.py','**/e2e/**' -f json -o bandit-report.json || true
+          bandit -q -r packages apps -x '**/tests/**','**/test_*.py','**/e2e/**' --severity-level high
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bandit-report
+          path: bandit-report.json
+          if-no-files-found: ignore
+      - name: License policy
+        run: uv run python scripts/check_license_policy.py
       - name: Pytest (sqlite unit)
         run: uv run pytest -q -m "not postgres and not libreoffice"
         env:
@@ -96,10 +112,14 @@ jobs:
           PY
       - name: PostgreSQL RLS fail-closed suite
         run: |
-          uv run pytest -q tests/test_rls_postgres.py tests/test_rls_fail_closed_policy.py
+          uv run pytest -q tests/test_rls_postgres.py tests/test_rls_fail_closed_policy.py tests/test_tenancy_unit.py
+          # Ensure live Postgres tests actually ran (not all skipped)
+          uv run pytest -q tests/test_rls_postgres.py --collect-only -q | tee /tmp/rls_collect.txt
+          uv run python scripts/diagnose_db_tenancy.py
         env:
           AIHUB_PG_ADMIN_URL: postgresql+asyncpg://aihub:aihub@localhost:5432/aihub
           AIHUB_PG_APP_URL: postgresql+asyncpg://aihub_app:aihub@localhost:5432/aihub
+          DATABASE_URL: postgresql+asyncpg://aihub_app:aihub@localhost:5432/aihub
       - name: Migration smoke (tables exist)
         run: |
           uv run python - <<'PY'
@@ -168,12 +188,18 @@ jobs:
           grep -v '^-e ' /tmp/reqs.txt > /tmp/reqs-audit.txt || true
           pip install pip-audit -q
           pip-audit -r /tmp/reqs-audit.txt
-      - name: SBOM (CycloneDX via cyclonedx-py if available)
-        continue-on-error: true
+      - name: SBOM (CycloneDX) + third-party notices
         run: |
           pip install cyclonedx-bom -q
-          # Report-only: failure must not invent a clean bill of health
-          cyclonedx-py environment -o sbom.cdx.json || uv export -o sbom-uv-export.txt
+          if cyclonedx-py environment -o sbom.cdx.json; then
+            echo "SBOM_STATUS=ok" >> "$GITHUB_ENV"
+          else
+            echo '{"status":"sbom_tool_failed","gate":"UNVERIFIED"}' > sbom.cdx.json
+            echo "SBOM_STATUS=UNVERIFIED" >> "$GITHUB_ENV"
+            uv export --no-dev --no-emit-workspace -o sbom-uv-export.txt || true
+          fi
+          uv run python scripts/gen_third_party_notices.py
+          uv run python scripts/gen_release_notes.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -181,6 +207,8 @@ jobs:
           path: |
             sbom.cdx.json
             sbom-uv-export.txt
+            THIRD_PARTY_NOTICES.md
+            docs/releases/RELEASE_NOTES_GENERATED.md
           if-no-files-found: ignore
 
   compose:
@@ -208,10 +236,26 @@ jobs:
           mkdir -p instances/team
           test -f instances/team/secrets.env || cp instances/_template/secrets.env.example instances/team/secrets.env
           docker compose -f deploy/docker/docker-compose.scale.yml config --quiet
-      - name: Restore drill
+      - name: Compose config (external-infra overlay + workers-remote)
+        run: |
+          export POSTGRES_PASSWORD=ci-postgres-password
+          export HUB_INSTANCE=team
+          export EXTERNAL_DATABASE_URL=postgresql+asyncpg://aihub:aihub@db.example:5432/aihub
+          export EXTERNAL_DATABASE_URL_APP=postgresql+asyncpg://aihub_app:aihub@db.example:5432/aihub
+          export EXTERNAL_REDIS_URL=redis://redis.example:6379/0
+          export AIHUB_IMAGE_WORKER=aihub-worker@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          mkdir -p instances/team
+          test -f instances/team/secrets.env || cp instances/_template/secrets.env.example instances/team/secrets.env
+          docker compose -f deploy/docker/docker-compose.prod.yml \
+            -f deploy/docker/docker-compose.external-infra.yml config --quiet
+          docker compose -f deploy/docker/docker-compose.workers-remote.yml config --quiet
+      - name: Restore drill (disposable compose project)
         run: |
           chmod +x deploy/scripts/*.sh
-          ./deploy/scripts/restore_drill.sh
+          DRILL_PROJECT=aihub-restore-drill \
+            AIHUB_RESTORE_EVIDENCE=docs/releases/RESTORE_DRILL_EVIDENCE.md \
+            ./deploy/scripts/restore_drill.sh
+        # Live PASS only when this job succeeds; local hosts without Docker remain NOT RUN
 
   web:
     runs-on: ubuntu-latest
@@ -254,8 +298,73 @@ jobs:
       - run: npm run typecheck
       - run: npm test
 
+  local-ai:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          version: "0.13.6"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Sync
+        run: uv sync --all-packages
+      - name: Local AI unit + hardware sim + regression + hardening
+        run: |
+          uv run pytest -q \
+            tests/test_local_ai_hardware_profiles.py \
+            tests/test_local_ai_regression.py \
+            tests/test_local_runtime_hardening.py \
+            tests/test_local_runtime_unit.py \
+            tests/test_adaptive_scheduler.py \
+            tests/test_hardware_profiler.py \
+            tests/test_model_registry.py \
+            tests/test_task_router.py \
+            tests/test_device_gateway.py \
+            tests/test_inference_contracts.py
+        env:
+          LLM_MOCK: "1"
+      - name: Local AI integration + e2e (fixture engine)
+        run: |
+          uv run pytest -q \
+            tests/test_local_runtime_integration.py \
+            tests/test_local_ai_e2e.py \
+            tests/test_local_ai_performance.py
+        env:
+          LLM_MOCK: "1"
+      - name: Package Local Runtime wheel (no model weights)
+        run: uv run python scripts/packaging/build_local_runtime.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: local-runtime-wheel
+          path: dist/local-runtime/
+          if-no-files-found: ignore
+
+  local-ai-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          version: "0.13.6"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Sync
+        run: uv sync --all-packages
+      - name: Local AI smoke (Windows x64)
+        run: |
+          uv run pytest -q tests/test_local_runtime_unit.py tests/test_local_ai_hardware_profiles.py tests/test_local_ai_regression.py
+        env:
+          LLM_MOCK: "1"
+      - name: Build wheel
+        run: uv run python scripts/packaging/build_local_runtime.py
+
   container-scan:
     runs-on: ubuntu-latest
+    # Report-only on PRs — release.yml fails CLOSED on image CRITICAL. Document UNVERIFIED if tool missing.
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
@@ -265,8 +374,30 @@ jobs:
           curl -sSfL "https://github.com/aquasecurity/trivy/releases/download/v0.67.2/trivy_0.67.2_Linux-64bit.tar.gz" \
             | tar -xz -C /tmp trivy
           if [ ! -x /tmp/trivy ]; then
-            echo "trivy binary missing — skipping scan (report-only)"
+            echo "trivy binary missing — GATE UNVERIFIED (not PASS)"
             exit 0
           fi
           /tmp/trivy fs --severity CRITICAL,HIGH --exit-code 0 deploy/docker || true
           exit 0
+
+  # Aggregate: release tags must not publish if any required job failed or was skipped.
+  gates:
+    runs-on: ubuntu-latest
+    needs: [python, compose, web, vscode-extension, local-ai, local-ai-windows]
+    if: always()
+    steps:
+      - name: Require P0 jobs
+        run: |
+          echo "python=${{ needs.python.result }}"
+          echo "compose=${{ needs.compose.result }}"
+          echo "web=${{ needs.web.result }}"
+          echo "vscode-extension=${{ needs.vscode-extension.result }}"
+          echo "local-ai=${{ needs.local-ai.result }}"
+          echo "local-ai-windows=${{ needs.local-ai-windows.result }}"
+          for r in "${{ needs.python.result }}" "${{ needs.compose.result }}" "${{ needs.web.result }}" "${{ needs.vscode-extension.result }}" "${{ needs.local-ai.result }}" "${{ needs.local-ai-windows.result }}"; do
+            if [ "$r" != "success" ]; then
+              echo "P0 gate not success: $r — refuse release publication"
+              exit 1
+            fi
+          done
+          echo "All P0 CI gates green"

@@ -13,6 +13,7 @@ from ai_hub_integrations.contracts import (
     ConnectorCapability,
     ConnectorContext,
     ConnectorOp,
+    ConnectorReadiness,
     NormalizedExternalItem,
     OpResult,
 )
@@ -63,17 +64,30 @@ class GoogleCalendarConnector:
             ),
             notes=(
                 "External invite send requires confirmation. "
-                "Calendar scope does NOT grant transcript/recording consent."
+                "Calendar scope does NOT grant transcript/recording consent. "
+                "MS Graph not shipped. Live OAuth NOT RUN."
             ),
+            readiness=ConnectorReadiness.EXPERIMENTAL,
+            category="calendar",
+            live_e2e="not_run",
+            mock_e2e="pass",
         )
 
-    async def authorize_url(self, *, state: str, redirect_uri: str, scopes: list[str]) -> str:
+    async def authorize_url(
+        self,
+        *,
+        state: str,
+        redirect_uri: str,
+        scopes: list[str],
+        code_challenge: str | None = None,
+    ) -> str:
         return build_authorize_url(
             AUTHZ,
             client_id=self.client_id,
             redirect_uri=redirect_uri,
             state=state,
             scopes=scopes or list(self.manifest().required_scopes),
+            code_challenge=code_challenge,
             extra={"access_type": "offline", "prompt": "consent"},
         )
 
@@ -150,7 +164,20 @@ class GoogleCalendarConnector:
                 },
             )
         if op == ConnectorOp.CREATE_EVENT:
-            return OpResult(ok=True, data={"id": "evt_new", "htmlLink": "https://calendar.google.com/event?eid=mock"})
+            # Idempotent create: same client key → same event id (mock + live intent)
+            ikey = str(args.get("idempotency_key") or args.get("client_request_id") or "").strip()
+            eid = f"evt_{ikey[:24]}" if ikey else "evt_new"
+            tz = str(args.get("timeZone") or args.get("timezone") or "UTC")
+            return OpResult(
+                ok=True,
+                data={
+                    "id": eid,
+                    "htmlLink": f"https://calendar.google.com/event?eid={eid}",
+                    "timeZone": tz,
+                    "recurrence": args.get("recurrence"),
+                },
+                idempotency_key=ikey or None,
+            )
         if op == ConnectorOp.UPDATE_EVENT:
             return OpResult(ok=True, data={"id": args.get("event_id"), "updated": True})
         if op == ConnectorOp.CANCEL_EVENT:

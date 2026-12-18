@@ -20,19 +20,23 @@ Statuses match `GET /api/v1/product/capabilities` and engineering inventory.
 | Agents + modes | ready / beta | Ask/Plan/Agent/Debug/Multitask |
 | Tasks (ARQ) | ready / degraded | Redis+worker required in prod |
 | Projects / indexer | beta | Structure-level; no full AST |
-| MCP in chat | **beta** | SDK v2 when server granted; session pool / OAuth / sandbox incomplete — **not MCP GA** |
+| MCP in chat | **beta** | SDK 2.3.0; STDIO+Streamable HTTP+session pool; grant recheck; SSRF pin-IP; sandbox fail-closed — **not MCP GA** (live container E2E NOT RUN) |
 | Coding sandbox | experimental / disabled | Docker hardening unit-tested |
 | Operator / structured SSH | beta | Free-form shell gated |
 | Telegram | beta / config_required | Token required |
-| VS Code extension | beta | `0.5.1`; coding loop BETA |
-| Usage & budgets | ready | Hard stop paths tested |
+| VS Code extension | beta | `0.5.4` (IDE tree / contract); typed local_exec; production denies free-form shell |
+| Local execution / PC bridge | beta | Argv catalog + scrubbed env + staging; not arbitrary RCE |
+| Usage & budgets | ready | Hard stop + reservation race tests; admin shows fingerprints only |
+| Models / providers | beta / config_required | Honest `adapter_ready`; Anthropic native not wired; live provider matrix opt-in |
 | Memory | beta | |
-| Skills | beta | Catalog + permissions; evals partial |
-| Artifact Factory (DOCX/PPTX) | beta | Structural QA; LibreOffice visual QA **optional** (`pytest -m libreoffice`) |
-| Integrations (GitHub/Linear/Calendar/Meeting) | beta | Mockable; secrets Fernet-encrypted |
-| Ops / incidents | beta | Allowlisted runbooks; in-memory workflow + DB models; L1 handlers simulated |
+| Skills | beta | Versioned manifests + lifecycle + deps + CI evals; live chat tool-steering E2E NOT RUN (G-11) |
+| Artifact Factory (DOCX/PPTX) | beta | Structural QA always; `visual_qa_ready` only with LibreOffice — else `visual_check_not_performed` |
+| Integrations (GitHub/Linear/Calendar/Meeting/Telegram) | beta | Typed connectors; mock E2E; live OAuth NOT RUN; GitLab/Jira/Slack/email not shipped |
+| Ops / incidents | beta | PG-persisted incidents + durable dedup; L0–L4 policy; simulated runbooks; live alerts/chaos NOT RUN |
+| Observability / SLO | beta | Metrics+probes+SLO+dashboards/alerts; load/chaos harnesses shipped; prod scrape & chaos **NOT RUN** (no 99.9% claims) |
+| Web control plane UX | beta | Setup wizard, context bar, capability-truthful badges, EN/RU chrome; Playwright E2E **NOT RUN**; OAuth Connect UI limited |
 | Multi-tenant SaaS | **absent** | One Compose hub ≈ one DB; `hub_id` filters + **partial** RLS (worker GUC risk — TD-001) |
-| Signed releases / SBOM attestation | **partial** | CI may emit SBOM artifact; **signing not claimed** |
+| Signed releases / SBOM attestation | **partial** | CycloneDX SBOM + digests in release workflow; Cosign **UNVERIFIED** until OIDC publish PASS — **signing not claimed** |
 | Commercial quotas / feature flags | documented-only | `HubConfig.features` largely unused |
 
 ## Explicit non-claims

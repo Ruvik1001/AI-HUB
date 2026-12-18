@@ -74,9 +74,24 @@ DEFAULT_POLICIES: dict[tuple[str, str], ServicePolicy] = {
 }
 
 
+# Runtime overlays (hub config / tests) — never writable by the model
+_POLICY_OVERLAYS: dict[tuple[str, str], ServicePolicy] = {}
+
+
+def register_policy(policy: ServicePolicy) -> None:
+    """Operator/config registration only — not exposed to LLM tools."""
+    _POLICY_OVERLAYS[(policy.service, policy.environment)] = policy
+
+
+def clear_policy_overlays() -> None:
+    _POLICY_OVERLAYS.clear()
+
+
 def get_policy(service: str, environment: str) -> ServicePolicy:
     return (
-        DEFAULT_POLICIES.get((service, environment))
+        _POLICY_OVERLAYS.get((service, environment))
+        or DEFAULT_POLICIES.get((service, environment))
+        or _POLICY_OVERLAYS.get((service, "*"))
         or DEFAULT_POLICIES.get((service, "*"))
         or DEFAULT_POLICIES[("*", "*")]
     )
@@ -133,6 +148,7 @@ def classify_severity(
     return peak
 
 
+# Model cannot modify policy, secrets, or promote autonomy
 FORBIDDEN_SELF_CHANGES = frozenset(
     {
         "policy",
@@ -142,6 +158,11 @@ FORBIDDEN_SELF_CHANGES = frozenset(
         "autonomy_level",
         "max_action_level",
         "kill_switch_disable",
+        "raise_autonomy_level",
+        "modify_service_policy",
+        "disable_kill_switch",
+        "grant_l4",
+        "edit_runbook_allowlist",
     }
 )
 

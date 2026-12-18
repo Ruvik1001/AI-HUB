@@ -1,4 +1,4 @@
-"""GitHub Issue → Draft PR workflow — no theater, no auto-merge."""
+"""GitHub Issue → tested Draft PR — no theater, no auto-merge."""
 
 from __future__ import annotations
 
@@ -12,14 +12,23 @@ from ai_hub_core.db import Base, get_engine
 from ai_hub_core.models import Role, Task, User
 from ai_hub_integrations.connection_service import ConnectionService
 from ai_hub_integrations.github_workflow import run_issue_to_draft_pr
+from ai_hub_integrations.task_handlers import ensure_handlers_registered
 from ai_hub_tasks.handlers import run_handler
 from ai_hub_tasks.service import TaskStatus
 from sqlalchemy import select
+
+ensure_handlers_registered()
+
+AC = (
+    "Acceptance criteria:\n- greet returns hello, name\n"
+    "Expected behavior documented for coding agent.\n"
+)
 
 
 @pytest.fixture()
 async def session(tmp_path, monkeypatch):
     monkeypatch.setenv("AIHUB_INTEGRATIONS_MOCK", "1")
+    monkeypatch.setenv("AIHUB_CODING_USE_FIXTURE", "1")
     monkeypatch.setenv("INTEGRATION_SECRET_KEY", "test-integration-secret-key-please-change")
     db = tmp_path / "gh.db"
     url = f"sqlite+aiosqlite:///{db}"
@@ -54,42 +63,48 @@ async def session(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_mock_workflow_is_explicit_and_draft_only():
+async def test_mock_workflow_requires_tests_and_is_draft_only():
     r = await run_issue_to_draft_pr(
         owner="acme",
         repo="demo",
         issue_number=9,
         issue_title="Fix login",
-        issue_body="steps",
+        issue_body=AC,
         mock=True,
     )
     assert r.ok is True
     assert r.mock is True
     assert r.data["draft"] is True
     assert r.data["merged"] is False
-    assert r.data["tests_run"] is False
+    assert r.data["tests_run"] is True
+    assert r.data["tests_passed"] is True
     assert r.data["branch"].startswith("aihub/issue-9-")
-    assert ".aihub/issue-9.md" in r.data["files"]
+    assert "src/app.py" in r.data["files"]
 
 
 @pytest.mark.asyncio
-async def test_missing_token_without_mock_fails_closed(monkeypatch):
+async def test_missing_token_without_fixture_live_clone_fails(monkeypatch):
     monkeypatch.delenv("AIHUB_INTEGRATIONS_MOCK", raising=False)
+    monkeypatch.delenv("AIHUB_CODING_USE_FIXTURE", raising=False)
+    monkeypatch.setenv("AIHUB_CODING_LIVE_CLONE", "1")
+    monkeypatch.setenv("AIHUB_GITHUB_REPO_ALLOWLIST", "acme/demo")
     r = await run_issue_to_draft_pr(
         owner="acme",
         repo="demo",
         issue_number=1,
         issue_title="x",
+        issue_body=AC,
         access_token=None,
         mock=False,
     )
     assert r.ok is False
-    assert r.error == "github_token_required"
+    assert r.error in {"github_token_required", "live_clone_not_configured", "agent_implement_unavailable"}
 
 
 @pytest.mark.asyncio
 async def test_handler_registers_and_returns_pr_payload(monkeypatch):
     monkeypatch.setenv("AIHUB_INTEGRATIONS_MOCK", "1")
+    monkeypatch.setenv("AIHUB_CODING_USE_FIXTURE", "1")
     out = await run_handler(
         "github_issue_draft_pr",
         {
@@ -97,13 +112,14 @@ async def test_handler_registers_and_returns_pr_payload(monkeypatch):
             "repo": "demo",
             "issue_number": 3,
             "issue_title": "Triage me",
-            "issue_body": "body",
+            "issue_body": AC,
         },
     )
     assert out["ok"] is True
     assert out["mock"] is True
     assert out["draft"] is True
     assert out["merged"] is False
+    assert out["tests_run"] is True
     assert out.get("pr_url")
     assert out["handler"] == "github_issue_draft_pr"
 
@@ -128,7 +144,7 @@ async def test_webhook_intake_uses_draft_pr_handler_and_approval(session):
         "issue": {
             "number": 42,
             "title": "Need draft PR",
-            "body": "please triage",
+            "body": AC,
             "html_url": "https://github.com/acme/demo/issues/42",
             "state": "open",
             "user": {"login": "alice"},

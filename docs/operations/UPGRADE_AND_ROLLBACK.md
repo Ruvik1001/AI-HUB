@@ -46,3 +46,15 @@ CONFIRM=YES COMPOSE_PROJECT=aihub-myhub \
 ## Compatibility
 
 See [COMPATIBILITY_MATRIX.md](COMPATIBILITY_MATRIX.md). API `N` must run against schema from migrate job of release `N` (or expand-compatible `N-1` during dual-write windows).
+
+## Tenancy / RLS (migrations 0008–0009)
+
+After schema upgrade:
+
+1. Ensure migrate job used **admin** DSN (`aihub` / `DATABASE_URL_ADMIN`).
+2. Run `./deploy/scripts/ensure_app_db_role.sh`.
+3. Point API/worker `DATABASE_URL` at **`aihub_app`** (never superuser).
+4. Set `HUB_MODE=dedicated` (prod/scale compose default).
+5. Verify: `uv run python scripts/diagnose_db_tenancy.py` → `"ok": true`.
+
+Do **not** alembic-downgrade RLS to fail-open. Schema rollback = restore from backup.

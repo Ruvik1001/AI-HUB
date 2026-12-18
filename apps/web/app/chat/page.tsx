@@ -3,6 +3,9 @@
 import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import AppShell from "../../components/AppShell";
+import ContextBar from "../../components/ContextBar";
+import { ErrorPanel } from "../../components/ui";
+import { Capabilities, fetchCapabilities } from "../../lib/capabilities";
 import { api, getToken, setToken } from "../../lib/api";
 
 type Agent = { id: string; name: string; goal: string; model_tier: string; category: string };
@@ -31,10 +34,11 @@ const MODES = ["ask", "plan", "agent", "debug", "multitask"] as const;
 const TIERS = ["auto", "nano", "cheap", "standard", "strong"] as const;
 const THINK = ["auto", "minimal", "low", "medium", "high"] as const;
 
-export default function HomePage() {
+export default function ChatPage() {
   const [email, setEmail] = useState("owner@example.com");
   const [password, setPassword] = useState("");
   const [authed, setAuthed] = useState(false);
+  const [caps, setCaps] = useState<Capabilities | null>(null);
   const [me, setMe] = useState<{
     email: string;
     role: string;
@@ -101,6 +105,15 @@ export default function HomePage() {
       const profile = await api<{ notes: string }>("/api/v1/profile");
       setProfileNotes(profile.notes || "");
       await refreshChats();
+      try {
+        setCaps(await fetchCapabilities());
+      } catch {
+        /* optional */
+      }
+      if (typeof window !== "undefined") {
+        const qid = new URLSearchParams(window.location.search).get("id");
+        if (qid) await selectChat(qid);
+      }
     } catch (e) {
       setAuthed(false);
       setToken(null);
@@ -406,17 +419,36 @@ export default function HomePage() {
         </div>
       }
     >
-      <div style={{ display: "grid", gridTemplateColumns: "220px 1fr 260px", gap: "1rem" }}>
-        <aside className="panel stack" style={{ maxHeight: "75vh", overflow: "auto" }}>
+      <ContextBar
+        caps={caps}
+        usage={
+          usage
+            ? {
+                daily_spend: usage.daily_spend,
+                daily_limit: usage.limits.daily_usd,
+                model: modelPref,
+                tools: agentId || "auto-route",
+              }
+            : { model: modelPref }
+        }
+      />
+      {error && <ErrorPanel error={error} onRetry={() => setError("")} />}
+      <div className="chat-layout" style={{ display: "grid", gridTemplateColumns: "220px 1fr 260px", gap: "1rem" }}>
+        <aside className="panel stack" style={{ maxHeight: "75vh", overflow: "auto" }} aria-label="Conversations">
           <div className="row" style={{ justifyContent: "space-between" }}>
             <strong>Chats</strong>
-            <button type="button" className="secondary" onClick={() => void newChat()}>+</button>
+            <button type="button" className="secondary" onClick={() => void newChat()} aria-label="New chat">+</button>
           </div>
-          {chats.length === 0 && <p className="muted" style={{ fontSize: 13 }}>Пока пусто</p>}
+          {chats.length === 0 && <p className="muted" style={{ fontSize: 13 }}>No chats yet</p>}
           {chats.map((c) => (
             <div
               key={c.id}
               className="panel"
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") void selectChat(c.id);
+              }}
               style={{
                 background: conversationId === c.id ? "#13231f" : "#0e1626",
                 cursor: "pointer",

@@ -12,5 +12,6 @@
 | [C4-containers.ru.md](C4-containers.ru.md) | Процессы |
 | [C4-components.ru.md](C4-components.ru.md) | Компоненты пакетов |
 | [ADRs/](ADRs/) | Записи архитектурных решений |
+| [local-ai/](local-ai/) | Local AI Platform (этап 1, design) |
 
 Инженерные ADR в `docs/engineering/ADR/` по-прежнему актуальны для MCP/артефактов/истории; архитектурные ADR здесь сфокусированы на границах и выделении сервисов.

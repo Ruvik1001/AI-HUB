@@ -17,6 +17,7 @@ ROLE_ARTIFACT = "artifact"
 ROLE_INTEGRATIONS = "integrations"
 ROLE_SCHEDULER = "scheduler"
 ROLE_TOOLS = "tools"  # tool/MCP-heavy jobs; still same image until Stage-2 isolation
+ROLE_CODING = "coding"  # coding sandbox / draft-PR — may mount Docker; never on API
 
 KNOWN_ROLES = frozenset(
     {
@@ -26,6 +27,7 @@ KNOWN_ROLES = frozenset(
         ROLE_INTEGRATIONS,
         ROLE_SCHEDULER,
         ROLE_TOOLS,
+        ROLE_CODING,
     }
 )
 
@@ -75,6 +77,12 @@ ROLE_CONFIGS: dict[str, WorkerRoleConfig] = {
         enable_cron=False,
         description="Native/MCP tool execution jobs (logical tool gateway)",
     ),
+    ROLE_CODING: WorkerRoleConfig(
+        name=ROLE_CODING,
+        functions=("run_task",),
+        enable_cron=False,
+        description="Coding sandbox / github_issue_draft_pr — isolate Docker socket from API",
+    ),
 }
 
 # Optional handler-name prefixes when AIHUB_WORKER_HANDLER_PREFIX is set
@@ -83,6 +91,7 @@ ROLE_HANDLER_PREFIXES: dict[str, tuple[str, ...]] = {
     ROLE_INTEGRATIONS: ("integration.", "webhook.", "sync."),
     ROLE_AGENT: ("agent.", "chat.", "memory."),
     ROLE_TOOLS: ("mcp.", "tool.", "ssh.", "local."),
+    ROLE_CODING: ("github_", "coding.", "sandbox."),
 }
 
 
@@ -111,19 +120,33 @@ def cron_enabled(*, role: str | None = None) -> bool:
 
 
 def handler_allowed(handler: str, *, role: str | None = None) -> bool:
-    """Optional soft filter for run_task payloads — default allow when role is all/scheduler."""
+    """Return whether this worker role may execute ``handler``.
+
+    - ``all``: any handler
+    - ``scheduler``: no ``run_task`` payloads (function set excludes run_task)
+    - ``agent``: general jobs; refuses handlers owned by specialized pools
+    - specialized pools: only matching prefixes (fail closed for mismatches)
+    """
     r = resolve_role(role)
-    if r in {ROLE_ALL, ROLE_SCHEDULER, ROLE_AGENT}:
-        # agent accepts general handlers; artifact/integrations may restrict
-        if r != ROLE_AGENT:
-            return True
-        prefixes = ROLE_HANDLER_PREFIXES.get(ROLE_AGENT)
-        if not prefixes:
-            return True
-        # Agent role: allow unprefixed + agent prefixes (broad for now)
+    h = (handler or "").strip()
+    if r == ROLE_ALL:
+        return True
+    if r == ROLE_SCHEDULER:
+        return False
+    if r == ROLE_AGENT:
+        # Keep general/echo/chat on agent; route exclusive workloads to their pools.
+        if h in {"github_issue_draft_pr"} or h.startswith(("coding.", "sandbox.")):
+            return False
+        if h.startswith(("artifact.", "render.", "qa.")):
+            return False
+        if h.startswith(("integration.", "webhook.", "sync.")):
+            return False
         return True
     prefixes = ROLE_HANDLER_PREFIXES.get(r)
     if not prefixes:
         return True
-    h = handler or ""
-    return any(h.startswith(p) for p in prefixes) or not h
+    if r == ROLE_CODING:
+        return any(h.startswith(p) for p in prefixes) or h == "github_issue_draft_pr"
+    if not h:
+        return False
+    return any(h.startswith(p) for p in prefixes)

@@ -17,14 +17,17 @@ from ai_hub_integrations.webhook_security import idempotency_key_for_item
 DEFAULT_PLAN = [
     "intake",
     "normalize",
-    "triage",
+    "policy_allowlist",
+    "clarify_acceptance",
     "plan",
     "approval",
+    "checkout_pinned_sha",
     "isolated_execution",
-    "tests",
-    "pr_or_artifact",
+    "tests_gate",
+    "scans",
+    "draft_pr_publish",
     "review",
-    "merge_deploy_policy",
+    "merge_deploy_policy",  # always deny auto-merge/deploy by default
     "verification",
     "close",
 ]
@@ -83,6 +86,8 @@ async def intake_external_item(
             "issue_body": (item.body or "")[:4000],
             "base": "main",
             "body_preview": (item.body or "")[:500],
+            "acceptance_criteria": list(item.acceptance or []),
+            # Token never stored — TaskService injects at execute from connection
         }
 
     svc = TaskService(session, hub_id, user_id)

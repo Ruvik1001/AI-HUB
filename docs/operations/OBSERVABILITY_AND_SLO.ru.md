@@ -28,6 +28,7 @@ AI-HUB поставляет tracing, совместимый с OpenTelemetry, и
 | Endpoint | Значение |
 | --- | --- |
 | `GET /livez` | Процесс жив — **без** проверок зависимостей |
+| `GET /startup` (`/startupz`) | Startup — **нужна БД**; Redis информационно (K8s startupProbe) |
 | `GET /readyz` | Нужна БД; отчёт Redis + heartbeat воркера |
 | `GET /health` | Агрегированный статус + `deployment_version` |
 | `GET /metrics` | Текст Prometheus |
@@ -37,10 +38,11 @@ Liveness **не** должен дёргаться при временной де
 
 ## Метрики (RED / USE-ish)
 
-- RED: `aihub_http_requests_total`, средние задержки, исходы задач
-- Очередь: `aihub_queue_oldest_age_seconds`, `aihub_queue_depth`, retries
-- Инструменты: таймауты, gauge здоровья MCP, rate limit провайдеров
-- Артефакты: число/задержка рендера по outcome
+- RED: `aihub_http_requests_total`, `aihub_http_latency_ms_avg`, исходы задач
+- Очередь: age/depth, `aihub_worker_leases`, retries
+- Инструменты: `aihub_tool_calls_total`, таймауты, `aihub_mcp_health`, rate limits
+- Артефакты / интеграции / DB pool: см. EN doc
+- Логи: `structured_log` — JSON с trace/correlation/job/incident; redaction
 - Cost/tokens: в метриках только по **provider**; детальные rollup — через cost events
 
 ## SLI / SLO (от базовых линий — не маркетинг)
@@ -50,11 +52,12 @@ Liveness **не** должен дёргаться при временной де
 | Область | SLI | Базовая линия (сейчас) | Начальная цель SLO | Заметка по error budget |
 | --- | --- | --- | --- | --- |
 | Доступность API | Доля non-5xx на `/api/*` | Local/CI: нет устойчивых 5xx при mock LLM; prod не измерялось | **99.0%** в месяц (не 99.99%) | Повышать только после 30d prod |
-| Задержка API | p95 route_class=chat | В prod не измерялось | **Собрать 14d**, затем задать | Панель дашборда готова |
-| Завершение задач | Jobs до `completed` или terminal без dead_letter в срок | Тесты claim/lease + fault зелёные | **95%** queued завершаются или terminal за 30m | Dead-letter — успех оператора для poison |
+| Задержка API | p95 route_class=chat | Prod не измерялось; CI unit | **Собрать 14d**, затем задать (без выдуманных ms) | Исключения: health probes, admin scrapes |
+| Завершение задач | Jobs до `completed` или terminal в срок | Тесты claim/lease + fault зелёные | **95%** queued завершаются или terminal за 30m | Dead-letter — успех оператора для poison |
+| Свежесть очереди | Age старейшей queued/retry | Gauge с reconciliation | **≤ 900s** при здоровых workers | Исключать maintenance drains |
 | Выполнение MCP | Успешный invoke при grant+ready | Soft-fail с correlation; circuit breaker | **90%** при `ready` сервера | Исключать `circuit_open` / denied grants |
 | Генерация артефактов | Успех рендера (schema+QA path) | Visual QA pipeline поставлен; LO опционально | **90%** при здоровом renderer | Stub/недоступный renderer → деградация, не тихий OK |
-| Доставка интеграций | Идемпотентный accept webhook→task | Тесты dedupe зелёные | **99%** accepted или явный duplicate | Duplicate ≠ failure |
+| Доставка коннекторов | Идемпотентный accept webhook→task | Dedupe + метрика | **99%** accepted / deduped / ignored | Signature fail жжёт budget; duplicate ≠ failure |
 
 ### Как измерять
 

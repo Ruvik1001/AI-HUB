@@ -1,7 +1,60 @@
 # Golden DOCX tasks — structural constraints (GOST profile ≠ compliance claim)
+# Required archetypes: business_proposal, executive_report, research_report,
+# project_status_report, technical_documentation.
 cases:
+  - id: business_proposal
+    title: Business proposal
+    archetype: business_proposal
+    profile: proposal
+    constraints: {min_sections: 4}
+    sections:
+      - {heading: Executive summary, paragraphs: [Typed Artifact Factory with structural and optional visual QA.]}
+      - {heading: Scope, paragraphs: [DOCX PPTX PDF pipeline, golden evals, bounded repair.]}
+      - {heading: Commercial terms, paragraphs: [Fixed pilot fee; acceptance via golden structural suite.]}
+      - {heading: Risks, paragraphs: [visual_qa_ready requires LibreOffice; never silent downgrade.]}
+  - id: executive_report
+    title: Executive report
+    archetype: executive_report
+    profile: business_report
+    constraints: {min_sections: 4}
+    sections:
+      - {heading: Decision needed, paragraphs: [Approve staging LibreOffice container for visual QA.]}
+      - {heading: Outcomes, paragraphs: [Structural golden suite green; visual readiness gated.]}
+      - {heading: Options, paragraphs: [Keep beta without visual_qa=ready, or fund LO CI.]}
+      - {heading: Recommendation, paragraphs: [Fund pinned LO image before claiming client-ready visuals.]}
+  - id: research_report
+    title: Research report
+    archetype: research_report
+    profile: technical_spec
+    constraints: {min_sections: 4}
+    sections:
+      - {heading: Question, paragraphs: ["Can deterministic geometry plus advisory vision replace pixel-perfect gates"]}
+      - {heading: Method, paragraphs: ["Golden decks, stub vs real LO, heuristic vision on rasters"]}
+      - {heading: Findings, paragraphs: ["Stub PDF must emit visual_check_not_performed"]}
+      - {heading: Sources, paragraphs: ["Internal golden YAML; LibreOffice headless docs"]}
+  - id: project_status_report
+    title: Project status report
+    archetype: project_status_report
+    profile: business_report
+    constraints: {min_sections: 4}
+    sections:
+      - {heading: Status, paragraphs: [Artifact factory Prompt 08 in progress.]}
+      - {heading: Completed, paragraphs: [Typed models, renderers, structural QA, repair loop.]}
+      - {heading: Blockers, paragraphs: [Live LO CI container not always available.]}
+      - {heading: Next, paragraphs: [Pin artifact image digest; opt-in dual-provider eval.]}
+  - id: technical_documentation
+    title: Technical documentation
+    archetype: technical_documentation
+    profile: technical_spec
+    constraints: {min_sections: 4}
+    sections:
+      - {heading: Overview, paragraphs: [Content model to renderer to QA package.]}
+      - {heading: API, paragraphs: [ArtifactFactory.create formats pptx docx md html.]}
+      - {heading: QA statuses, paragraphs: [structural_pass visual_check_not_performed visual_qa_ready.]}
+      - {heading: Operations, paragraphs: [AIHUB_ARTIFACT_LIBREOFFICE and pinned container.]}
   - id: technical_report
     title: Technical report
+    archetype: technical_documentation
     profile: technical_spec
     constraints: {min_sections: 3, require_heading: true}
     sections:

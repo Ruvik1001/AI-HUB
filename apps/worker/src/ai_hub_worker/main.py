@@ -6,12 +6,22 @@ import uuid
 from typing import Any
 
 from ai_hub_core.models import Task
+
+# Register integration-owned task handlers (breaks package import cycle at architecture check)
+try:
+    from ai_hub_integrations.task_handlers import ensure_handlers_registered
+
+    ensure_handlers_registered()
+except Exception:  # noqa: BLE001
+    pass
+
 from ai_hub_tasks.concurrency import fair_pick_queued
 from ai_hub_tasks.metrics import collect_job_metrics
 from ai_hub_tasks.outbox import dispatch_outbox_to_arq
 from ai_hub_tasks.reconciliation import recover_expired_leases, scan_anomalies
 from ai_hub_tasks.service import TaskService, TaskStatus, enqueue_task_job
 from ai_hub_tasks.shutdown import SHUTDOWN
+from ai_hub_worker.roles import handler_allowed, resolve_role
 from arq import cron
 from arq.connections import RedisSettings
 from sqlalchemy import select
@@ -114,6 +124,30 @@ async def run_task(
                     "trace_id": tctx.trace_id,
                     "deployment_version": deployment_version(),
                 }
+            # Peek handler before claim — wrong pool must not burn attempts/leases.
+            peek = await session.execute(
+                select(Task).where(Task.id == tid, Task.hub_id == hub_id, Task.user_id == uid)
+            )
+            peek_task = peek.scalar_one_or_none()
+            if peek_task is not None:
+                handler_name = str((peek_task.checkpoint or {}).get("handler") or "")
+                role = resolve_role()
+                if not handler_allowed(handler_name, role=role):
+                    await session.commit()
+                    end_span(span, status="ok")
+                    reset_context(token)
+                    return {
+                        "task_id": task_id,
+                        "hub_id": hub_id,
+                        "status": "rejected_wrong_pool",
+                        "error": f"handler_not_allowed_for_role:{role}",
+                        "handler": handler_name or None,
+                        "retryable": True,
+                        "note": "task_left_queued_for_correct_pool",
+                        "trace_id": tctx.trace_id,
+                        "deployment_version": deployment_version(),
+                    }
+
             claimed = await TaskService.claim(
                 session, task_id=tid, hub_id=hub_id, user_id=uid, worker_id=worker_id
             )
@@ -274,14 +308,15 @@ async def recover_stale_tasks(ctx: dict[str, Any]) -> dict[str, Any]:
                 anomalies = await scan_anomalies(session3)
                 metrics = await collect_job_metrics(session3)
                 try:
-                    from ai_hub_core.observability.metrics import set_queue_gauges
+                    from ai_hub_core.observability.metrics import set_queue_gauges, set_worker_leases
 
+                    by_st = metrics.get("tasks_by_status") or {}
                     set_queue_gauges(
                         oldest_age_sec=float((metrics.get("queue_age_max") or 0)),
-                        depth=int((metrics.get("tasks_by_status") or {}).get("queued", 0))
-                        + int((metrics.get("tasks_by_status") or {}).get("retry", 0)),
+                        depth=int(by_st.get("queued", 0)) + int(by_st.get("retry", 0)),
                         service="worker",
                     )
+                    set_worker_leases(active=int(by_st.get("running", 0)), service="worker")
                 except Exception:  # noqa: BLE001
                     pass
 
@@ -319,7 +354,21 @@ async def recover_stale_tasks(ctx: dict[str, Any]) -> dict[str, Any]:
 
 
 async def startup(ctx: dict[str, Any]) -> None:
+    from ai_hub_core.config import get_settings
     from ai_hub_core.observability.context import deployment_version
+    from ai_hub_core.tenancy import assert_shared_topology_allowed, production_profile
+
+    settings = get_settings()
+    assert_shared_topology_allowed(settings)
+    if (
+        settings.database_url.startswith("postgresql")
+        and settings.enforce_app_db_role
+        and production_profile()
+        and os.getenv("AIHUB_SKIP_DB_ROLE_PREFLIGHT", "").lower() not in {"1", "true", "yes"}
+    ):
+        from ai_hub_core.db_preflight import assert_runtime_database_role
+
+        await assert_runtime_database_role(settings.database_url, production=True)
 
     ctx["ready"] = True
     ctx["capabilities"] = {

@@ -10,11 +10,12 @@
 
 ## Versioning
 
-- API/product pilot: `0.2.0-pilot` (capabilities API) until a real GA decision  
-- VS Code extension: `apps/vscode-extension/package.json` `version` (currently `0.5.1`)  
-- Git tags: `v0.2.0-pilot`, `vscode-v0.5.1` when cutting artifacts  
+- **Authority:** root `VERSION` (product SemVer); `pyproject.toml` uses PEP 440 map (`scripts/check_version.py`); capabilities via `ai_hub_core.version`
+- Channels: [CHANNELS.md](../releases/CHANNELS.md) (`pilot` / `rc` / `stable`)
+- VS Code extension: `apps/vscode-extension/package.json` `version` (independent)
+- Git tags: `v` + `VERSION` (e.g. `v0.2.0-pilot`)
 
-**Signing:** not yet standard. Do not claim signed releases until cosign/sigstore (or equivalent) is wired and verified.
+**Signing / provenance:** see [SUPPLY_CHAIN.md](../releases/SUPPLY_CHAIN.md). Cosign remains **UNVERIFIED** until OIDC publish PASS — do not claim signed releases.
 
 ## Cut a release
 

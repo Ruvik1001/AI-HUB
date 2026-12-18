@@ -81,17 +81,35 @@ Per-project pins live in a YAML policy (`ai_hub_skills.pinning.ProjectSkillPolic
 - deprecation replacement map
 - rollback = re-pin previous version with reason
 
+## Lifecycle
+
+Statuses: `draft → validated → reviewed → approved → deprecated/disabled` (+ `quarantined` for imports).
+
+- `POST /api/v1/skills/{id}/lifecycle` (owner/admin): **approve requires reviewed + eval evidence** (`eval_passed` / `execution_eval_passed` or `run_evals:true`).
+- First-party packages may ship as `approved` on disk; community/imported stay **quarantined** until review.
+- Package body is prompt procedure text only — **never executed as code** even when trusted.
+
+## Dependencies
+
+Manifest `dependencies: ["other-skill", "other@1.2.0"]`. Selection expands deps, rejects **cycles** and **version conflicts**, and surfaces warnings for unsafe/incompatible pins.
+
 ## Priority catalog (execution fixtures)
 
 Not a volume race — owner AI-HUB workflows with golden tasks:
 
-1. `code-review`
+1. `code-review` (+ SQL via related cases)
 2. `incident-triage-5xx`
 3. `architecture-adr`
 4. `presentation-narrative`
 5. `document-writing`
 6. `task-decomposition`
+7. `app-security-review`
+8. `debugging-rca`
+9. `meeting-prep-summary`
+10. `requirements-to-plan`
+11. `database-migrations`
 
+Admin UI: `/skills` — list versions/status, preview selection reasons, eval dashboard.  
 Sample report: `docs/skills/SAMPLE_EVALUATION_REPORT.md`.
 
 ## Authoring checklist
@@ -101,3 +119,4 @@ Sample report: `docs/skills/SAMPLE_EVALUATION_REPORT.md`.
 3. Add selection `cases.yaml` and execution `execution.yaml`.
 4. Run selection + execution suite; keep scores separate.
 5. Bump version + changelog; run regression gate before merge.
+6. Do not mark `approved` without review/eval policy.

@@ -61,6 +61,39 @@
       "title": "Tokens by provider",
       "type": "timeseries",
       "query": "sum by (provider, outcome) (rate(aihub_tokens_total[1h]))"
+    },
+    {
+      "id": "tool_calls",
+      "title": "Tool / MCP calls",
+      "type": "timeseries",
+      "query": "sum by (tool_class, outcome) (rate(aihub_tool_calls_total[10m]))",
+      "runbook": "docs/operations/runbooks/mcp-server-unhealthy.md"
+    },
+    {
+      "id": "mcp_health",
+      "title": "MCP health gauge",
+      "type": "gauge",
+      "query": "aihub_mcp_health",
+      "runbook": "docs/operations/runbooks/mcp-server-unhealthy.md"
+    },
+    {
+      "id": "worker_leases",
+      "title": "Active worker leases",
+      "type": "gauge",
+      "query": "aihub_worker_leases",
+      "runbook": "docs/operations/runbooks/stuck-jobs.md"
+    },
+    {
+      "id": "db_pool",
+      "title": "DB pool checked_out / size",
+      "type": "timeseries",
+      "query": "aihub_db_pool"
+    },
+    {
+      "id": "integration_sync",
+      "title": "Integration webhook outcomes",
+      "type": "timeseries",
+      "query": "sum by (outcome) (rate(aihub_integration_sync_total[15m]))"
     }
   ]
 }

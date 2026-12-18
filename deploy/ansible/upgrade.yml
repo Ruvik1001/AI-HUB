@@ -1,0 +1,39 @@
+---
+# Repeatable upgrade on a single-host or infra node (not HA).
+#   ansible-playbook -i inventory deploy/ansible/upgrade.yml -e hub_id=team -e aihub_image_tag=0.2.0
+- name: Upgrade AI Hub Factory instance
+  hosts: group_hubs
+  become: true
+  vars:
+    aihub_path: "{{ aihub_path | default('/opt/ai-hub') }}"
+    hub_id: "{{ hub_id | default('team') }}"
+    compose_file: "{{ compose_file | default('deploy/docker/docker-compose.prod.yml') }}"
+  tasks:
+    - name: Pull/update git to requested version
+      ansible.builtin.git:
+        repo: "{{ aihub_repo }}"
+        dest: "{{ aihub_path }}"
+        version: "{{ aihub_git_version | default('main') }}"
+        update: true
+
+    - name: Run migrate job once
+      ansible.builtin.command:
+        cmd: "./deploy/scripts/migrate.sh"
+        chdir: "{{ aihub_path }}"
+      environment:
+        HUB_INSTANCE: "{{ hub_id }}"
+        COMPOSE_FILE: "{{ aihub_path }}/{{ compose_file }}"
+
+    - name: Recreate app containers
+      ansible.builtin.command:
+        cmd: >-
+          docker compose -f {{ compose_file }} -p aihub-{{ hub_id }}
+          up -d --remove-orphans
+        chdir: "{{ aihub_path }}"
+      environment:
+        HUB_INSTANCE: "{{ hub_id }}"
+
+    - name: Healthcheck
+      ansible.builtin.command:
+        cmd: "./deploy/scripts/healthcheck.sh --instance {{ hub_id }}"
+        chdir: "{{ aihub_path }}"

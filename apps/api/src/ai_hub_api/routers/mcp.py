@@ -4,8 +4,10 @@ import uuid
 
 from ai_hub_core.models import Project, Role
 from ai_hub_mcp_manager.authz import SAFE_DENY_MESSAGE, McpAuthzContext
+from ai_hub_mcp_manager.capabilities import mcp_capability_report
 from ai_hub_mcp_manager.errors import McpInvokeDenied
 from ai_hub_mcp_manager.manager import McpManager
+from ai_hub_mcp_manager.sdk_runtime import MCP_SDK_VERSION
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,6 +16,15 @@ from ai_hub_api.deps import AuthContext, get_current_user, get_db, require_roles
 from ai_hub_api.schemas import McpGrantIn, McpInvokeIn, McpRegister, McpServerUpdate
 
 router = APIRouter(tags=["mcp"])
+
+_TRANSPORT_FEATURES = {
+    "memory": {"session_reuse": True, "auth": "fixture"},
+    "stdio": {"session_reuse": True, "auth": "sandbox_grants", "sandbox_required_in_prod": True},
+    "http": {"session_reuse": True, "auth": "egress_allowlist_ssrf", "preferred_name": "streamable_http"},
+    "streamable_http": {"session_reuse": True, "auth": "egress_allowlist_ssrf"},
+    "streamable-http": {"session_reuse": True, "auth": "egress_allowlist_ssrf"},
+    "sse": {"session_reuse": False, "auth": "egress_allowlist_ssrf", "legacy_compat_only": True},
+}
 
 
 def _authz_ctx(ctx: AuthContext, *, project_id: uuid.UUID | None = None) -> McpAuthzContext:
@@ -40,10 +51,14 @@ def _server_public(s, *, strip_secrets: bool = True) -> dict:
     if "env" in cfg and strip_secrets:
         safe_cfg["env_keys"] = list((cfg.get("env") or {}).keys()) if isinstance(cfg.get("env"), dict) else []
     lifecycle = (cfg.get("_lifecycle") or (health or {}).get("status") or getattr(s, "status", None) or "unknown")
+    transport = (s.transport or "stdio").lower()
+    transport_features = _TRANSPORT_FEATURES.get(transport, {"session_reuse": False})
     return {
         "id": str(s.id),
         "name": s.name,
         "transport": s.transport,
+        "transport_features": transport_features,
+        "sdk_version": MCP_SDK_VERSION,
         "enabled": s.enabled,
         "status": lifecycle,
         "lifecycle": lifecycle,
@@ -60,6 +75,10 @@ def _server_public(s, *, strip_secrets: bool = True) -> dict:
             "cache_hit": (health or {}).get("cache_hit"),
             "discovery_stale": bool(cfg.get("_discovery_stale")),
             "tool_count": len(tools),
+            "sdk_version": MCP_SDK_VERSION,
+            "transport_features": transport_features,
+            "session_reused": bool((health or {}).get("session_reused")),
+            "ga_claim": False,
         },
         "tool_count": len(tools),
         "config": safe_cfg,
@@ -89,6 +108,14 @@ async def _ensure_project_in_hub(
     )
     if result.scalar_one_or_none() is None:
         raise HTTPException(400, "project_not_in_hub")
+
+
+@router.get("/api/v1/mcp/capabilities")
+async def mcp_platform_capabilities(
+    _ctx: AuthContext = Depends(get_current_user),
+) -> dict:
+    """Actual transport/auth features — never reports MCP GA without E2E evidence."""
+    return mcp_capability_report()
 
 
 @router.get("/api/v1/mcp/templates")

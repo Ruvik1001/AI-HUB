@@ -2,18 +2,32 @@
 
 import { useCallback, useEffect, useState } from "react";
 import AppShell, { StatusBadge } from "../../components/AppShell";
+import { featureStatus, fetchCapabilities } from "../../lib/capabilities";
 import { api, getToken } from "../../lib/api";
 
 type Server = {
   id: string;
   name: string;
   transport: string;
+  transport_features?: {
+    session_reuse?: boolean;
+    legacy_compat_only?: boolean;
+    sandbox_required_in_prod?: boolean;
+  };
+  sdk_version?: string;
   enabled?: boolean;
   status?: string;
   protocol_version?: string | null;
   tool_count?: number;
   health?: { status?: string; latency_ms?: number; error?: string; message?: string } | null;
   config?: Record<string, unknown>;
+};
+
+type PlatformCaps = {
+  status?: string;
+  ga_claim?: boolean;
+  sdk?: { pinned?: string };
+  transports?: Record<string, { supported?: boolean; legacy_compat_only?: boolean }>;
 };
 
 type CatalogTool = {
@@ -34,20 +48,26 @@ export default function McpPage() {
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState("echo");
   const [transport, setTransport] = useState("memory");
+  const [platform, setPlatform] = useState<PlatformCaps | null>(null);
+  const [capStatus, setCapStatus] = useState("unavailable");
 
   const refresh = useCallback(async () => {
     if (!getToken()) {
       setError("Sign in from Home first");
       return;
     }
-    const [s, t, c] = await Promise.all([
+    const [s, t, c, caps, product] = await Promise.all([
       api<Server[]>("/api/v1/mcp/servers?include_disabled=true"),
       api<unknown[]>("/api/v1/mcp/templates"),
       api<{ tools: CatalogTool[] }>("/api/v1/mcp/catalog"),
+      api<PlatformCaps>("/api/v1/mcp/capabilities"),
+      fetchCapabilities().catch(() => null),
     ]);
     setServers(s);
     setTemplates(t);
     setCatalog(c.tools || []);
+    setPlatform(caps);
+    setCapStatus(featureStatus(product, "mcp"));
     setError(null);
   }, []);
 
@@ -138,12 +158,20 @@ export default function McpPage() {
     <AppShell
       title="Tools · MCP"
       subtitle="SDK v2 — discover, grant, then tools appear in Agent chat"
-      actions={<StatusBadge status="beta" />}
+      actions={<StatusBadge status={capStatus} />}
     >
       {error && <p style={{ color: "var(--danger)" }}>{error}</p>}
       <p className="muted">
         Secrets are never shown after save. Deny overrides allow. Chat only receives granted tools
         (namespaced <code>mcp.server.tool</code>).
+        {platform?.sdk?.pinned ? (
+          <>
+            {" "}
+            SDK <code>{platform.sdk.pinned}</code>
+            {platform.ga_claim ? "" : " — status beta, not MCP GA"}.
+            Transports: STDIO (sandboxed), Streamable HTTP; SSE legacy-only.
+          </>
+        ) : null}
       </p>
 
       <h2 style={{ fontSize: "1rem" }}>Add server</h2>
@@ -172,8 +200,17 @@ export default function McpPage() {
           <div key={s.id} className="panel stack">
             <strong>{s.name}</strong>
             <span className="pill">{s.transport}</span>
+            {s.transport_features?.legacy_compat_only ? (
+              <span className="pill">legacy</span>
+            ) : null}
+            {s.transport_features?.session_reuse ? (
+              <span className="muted" style={{ fontSize: 11 }}>
+                session reuse
+              </span>
+            ) : null}
             <span className="muted" style={{ fontSize: 12 }}>
               {s.status || "unknown"}
+              {s.sdk_version ? ` · sdk ${s.sdk_version}` : ""}
               {s.protocol_version ? ` · ${s.protocol_version}` : ""}
               {typeof s.tool_count === "number" ? ` · ${s.tool_count} tools` : ""}
             </span>

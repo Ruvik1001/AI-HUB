@@ -5,6 +5,9 @@ import { isBridgeBusy, markBridgeBusy, setBridgeBusyListener } from "./bridgeBus
 import { currentDeviceMeta, runLocalTool, type ChatPoster } from "./localTools";
 import { sanitizeOutboundText } from "./messages";
 
+/** Extension ↔ Hub device job protocol (bump when job payload shape changes). */
+export const BRIDGE_PROTOCOL_VERSION = 1;
+
 const POLL_IDLE_MS = 1200;
 const POLL_BUSY_MS = 400;
 const POLL_DRAIN_N = 5;
@@ -35,12 +38,40 @@ async function processOneJob(job: {
   const toolName = String(job.tool || "?");
   const toolId = String(job.id);
   const started = Date.now();
+  // Reject unknown tools (protocol allowlist)
+  const allowed = new Set([
+    "local_read",
+    "local_write",
+    "local_list",
+    "local_run",
+    "local_exec",
+    "local_ops_catalog",
+    "local_grep",
+    "local_glob",
+    "local_tree",
+    "local_apply_patch",
+    "local_staging_apply",
+    "local_staging_discard",
+    "local_staging_list",
+    "device_deliver",
+  ]);
+  if (!allowed.has(toolName)) {
+    await api("POST", `/api/v1/devices/jobs/${job.id}/result`, {
+      ok: false,
+      result: { ok: false, error: `unknown_tool:${toolName}`, protocol: BRIDGE_PROTOCOL_VERSION },
+    });
+    return;
+  }
+  const summaryOp =
+    toolName === "local_exec"
+      ? `op=${String((job.args || {}).op || "?")}`
+      : JSON.stringify(job.args || {}).slice(0, 120);
   chatRef?.post({
     type: "tool",
     id: toolId,
     name: toolName,
     state: "running",
-    summary: JSON.stringify(job.args || {}).slice(0, 120),
+    summary: summaryOp,
   });
   let result: Record<string, unknown>;
   if (job.tool === "device_deliver") {
@@ -92,7 +123,10 @@ async function pollOnce() {
   try {
     for (let n = 0; n < POLL_DRAIN_N; n++) {
       const data = await api("POST", "/api/v1/devices/jobs/poll", {
-        device: currentDeviceMeta(extensionPath),
+        device: {
+          ...currentDeviceMeta(extensionPath),
+          bridge_protocol: BRIDGE_PROTOCOL_VERSION,
+        },
       });
       const job = data?.job;
       if (!job?.id) break;
@@ -138,6 +172,9 @@ export function stopPolling() {
 
 export function bridgeHeartbeat() {
   return api("POST", "/api/v1/devices/jobs/poll", {
-    device: currentDeviceMeta(extensionPath),
+    device: {
+      ...currentDeviceMeta(extensionPath),
+      bridge_protocol: BRIDGE_PROTOCOL_VERSION,
+    },
   });
 }

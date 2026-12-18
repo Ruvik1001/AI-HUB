@@ -1,4 +1,5 @@
-:root {
+:root,
+[data-theme="dark"] {
   --bg: #0b1220;
   --panel: #121a2b;
   --line: #243047;
@@ -9,6 +10,28 @@
   --danger: #f07178;
   --font: "IBM Plex Sans", "Segoe UI", sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, monospace;
+  --focus: #7ee0d4;
+}
+[data-theme="light"] {
+  --bg: #f4f6fb;
+  --panel: #ffffff;
+  --line: #d0d7e6;
+  --text: #152033;
+  --muted: #5a6a84;
+  --accent: #0d8f82;
+  --warn: #b8860b;
+  --danger: #c23b44;
+  --focus: #0d8f82;
+}
+@media (prefers-reduced-motion: reduce),
+[data-reduced-motion="1"] {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 * { box-sizing: border-box; }
@@ -28,6 +51,29 @@ button, input, select, textarea {
   font: inherit;
   color: inherit;
 }
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 100;
+  background: var(--accent);
+  color: #04201c;
+  padding: 0.5rem 0.75rem;
+  font-weight: 700;
+}
+.skip-link:focus {
+  left: 0.5rem;
+  top: 0.5rem;
+}
+.context-bar { margin-bottom: 1rem; }
+.error-panel {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
+  margin-bottom: 1rem;
+}
 button {
   background: var(--accent);
   color: #04201c;
@@ -37,6 +83,7 @@ button {
   font-weight: 600;
   cursor: pointer;
 }
+[data-theme="light"] button { color: #fff; }
 button.secondary {
   background: transparent;
   color: var(--text);
@@ -166,4 +213,5 @@ input, select, textarea {
     border-bottom: 1px solid var(--line);
   }
   .app-nav .stack { flex-direction: row; flex-wrap: wrap; }
+  .chat-layout { grid-template-columns: 1fr !important; }
 }

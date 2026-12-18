@@ -13,9 +13,12 @@ from typing import Any
 API_AVAILABILITY_TARGET = 0.99
 JOB_SUCCESS_TARGET = 0.95
 ARTIFACT_SUCCESS_TARGET = 0.90
+INTEGRATION_DELIVERY_TARGET = 0.99
+QUEUE_FRESHNESS_TARGET_SEC = 900.0  # oldest queued age SLO (soft)
 MIN_HTTP_SAMPLES = 20
 MIN_JOB_SAMPLES = 10
 MIN_ARTIFACT_SAMPLES = 5
+MIN_INTEGRATION_SAMPLES = 10
 
 
 @dataclass(frozen=True)
@@ -116,7 +119,61 @@ def evaluate_slo_snapshot(snap: dict[str, Any] | None = None) -> list[SloCheck]:
             note="ok" if rate >= ARTIFACT_SUCCESS_TARGET else "burn",
         )
 
-    return [api, job, art]
+    integ = data.get("integration_sync") or {}
+    integ_total = _sum_counter(integ, key_pred=lambda _: True)
+    # success + deduped count as delivered; fail burns budget; ignored excluded from denom
+    integ_ok = _sum_counter(
+        integ,
+        key_pred=lambda lab: lab.get("outcome") in {"success", "deduped", "processed", "ignored"},
+    )
+    integ_fail = _sum_counter(integ, key_pred=lambda lab: lab.get("outcome") == "fail")
+    integ_measured = integ_ok + integ_fail
+    if integ_measured < MIN_INTEGRATION_SAMPLES:
+        connector = SloCheck(
+            id="connector_delivery",
+            ok=None,
+            observed=None,
+            target=INTEGRATION_DELIVERY_TARGET,
+            samples=int(integ_measured),
+            note="insufficient_data",
+        )
+    else:
+        rate = integ_ok / integ_measured
+        connector = SloCheck(
+            id="connector_delivery",
+            ok=rate >= INTEGRATION_DELIVERY_TARGET,
+            observed=rate,
+            target=INTEGRATION_DELIVERY_TARGET,
+            samples=int(integ_measured),
+            note="ok" if rate >= INTEGRATION_DELIVERY_TARGET else "burn",
+        )
+
+    # Queue freshness: gauge age vs target; samples = depth if present else 0
+    ages = data.get("queue_oldest_age_sec") or {}
+    depths = data.get("queue_depth") or {}
+    age_vals = [float(v) for v in ages.values()] if ages else []
+    depth_samples = int(sum(float(v) for v in depths.values())) if depths else 0
+    if not age_vals and depth_samples == 0:
+        queue = SloCheck(
+            id="queue_freshness",
+            ok=None,
+            observed=None,
+            target=QUEUE_FRESHNESS_TARGET_SEC,
+            samples=0,
+            note="insufficient_data",
+        )
+    else:
+        observed_age = max(age_vals) if age_vals else 0.0
+        queue = SloCheck(
+            id="queue_freshness",
+            ok=observed_age <= QUEUE_FRESHNESS_TARGET_SEC,
+            observed=observed_age,
+            target=QUEUE_FRESHNESS_TARGET_SEC,
+            samples=max(depth_samples, 1),
+            note="ok" if observed_age <= QUEUE_FRESHNESS_TARGET_SEC else "burn",
+        )
+
+    return [api, job, art, connector, queue]
 
 
 def slo_report(checks: list[SloCheck] | None = None) -> dict[str, Any]:

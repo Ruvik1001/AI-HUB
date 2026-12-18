@@ -9,6 +9,8 @@
 | Provider rate limit | [provider-rate-limit.md](runbooks/provider-rate-limit.md) |
 | Durable jobs overview | [JOBS_AND_RECOVERY.md](JOBS_AND_RECOVERY.md) |
 | Observability / SLO | [OBSERVABILITY_AND_SLO.md](OBSERVABILITY_AND_SLO.md) |
+| Capacity / load | [CAPACITY_AND_LOAD.md](CAPACITY_AND_LOAD.md) |
+| Chaos catalog | `scripts/chaos/CHAOS_CATALOG.md` |
 | Deploy / install | [DEPLOYMENT.md](DEPLOYMENT.md) |
 | Upgrade / rollback | [UPGRADE_AND_ROLLBACK.md](UPGRADE_AND_ROLLBACK.md) |
 | Migrations | [MIGRATIONS.md](MIGRATIONS.md) |

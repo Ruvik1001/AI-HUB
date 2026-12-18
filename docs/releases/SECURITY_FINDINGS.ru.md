@@ -6,16 +6,16 @@
 
 | ID | Severity | Статус | Влияние на релиз |
 |----|----------|--------|----------------|
-| SF-01 | High (Critical на shared multi-hub PG) | Open | Блокирует multi-tenant shared-DB production |
+| SF-01 | High (Critical на shared multi-hub PG) | **Closed (code)** — residual misconfig | Shared multi-tenant unsupported; dedicated hardened |
 | SF-02 | Medium | Accepted (limited beta) | Документируйте топологию; без host STDIO в prod |
-| SF-03 | Medium | Accepted | Backup/restore не проверен — блокирует internal prod |
+| SF-03 | Medium | Open (tooling; live drill NOT RUN) | Блокирует durability SLA до PASS restore |
 | SF-04 | Medium | Accepted | IDE stable signing отсутствует — только preview |
 | SF-05 | Low | Accepted | Расширение Open VSX не опубликовано |
 | SF-06 | Low | Accepted | LibreOffice visual QA не в default CI |
 | SF-07 | Medium | Mitigated in code | SSRF/rebind residual на edge — держите egress ACL |
 | SF-08 | Low | Accepted | Load/chaos NOT RUN |
 
-В unit/integration suite этой сессии **Critical exploitable authz bypass** не продемонстрирован. Cross-hub **app-layer** filters и MCP project grants имеют проходящие тесты. Открытая **P0 topology** проблема — RLS fail-open (SF-01).
+Prompt **02**: SF-01 закрыт в коде для dedicated topology. Shared multi-tenant остаётся unsupported. Открытых **P0 data-isolation** для поддерживаемого пути нет.
 
 ---
 
@@ -23,12 +23,12 @@
 
 | Поле | Значение |
 |-------|--------|
-| Severity | **High** (было Critical на shared PG) — **mitigated in code** через миграцию `0008` + `aihub_app` |
-| Доказательства | Fail-closed policy + worker/API `set_hub_rls`; runtime role NOSUPERUSER; тесты `test_rls_*` |
-| Residual | Существующие установки должны upgrade + переключить `DATABASE_URL` на `aihub_app`; superuser `aihub` всё ещё обходит при ошибочном использовании |
+| Severity | **High** — **Closed in code** (`0008`/`0009`, preflight, dedicated default) |
+| Доказательства | Fail-closed RLS; `aihub_app`; CI `test_rls_postgres`; `diagnose_db_tenancy.py` |
+| Residual | Superuser DSN на runtime всё ещё обходит RLS — preflight отказывает в production |
 | Owner | Platform data / security |
-| Deadline | Немедленно для любого shared-DB deploy |
-| Risk acceptance | Только residual misconfig risk |
+| Deadline | n/a (закрыто для supported topology) |
+| Risk acceptance | Shared multi-tenant **unsupported** |
 
 ## SF-02 — STDIO MCP на host
 
@@ -45,12 +45,12 @@
 
 | Поле | Значение |
 |-------|--------|
-| Severity | Medium (policy: **блокирует production release**) |
-| Доказательства | `deploy/scripts/backup.sh`, `restore.sh`, `restore_drill.sh` есть; **NOT RUN** в этом RC |
-| Mitigation | Запустите restore drill на staging до любого durability SLA |
+| Severity | Medium (**блокирует durability SLA**) |
+| Доказательства | Prompt 03 harness; `RESTORE_DRILL_EVIDENCE.md` = **NOT RUN** на audit host |
+| Mitigation | CI/staging restore_drill PASS до durability claims |
 | Owner | Ops |
 | Deadline | До internal production |
-| Risk acceptance | **Accepted for limited beta** (без durability SLA) |
+| Risk acceptance | Limited beta OK; backup **не** production-ready |
 
 ## SF-04 — Подпись обновлений IDE / Electron code signing
 

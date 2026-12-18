@@ -1,0 +1,43 @@
+name: Good first issue (maintainers only)
+description: Propose a verified, mentored starter task — do not use for vague ideas
+title: "[good first]: "
+labels: ["good first issue", "help wanted"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Maintainers:** only file this after you verified the task is real and scoped.
+        Reporters: use Bug or Feature templates instead.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / opportunity
+      description: Concrete user or contributor pain
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Checklist a first-time contributor can finish in one PR
+      placeholder: |
+        - [ ] …
+        - [ ] Tests / docs EN+RU if user-facing
+    validations:
+      required: true
+  - type: textarea
+    id: mentor
+    attributes:
+      label: Mentor / owner
+      description: Area from MAINTAINERS.md and who will review
+    validations:
+      required: true
+  - type: dropdown
+    id: verified
+    attributes:
+      label: Verified as real work (not aspirational)
+      options:
+        - "Yes — I reproduced / traced the code path"
+        - "No — do not file yet"
+    validations:
+      required: true

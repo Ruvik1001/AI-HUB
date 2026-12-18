@@ -32,12 +32,19 @@ validate bytes/type/size
 | Status | Значение |
 |--------|---------|
 | `structural_pass` / `structural_fail` | Model + OOXML checks |
-| `visual_pass` / `visual_fail` | Geometry (+ vision) на отрендеренных страницах |
+| `visual_pass` / `visual_fail` | Geometry (+ vision) после **реального** LibreOffice PDF |
+| `visual_check_not_performed` | LO недоступен или stub PDF — **не** тихий downgrade |
 | `render_failed` | PDF/raster failed (timeout, corrupt, ошибка LO) |
-| `qa_skipped` | Vision/LO недоступны — **не** тихий pass |
+| `qa_skipped` | Vision provider недоступен — advisory only |
 | `repair_exhausted` | Достигнут cap итераций/времени/token/cost |
 
-**Правило:** не заявляйте общий успех артефакта, если render отсутствует или visual QA пропущен без явной stub/CI policy.
+| Flag | Значение |
+|------|---------|
+| `qa.passed` | Structural OOXML OK |
+| `qa.visual_qa_ready` | Только при реальном LO + visual_pass |
+| `qa.visual_check_not_performed` | Обязателен, если visual_qa_ready=false из‑за отсутствия LO |
+
+**Правило:** не заявляйте `visual_qa=ready` без LibreOffice/pinned artifact image.
 
 ## Бюджеты repair
 

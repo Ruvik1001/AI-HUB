@@ -13,6 +13,7 @@ from ai_hub_integrations.contracts import (
     ConnectorCapability,
     ConnectorContext,
     ConnectorOp,
+    ConnectorReadiness,
     NormalizedExternalItem,
     OpResult,
 )
@@ -66,18 +67,27 @@ class GitHubConnector:
             webhook_events=("issues", "pull_request", "check_run", "push"),
             retention_days_default=90,
             notes="Create issue/PR requires Hub approval. Tokens never sent to LLM.",
+            readiness=ConnectorReadiness.BETA,
+            category="repository",
+            live_e2e="not_run",
+            mock_e2e="pass",
         )
 
-    async def authorize_url(self, *, state: str, redirect_uri: str, scopes: list[str]) -> str:
-        challenge = None
-        # PKCE optional — GitHub apps may use it when verifier stored in state
+    async def authorize_url(
+        self,
+        *,
+        state: str,
+        redirect_uri: str,
+        scopes: list[str],
+        code_challenge: str | None = None,
+    ) -> str:
         return build_authorize_url(
             AUTHZ,
             client_id=self.client_id,
             redirect_uri=redirect_uri,
             state=state,
             scopes=scopes or list(self.manifest().required_scopes),
-            code_challenge=challenge,
+            code_challenge=code_challenge,
         )
 
     async def exchange_code(

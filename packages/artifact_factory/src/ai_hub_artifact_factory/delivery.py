@@ -19,6 +19,7 @@ def deliver(
     markdown: str | None = None,
     pdf_bytes: bytes | None = None,
     media_attribution: list[dict] | None = None,
+    provenance: dict[str, Any] | None = None,
     save_bytes: SaveBytes,
 ) -> dict[str, Any]:
     primary = save_bytes(
@@ -28,7 +29,13 @@ def deliver(
         filename=filename,
         content_type=content_type,
         source="artifact_factory",
-        extra_meta={"qa": qa, "media_attribution": media_attribution or []},
+        extra_meta={
+            "qa": qa,
+            "media_attribution": media_attribution or [],
+            "provenance": provenance or {},
+            "visual_qa_ready": bool(qa.get("visual_qa_ready")),
+            "visual_check_not_performed": bool(qa.get("visual_check_not_performed")),
+        },
     )
     extras: list[dict] = []
     if markdown:
@@ -66,6 +73,18 @@ def deliver(
             source="artifact_factory_qa",
         )
     )
+    if provenance:
+        prov_name = filename.rsplit(".", 1)[0] + ".provenance.json"
+        extras.append(
+            save_bytes(
+                hub_id=hub_id,
+                user_id=user_id,
+                data=json.dumps(provenance, ensure_ascii=False, indent=2).encode("utf-8"),
+                filename=prov_name,
+                content_type="application/json",
+                source="artifact_factory_provenance",
+            )
+        )
     return {
         "ok": True,
         "file_id": primary["id"],
@@ -73,6 +92,7 @@ def deliver(
         "content_type": primary["content_type"],
         "size": primary["size"],
         "qa": qa,
+        "provenance": provenance or {},
         "companions": [
             {"file_id": e["id"], "filename": e["filename"], "content_type": e["content_type"]}
             for e in extras

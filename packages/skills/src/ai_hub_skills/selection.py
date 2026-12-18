@@ -38,6 +38,8 @@ class SelectionResult:
     reasons: list[SelectionReason]
     intents: list[str]
     rejected: list[SelectionReason] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    dependency_order: list[str] = field(default_factory=list)
 
 
 def detect_intents(message: str) -> list[str]:
@@ -76,9 +78,17 @@ def select_skills(
             return
         pkg = packages[sid]
         m = pkg.manifest
-        if m.status in {SkillStatus.DISABLED, SkillStatus.DEPRECATED, SkillStatus.DRAFT}:
+        if m.status in {
+            SkillStatus.DISABLED,
+            SkillStatus.DEPRECATED,
+            SkillStatus.DRAFT,
+            SkillStatus.QUARANTINED,
+            SkillStatus.VALIDATED,
+        }:
             if sid not in pinned_ids:
                 return
+        if getattr(m, "revoked", False):
+            return
         if mode_l not in m.allowed_modes:
             return
         rec = candidates.setdefault(sid, SelectionReason(skill_id=sid))
@@ -86,8 +96,22 @@ def select_skills(
             rec.reasons.append(reason)
         rec.score += score
 
-    # 1) Pinned always considered
+    warnings: list[str] = []
+
+    # 1) Pinned always considered — warn if incompatible / untrusted
     for sid in pinned_ids:
+        pkg = packages.get(sid)
+        if not pkg:
+            warnings.append(f"pinned_missing:{sid}")
+            continue
+        m = pkg.manifest
+        if m.status in {SkillStatus.QUARANTINED, SkillStatus.DISABLED}:
+            warnings.append(f"pinned_unsafe_status:{sid}:{m.status.value}")
+        if m.status == SkillStatus.DEPRECATED:
+            warnings.append(f"pinned_deprecated:{sid}")
+        if mode_l not in m.allowed_modes:
+            warnings.append(f"pinned_incompatible_mode:{sid}:{mode_l}")
+            continue
         add(sid, "pinned", 100.0)
 
     if not disable_auto:
@@ -176,9 +200,45 @@ def select_skills(
         if len(selected) >= limit:
             break
 
+    # Expand version-pinned dependencies; reject cycles/conflicts
+    dep_order: list[str] = []
+    if selected:
+        from ai_hub_skills.deps import resolve_dependencies
+
+        manifests = {sid: packages[sid].manifest for sid in packages}
+        root_ids = [p.manifest.id for p in selected]
+        res = resolve_dependencies(root_ids, manifests=manifests)
+        if not res.ok:
+            for err in res.errors:
+                rejected.append(SelectionReason("_deps", [err], 0.0))
+                warnings.append(err)
+            # Drop selection that pulls broken deps
+            bad = {e.split(":")[1] for e in res.errors if e.startswith("dependency_cycle:")}
+            bad |= {e.split(":")[1] for e in res.errors if e.startswith("missing_dependency:")}
+            if bad:
+                selected = [p for p in selected if p.manifest.id not in bad]
+                reasons_out = [r for r in reasons_out if r.skill_id not in bad]
+        else:
+            dep_order = res.order
+            # Prepend missing deps into selection (JIT — still under limit)
+            have = {p.manifest.id for p in selected}
+            for sid in res.order:
+                if sid in have or sid not in packages:
+                    continue
+                if len(selected) >= limit:
+                    warnings.append(f"dep_omitted_budget:{sid}")
+                    break
+                selected.insert(0, packages[sid])
+                reasons_out.insert(
+                    0, SelectionReason(sid, ["dependency_of:" + ",".join(root_ids)], 1.0)
+                )
+                have.add(sid)
+
     return SelectionResult(
         selected=selected,
         reasons=reasons_out,
         intents=intents,
         rejected=rejected,
+        warnings=warnings,
+        dependency_order=dep_order,
     )

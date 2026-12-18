@@ -14,6 +14,7 @@ class ArtifactQAStatus(str, Enum):
     STRUCTURAL_FAIL = "structural_fail"
     VISUAL_PASS = "visual_pass"
     VISUAL_FAIL = "visual_fail"
+    VISUAL_CHECK_NOT_PERFORMED = "visual_check_not_performed"
     RENDER_FAILED = "render_failed"
     QA_SKIPPED = "qa_skipped"
     REPAIR_EXHAUSTED = "repair_exhausted"
@@ -65,21 +66,32 @@ class VisualQAReport:
     sample_fixes: list[dict[str, str]] = field(default_factory=list)
 
     @property
+    def visual_qa_ready(self) -> bool:
+        """True only after real LibreOffice (or pinned container) render + visual pass.
+
+        Never true for stub PDF / missing soffice. Releases must not claim
+        ``visual_qa=ready`` unless this is True.
+        """
+        return bool(self.libreoffice_used and self.visual_pass is True and self.render_ok)
+
+    @property
+    def visual_check_not_performed(self) -> bool:
+        if ArtifactQAStatus.VISUAL_CHECK_NOT_PERFORMED.value in self.statuses:
+            return True
+        return self.visual_pass is None and not self.libreoffice_used
+
+    @property
     def passed(self) -> bool:
-        """Overall deliverable pass: structural required; visual required when render succeeded."""
-        if not self.structural_pass:
-            return False
-        if not self.render_ok:
-            return False
-        if self.visual_pass is None:
-            return False  # cannot claim success if visual QA skipped
-        return bool(self.visual_pass)
+        """Structural OOXML deliverable OK — not a visual_qa=ready claim."""
+        return bool(self.structural_pass)
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "passed": self.passed,
             "structural_pass": self.structural_pass,
             "visual_pass": self.visual_pass,
+            "visual_qa_ready": self.visual_qa_ready,
+            "visual_check_not_performed": self.visual_check_not_performed,
             "render_ok": self.render_ok,
             "statuses": list(self.statuses),
             "score": round(self.score, 3),
@@ -96,6 +108,7 @@ class VisualQAReport:
             "sample_fixes": self.sample_fixes,
             # backward-compatible aliases
             "pdf_preview_path": "memory:preview.pdf" if self.pdf_bytes_len else None,
+            "client_ready": self.visual_qa_ready,
         }
 
 

@@ -19,8 +19,9 @@ class SkillTrustLevel(str, Enum):
 
 class SkillStatus(str, Enum):
     DRAFT = "draft"
-    REVIEWED = "reviewed"
-    APPROVED = "approved"
+    VALIDATED = "validated"  # schema/trust static checks passed
+    REVIEWED = "reviewed"  # human review recorded
+    APPROVED = "approved"  # review + eval policy satisfied
     DISABLED = "disabled"
     DEPRECATED = "deprecated"
     QUARANTINED = "quarantined"
@@ -57,14 +58,20 @@ class SkillManifest(BaseModel):
     risk_level: SkillRiskLevel = SkillRiskLevel.READ_ONLY
     model_capabilities: list[str] = Field(default_factory=lambda: ["tool_calling"])
     context_budget_tokens: int = Field(default=4000, ge=200, le=32000)
-    dependencies: list[str] = Field(default_factory=list)
+    timeout_ms: int = Field(default=120_000, ge=1_000, le=600_000)
+    budget_usd: float | None = Field(default=None, ge=0)
+    dependencies: list[str] = Field(default_factory=list)  # id or id@semver
     outputs: list[str] = Field(default_factory=list)
+    input_schema: dict[str, Any] = Field(default_factory=dict)
+    output_schema: dict[str, Any] = Field(default_factory=dict)
+    supported_providers: list[str] = Field(default_factory=list)  # empty = any
     trust_level: SkillTrustLevel = SkillTrustLevel.FIRST_PARTY
     status: SkillStatus = SkillStatus.APPROVED
     license: str = "MIT"
     owner: str = "ai-hub"
     author: str = "ai-hub"
     source: str = "first_party"
+    source_uri: str | None = None
     changelog: str = ""
     compatibility: list[str] = Field(default_factory=lambda: ["ai-hub>=0.2"])
     # Permissions are declarative only — never expand runtime authz
@@ -72,6 +79,8 @@ class SkillManifest(BaseModel):
     # Progressive disclosure: section titles to prefer when budget is tight
     priority_sections: list[str] = Field(default_factory=list)
     content_hash: str | None = None
+    signature: str | None = None  # optional package signature metadata (not auto-trusted)
+    revoked: bool = False
 
     @field_validator("id")
     @classmethod
@@ -79,6 +88,14 @@ class SkillManifest(BaseModel):
         s = (v or "").strip().lower().replace(" ", "-")
         if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,127}", s):
             raise ValueError("id must be slug [a-z0-9_-]")
+        return s
+
+    @field_validator("version")
+    @classmethod
+    def _semverish(cls, v: str) -> str:
+        s = (v or "0.1.0").strip()
+        if not re.fullmatch(r"\d+\.\d+\.\d+([.-][a-zA-Z0-9.-]+)?", s):
+            raise ValueError("version must be semver-like MAJOR.MINOR.PATCH")
         return s
 
     @field_validator("allowed_modes")
@@ -104,8 +121,15 @@ class SkillManifest(BaseModel):
             "allowed_modes": self.allowed_modes,
             "intents": self.intents,
             "required_tools": self.required_tools,
+            "dependencies": self.dependencies,
+            "supported_providers": self.supported_providers,
+            "timeout_ms": self.timeout_ms,
             "license": self.license,
             "owner": self.owner,
+            "author": self.author,
+            "content_hash": self.content_hash,
+            "revoked": self.revoked,
+            "changelog": (self.changelog or "")[:500],
         }
 
 

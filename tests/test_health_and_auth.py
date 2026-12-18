@@ -12,6 +12,7 @@ os.environ["DATABASE_URL"] = "sqlite+aiosqlite://"
 os.environ["JWT_SECRET"] = "test-secret-at-least-32-bytes-long!!"
 os.environ["HUB_ID"] = "test"
 os.environ["HUB_MODE"] = "shared"
+os.environ["AIHUB_ALLOW_SHARED_MULTI_TENANT"] = "1"
 
 import ai_hub_core.db as db_mod
 from ai_hub_core.db import Base

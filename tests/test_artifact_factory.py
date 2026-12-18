@@ -53,7 +53,14 @@ def test_render_pptx_zip_and_qa():
     )
     assert out["ok"]
     assert out["bytes"][:2] == b"PK"
-    assert out["qa"]["passed"] is True
+    assert out["qa"]["structural_pass"] is True
+    assert out["qa"]["passed"] is True  # structural alias
+    # Without real LO: never claim visual_qa_ready; must surface not_performed
+    if not out["qa"].get("libreoffice_used"):
+        assert out["qa"]["visual_qa_ready"] is False
+        assert out["qa"]["visual_check_not_performed"] is True
+        assert "visual_check_not_performed" in out["qa"]["statuses"]
+    assert out.get("package") and out.get("provenance")
     report = run_qa(kind="pptx", model=None, data=out["bytes"])
     assert not any(i.code == "bad_zip" for i in report.issues)
 
@@ -149,10 +156,11 @@ def test_libreoffice_optional():
 
 
 def test_visual_qa_honest_when_libreoffice_unavailable():
-    """Without soffice and without stub PDF: do not claim visual_pass=True."""
+    """Without soffice: visual_check_not_performed; never visual_qa_ready."""
     import shutil
 
     from ai_hub_artifact_factory.qa.engine import run_full_qa
+    from ai_hub_artifact_factory.qa.schema import ArtifactQAStatus
     from ai_hub_artifact_factory.renderers import render_pptx
 
     if shutil.which("soffice") or shutil.which("libreoffice"):
@@ -174,5 +182,117 @@ def test_visual_qa_honest_when_libreoffice_unavailable():
     )
     assert report.visual_pass is not True
     assert report.libreoffice_used is False
-    assert report.passed is False  # overall deliverable cannot claim pass without visual
+    assert report.visual_qa_ready is False
+    assert report.visual_check_not_performed is True
+    assert ArtifactQAStatus.VISUAL_CHECK_NOT_PERFORMED.value in report.statuses
+    assert report.structural_pass is True  # OOXML still OK
+    assert report.passed is True  # structural alias — not a visual_qa=ready claim
     assert pdf is None or report.render_ok is False
+
+
+def test_required_archetypes_present():
+    from ai_hub_artifact_factory.golden import required_archetypes_covered
+
+    ok, missing = required_archetypes_covered()
+    assert ok, f"missing archetypes: {missing}"
+
+
+def test_cyrillic_and_long_text_docx():
+    fac = ArtifactFactory(repair=False)
+    long_para = ("Длинный абзац с кириллицей. " * 40).strip()
+    out = fac.create(
+        format="docx",
+        title="Отчёт",
+        sections=[
+            {"heading": "Введение", "paragraphs": [long_para]},
+            {
+                "heading": "Таблица",
+                "paragraphs": ["См. данные."],
+                "blocks": [
+                    {
+                        "kind": "table",
+                        "rows": [["A", "B"], ["1", "2"], ["3", "4"]],
+                        "caption": "Demo table",
+                    }
+                ],
+            },
+        ],
+        profile="business_report",
+    )
+    assert out["ok"]
+    assert out["bytes"][:2] == b"PK"
+    assert out["qa"]["structural_pass"] is True
+    assert out["qa"]["visual_check_not_performed"] or out["qa"]["libreoffice_used"]
+
+
+def test_missing_image_does_not_claim_visual_ready():
+    slides = [
+        {
+            "layout": "image",
+            "title": "Photo",
+            "image": {"url": "https://example.invalid/missing.png", "alt": "x"},
+        }
+    ]
+    out = ArtifactFactory(repair=False).create(format="pptx", title="Img", slides=slides)
+    assert out["ok"]
+    assert out["qa"]["visual_qa_ready"] is False
+    assert out["qa"]["visual_check_not_performed"] or out["qa"]["libreoffice_used"]
+
+
+def test_bounded_repair_caps_iterations():
+    from ai_hub_artifact_factory.qa.repair import RepairBudget, run_bounded_repair
+    from ai_hub_artifact_factory.qa.schema import VisualQAIssue, VisualQAReport
+
+    doc = DeckDocument.model_validate(
+        {
+            "title": "Dense",
+            "slides": [
+                {
+                    "layout": "bullets",
+                    "title": "Too many",
+                    "bullets": [f"Point {i}" for i in range(8)],
+                }
+            ],
+        }
+    )
+    calls = {"n": 0}
+
+    def evaluate(m):
+        calls["n"] += 1
+        data = b"PK\x03\x04fake"
+        report = VisualQAReport(
+            structural_pass=False,
+            visual_pass=None,
+            render_ok=False,
+            statuses=["structural_fail", "visual_check_not_performed"],
+            issues=[
+                VisualQAIssue(
+                    "excessive_text_density",
+                    "error",
+                    "dense",
+                    issue_type="geometry",
+                    page=1,
+                    suggested_fix="split",
+                )
+            ],
+        )
+        return data, report
+
+    loop = run_bounded_repair(
+        kind="pptx",
+        model=doc,
+        budget=RepairBudget(max_iterations=2),
+        evaluate=evaluate,
+    )
+    assert loop.iterations <= 2
+    assert calls["n"] <= 3
+    assert loop.stop_reason in {"iteration_cap", "no_fixes", "converged", "structural_pass", "ok"} or loop.stop_reason
+
+
+def test_capability_never_claims_visual_ready_without_lo(monkeypatch):
+    from ai_hub_artifact_factory import capabilities as cap
+
+    monkeypatch.setattr(cap, "soffice_binary", lambda: None)
+    rep = cap.artifact_capability_report()
+    assert rep["visual_qa"] == "not_ready"
+    assert rep["visual_qa_ready_claim_allowed"] is False

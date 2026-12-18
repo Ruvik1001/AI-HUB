@@ -6,13 +6,18 @@ Thanks for helping improve AI Hub Factory.
 
 1. Python 3.12+ with [uv](https://github.com/astral-sh/uv)
 2. Node.js 20+
-3. Docker Compose
+3. Docker Compose  
+   Optional: [Dev Container](.devcontainer/)
 
 ```bash
 uv sync
-uv run pytest
+./scripts/dev_check.sh    # or scripts/dev_check.ps1 on Windows
+# Equivalent pieces:
+uv run pytest -q -m "not postgres and not libreoffice"
 cd apps/web && npm install && npm run lint
 ```
+
+Ownership map: [MAINTAINERS.md](MAINTAINERS.md). Community policies: [docs/community/](docs/community/).
 
 ## Branches
 

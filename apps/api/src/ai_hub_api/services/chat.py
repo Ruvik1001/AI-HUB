@@ -87,8 +87,12 @@ async def chat(
         )
     ledger = UsageLedger(session, ctx.hub_id)
     guard = BudgetGuard(ledger, hub.budgets)
+    # Reserve estimate up-front to prevent concurrent overspend races
+    _estimate_usd = float(getattr(hub.budgets, "daily_usd", 5.0)) * 0.02
+    _estimate_usd = max(0.01, min(_estimate_usd, 0.5))
+    reservation = None
     try:
-        await guard.check(ctx.user.id)
+        reservation = await guard.reserve_for_request(ctx.user.id, estimate_usd=_estimate_usd)
     except BudgetExceeded as exc:
         raise HTTPException(402, str(exc)) from exc
 
@@ -1163,6 +1167,11 @@ async def chat(
             result = _merge_pass(result, result2)
     except (RequestAborted, asyncio.CancelledError):
         HUB_CONTROL.finish(active.id)
+        if reservation is not None:
+            from ai_hub_llm.reservation import release as release_reservation
+
+            release_reservation(reservation.id)
+            reservation = None
         await conv_svc.add_message(
             conv.id,
             role="assistant",
@@ -1247,6 +1256,10 @@ async def chat(
         conversation_id=conv.id,
         agent_id=agent_id,
     )
+    if reservation is not None:
+        from ai_hub_llm.reservation import commit as commit_reservation
+
+        commit_reservation(reservation.id)
     await session.commit()
     sug_mode, sug_reason = suggest_session_mode(
         body.message or "",

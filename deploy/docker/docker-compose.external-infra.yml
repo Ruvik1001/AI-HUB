@@ -1,0 +1,37 @@
+# Overlay for operator-managed PostgreSQL + Redis (no local postgres/redis containers).
+#
+#   export EXTERNAL_DATABASE_URL='postgresql+asyncpg://aihub_app:...@db.example:5432/aihub?ssl=require'
+#   export EXTERNAL_DATABASE_URL_ADMIN='postgresql+asyncpg://aihub:...@db.example:5432/aihub?ssl=require'
+#   export EXTERNAL_REDIS_URL='rediss://:pass@redis.example:6379/0'
+#   docker compose -f docker-compose.prod.yml -f docker-compose.external-infra.yml \
+#     --env-file ../../deploy/.env -p aihub-$HUB_INSTANCE up -d migrate api worker
+#
+# Do NOT start postgres/redis from the base file when using this overlay
+# (scale=0 or omit those services). Prefer:
+#   docker compose ... up -d migrate api worker web
+# Object storage: mount S3-compatible volume or set HUB_FILES_DIR to a shared FS — no fake MinIO required.
+name: aihub-external
+
+services:
+  migrate:
+    environment:
+      DATABASE_URL: ${EXTERNAL_DATABASE_URL_ADMIN:-${EXTERNAL_DATABASE_URL:?set EXTERNAL_DATABASE_URL}}
+    # External DB — no compose dependency on local postgres
+    depends_on: {}
+
+  api:
+    environment:
+      DATABASE_URL: ${EXTERNAL_DATABASE_URL_APP:-${EXTERNAL_DATABASE_URL:?set EXTERNAL_DATABASE_URL}}
+      DATABASE_URL_ADMIN: ${EXTERNAL_DATABASE_URL_ADMIN:-${EXTERNAL_DATABASE_URL}}
+      REDIS_URL: ${EXTERNAL_REDIS_URL:?set EXTERNAL_REDIS_URL}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    environment:
+      DATABASE_URL: ${EXTERNAL_DATABASE_URL_APP:-${EXTERNAL_DATABASE_URL}}
+      REDIS_URL: ${EXTERNAL_REDIS_URL}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully

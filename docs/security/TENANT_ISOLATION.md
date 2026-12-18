@@ -1,30 +1,83 @@
 # Tenant / hub isolation
 
-## Model
+## Scope glossary
 
-- Each row of tenant-owned tables carries `hub_id`.
-- PostgreSQL **FORCE ROW LEVEL SECURITY** with policy `hub_isolation`.
-- Policy is **fail-closed** (migration `0008`): missing/empty `app.hub_id` matches **no** rows.
-- GUC `app.hub_id` is set transaction-locally via `set_config(..., is_local=true)` from trusted JWT/`HUB_ID` on the server — never from client-supplied body fields alone.
+| Term | Meaning in AI-HUB |
+|------|-------------------|
+| **Installation** | One deploy (compose/k8s) and, **recommended**, one dedicated Postgres database |
+| **Hub** (`hub_id`) | Primary tenancy boundary on rows + GUC `app.hub_id` |
+| **Tenant** | Synonym of hub |
+| **Organization** | Reserved; **not** an RLS key — never accept `org_id` from clients as tenancy |
+| **Project** | Hub-scoped resource; grants require exact `project_id` (no hub-wide escalate) |
+| **User** | Subject inside a hub (`users` row + JWT `sub`) |
 
-## App DB role
+Code reference: `ai_hub_core.tenancy.SCOPE_GLOSSARY`.
+
+## Authorization context (server-derived)
+
+1. Process `Settings.hub_id` / `HUB_ID` is authoritative for dedicated installs.
+2. Access JWT must carry the same `hub_id`; mismatch → 401.
+3. `AuthContext.hub_id` and RLS GUC are set from **settings**, never from request body.
+4. Role comes from the **database user row**, not JWT custom claims.
+5. Reject top-level body fields `hub_id` / `tenant_id` / `org_id` on sensitive writes (`reject_client_tenancy_fields`).
+
+## PostgreSQL RLS
+
+- Tenant-owned tables: `ai_hub_core.rls.RLS_HUB_TABLES` (migrations `0008`, `0009`).
+- **FORCE ROW LEVEL SECURITY** on each.
+- Policy `hub_isolation` is **fail-closed**: empty/missing `app.hub_id` → **zero rows**; inserts for other hubs fail `WITH CHECK`.
+- GUC set with `set_config(..., is_local=true)` so pooled connections do not leak hub after commit/rollback.
+
+## Roles
 
 | Role | Purpose |
 |------|---------|
-| `aihub` | Bootstrap / migrate (superuser in default images — **bypasses RLS**) |
-| `aihub_app` | API + worker runtime (`NOSUPERUSER`, `NOBYPASSRLS`) |
+| `aihub` | Bootstrap / migrate only (superuser in default images — **bypasses RLS**) |
+| `aihub_app` | API + worker (`NOSUPERUSER`, `NOBYPASSRLS`, **no CREATE** on `public`) |
 
-Compose `DATABASE_URL` must use **`aihub_app`**. Migrate uses `DATABASE_URL_ADMIN` / `aihub`.
+`DATABASE_URL` for app traffic **must** use `aihub_app`. DDL uses `DATABASE_URL_ADMIN`.
 
-## Workers
+Production startup runs DB preflight (`ai_hub_core.db_preflight`) and refuses wrong role unless `AIHUB_SKIP_DB_ROLE_PREFLIGHT=1` (break-glass only).
 
-`run_task` and `recover_stale_tasks` call `set_hub_rls` before queries. Reconciliation iterates `AIHUB_RECONCILE_HUBS` or `HUB_ID` (no cross-hub superuser sweep).
+## Topology
 
-## Single-tenant self-hosted
+| Mode | Status |
+|------|--------|
+| `HUB_MODE=dedicated` + dedicated DB | **Supported / recommended** |
+| `HUB_MODE=shared` multi-hub one DB | **Unsupported** for commercial deploy; refused unless `AIHUB_ALLOW_SHARED_MULTI_TENANT=1` (lab gates only) |
 
-Use `HUB_MODE=dedicated` and one `HUB_ID`. RLS still applies (defense in depth). Dedicated DB per hub remains recommended for multi-hub fleets.
+Prod/scale compose defaults to `dedicated`.
+
+## Workers / background
+
+`run_task` and `recover_stale_tasks` call `set_hub_rls` per hub. Reconciliation uses `AIHUB_RECONCILE_HUBS` or `HUB_ID` — no cross-hub superuser sweep.
+
+## Project grants (MCP)
+
+Project-scoped grants deny when `project_id` context is missing; they do not escalate to hub-wide. Revoke is re-checked immediately before side effect (`pre_side_effect`). See `docs/security/MCP_AUTHORIZATION.md`.
+
+## Diagnostics
+
+```bash
+DATABASE_URL=postgresql+asyncpg://aihub_app:…@host/db \
+  uv run python scripts/diagnose_db_tenancy.py
+```
+
+Output is JSON without passwords. Exit `2` on errors.
 
 ## Tests
 
-- Static: `tests/test_rls_fail_closed_policy.py`
-- Live Postgres: `tests/test_rls_postgres.py` (`pytest -m postgres`)
+| Suite | Counts as RLS evidence? |
+|-------|-------------------------|
+| `tests/test_rls_fail_closed_policy.py`, `test_tenancy_unit.py` | Static / unit only |
+| `tests/test_rls_postgres.py` (`pytest -m postgres`) on real Postgres | **Yes** — required in CI |
+| SQLite unit tests | **No** |
+
+## Rollout existing installs
+
+1. `alembic upgrade head` (through `0009`) as migrate role.
+2. `./deploy/scripts/ensure_app_db_role.sh`
+3. Point API/worker `DATABASE_URL` at `aihub_app`.
+4. Set `HUB_MODE=dedicated`, `AIHUB_AUTO_MIGRATE=0` in production.
+5. Run `diagnose_db_tenancy.py` — must be `ok: true`.
+6. Rollback of policies to fail-open is **not** provided (0009 downgrade is intentional no-op).

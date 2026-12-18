@@ -41,12 +41,21 @@ class ConnectorOp(str, Enum):
     HEALTH = "health"
 
 
+class ConnectorReadiness(str, Enum):
+    """Honest category readiness — do not claim ready without E2E evidence."""
+
+    READY = "ready"  # real E2E path proven (may still be mock+fixture)
+    BETA = "beta"  # vertical works under mock; live optional/partial
+    EXPERIMENTAL = "experimental"  # mock-only or incomplete live
+    NOT_SHIPPED = "not_shipped"
+
+
 @dataclass(frozen=True)
 class CapabilityManifest:
     provider_id: str
     version: str
     display_name: str
-    auth_type: str  # oauth2 | pat | mock
+    auth_type: str  # oauth2 | pat | mock | channel
     oauth_authorize_url: str | None
     oauth_token_url: str | None
     oauth_revoke_url: str | None
@@ -58,6 +67,10 @@ class CapabilityManifest:
     webhook_events: tuple[str, ...] = ()
     retention_days_default: int = 90
     notes: str = ""
+    readiness: ConnectorReadiness = ConnectorReadiness.BETA
+    category: str = "other"  # repository | tracker | calendar | meeting | notify
+    live_e2e: str = "not_run"  # pass | not_run | n_a
+    mock_e2e: str = "pass"  # pass | partial | fail | n_a
 
 
 @dataclass
@@ -105,7 +118,14 @@ class NormalizedExternalItem:
 class Connector(Protocol):
     def manifest(self) -> CapabilityManifest: ...
 
-    async def authorize_url(self, *, state: str, redirect_uri: str, scopes: list[str]) -> str: ...
+    async def authorize_url(
+        self,
+        *,
+        state: str,
+        redirect_uri: str,
+        scopes: list[str],
+        code_challenge: str | None = None,
+    ) -> str: ...
 
     async def exchange_code(
         self, *, code: str, redirect_uri: str, code_verifier: str | None = None

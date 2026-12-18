@@ -78,7 +78,7 @@ services:
       DATABASE_URL_ADMIN: postgresql+asyncpg://aihub:${POSTGRES_PASSWORD}@postgres:5432/aihub
       REDIS_URL: redis://redis:6379/0
       HUB_ID: ${HUB_ID:-team}
-      HUB_MODE: shared
+      HUB_MODE: dedicated
       HUB_CONFIG_PATH: /instance/hub.yaml
       AIHUB_EXECUTION_PROFILE: production
       AIHUB_AUTO_MIGRATE: "0"

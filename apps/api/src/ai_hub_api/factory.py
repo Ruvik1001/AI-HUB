@@ -15,11 +15,34 @@ from sqlalchemy import select
 
 async def lifespan(app: FastAPI):
     settings = get_settings()
+    from ai_hub_core.tenancy import assert_shared_topology_allowed, production_profile
+
+    try:
+        from ai_hub_integrations.task_handlers import ensure_handlers_registered
+
+        ensure_handlers_registered()
+    except Exception:  # noqa: BLE001
+        pass
+
+    assert_shared_topology_allowed(settings)
+
     try:
         engine = get_engine()
     except RuntimeError:
         init_db(settings)
         engine = get_engine()
+
+    # Production: refuse wrong DATABASE_URL role before serving traffic
+    if (
+        settings.database_url.startswith("postgresql")
+        and settings.enforce_app_db_role
+        and production_profile()
+        and os.getenv("AIHUB_SKIP_DB_ROLE_PREFLIGHT", "").lower() not in {"1", "true", "yes"}
+    ):
+        from ai_hub_core.db_preflight import assert_runtime_database_role
+
+        await assert_runtime_database_role(settings.database_url, production=True)
+
     # Alembic is authoritative for Postgres. Production: run migrate job once
     # (AIHUB_AUTO_MIGRATE=0) so multiple API replicas never race destructive DDL.
     schema_mode = os.getenv("AIHUB_SCHEMA_MODE", "alembic").lower()
@@ -90,7 +113,9 @@ async def lifespan(app: FastAPI):
 
 
 def create_app() -> FastAPI:
-    application = FastAPI(title="AI Hub Factory API", version="0.1.0", lifespan=lifespan)
+    from ai_hub_core.version import product_version
+
+    application = FastAPI(title="AI Hub Factory API", version=product_version(), lifespan=lifespan)
     settings0 = get_settings()
     from pathlib import Path
 
@@ -161,4 +186,10 @@ def create_app() -> FastAPI:
         product,
     ):
         application.include_router(mod.router)
+
+    # Stage 8: device.inference.chat — models stay on workstation Runtime
+    from ai_hub_agents.device_gateway.handlers import handle_device_inference_chat
+    from ai_hub_tasks.handlers import register_handler
+
+    register_handler("device.inference.chat", handle_device_inference_chat)
     return application

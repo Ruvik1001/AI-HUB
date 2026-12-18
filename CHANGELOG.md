@@ -6,6 +6,11 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- Community / OSS readiness (Prompt 22): `docs/community/*`, `MAINTAINERS.md`, CoC RU, good-first-issue template, `.devcontainer/`, `scripts/dev_check.*`, ADR index
+- Hub↔IDE contract + E2E honesty (Prompt 21): `docs/contracts/HUB_IDE_CONTRACT.json`, capabilities `contract` block
+
 ### Security
 
 - PostgreSQL RLS **fail-closed** (Alembic `0008`); runtime DB role `aihub_app` (NOSUPERUSER/NOBYPASSRLS); API/worker set `app.hub_id` per transaction; CI RLS suite

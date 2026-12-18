@@ -1,7 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
-import AppShell from "../../components/AppShell";
+import AppShell, { StatusBadge } from "../../components/AppShell";
+import { ErrorPanel } from "../../components/ui";
+import { featureStatus, fetchCapabilities, Capabilities } from "../../lib/capabilities";
 import { api, getToken } from "../../lib/api";
 
 export default function SettingsPage() {
@@ -15,6 +18,7 @@ export default function SettingsPage() {
   const [error, setError] = useState("");
   const [operatorOn, setOperatorOn] = useState(false);
   const [health, setHealth] = useState<Record<string, unknown> | null>(null);
+  const [caps, setCaps] = useState<Capabilities | null>(null);
 
   useEffect(() => {
     if (!getToken()) {
@@ -30,6 +34,9 @@ export default function SettingsPage() {
     fetch("/health")
       .then((r) => r.json())
       .then(setHealth)
+      .catch(() => null);
+    fetchCapabilities()
+      .then(setCaps)
       .catch(() => null);
   }, []);
 
@@ -97,9 +104,35 @@ export default function SettingsPage() {
   }
 
   return (
-    <AppShell title="Settings" subtitle={me ? `${me.email} · ${me.role}` : "Workspace controls"}>
-      {error && <p style={{ color: "var(--danger)" }}>{error}</p>}
+    <AppShell
+      title="Settings"
+      subtitle={me ? `${me.email} · ${me.role}` : "Workspace controls"}
+      actions={<StatusBadge status={featureStatus(caps, "operator")} />}
+    >
+      {error && <ErrorPanel error={error} />}
       <div className="grid-cards">
+        <div className="panel stack">
+          <strong>Security & access</strong>
+          <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+            Users/roles: invite below (admin). Sessions: JWT in browser localStorage (sign out clears).
+            API tokens / data retention / export-delete UIs are <strong>not shipped</strong> — use API/docs; do not claim ready.
+          </p>
+          <ul className="muted" style={{ margin: 0, paddingLeft: "1.1rem", fontSize: 13 }}>
+            <li>
+              MCP grants → <Link href="/mcp">Tools</Link>
+            </li>
+            <li>
+              Sandbox profile → capability{" "}
+              <StatusBadge status={featureStatus(caps, "sandbox")} />
+            </li>
+            <li>
+              Audit: server-side write_audit; no web audit browser yet
+            </li>
+            <li>
+              Budgets → <Link href="/usage">Usage</Link> (hard stops are server-enforced)
+            </li>
+          </ul>
+        </div>
         <div className="panel stack">
           <strong>Hub health</strong>
           <pre style={{ margin: 0, fontSize: 12, whiteSpace: "pre-wrap", fontFamily: "var(--mono)" }}>

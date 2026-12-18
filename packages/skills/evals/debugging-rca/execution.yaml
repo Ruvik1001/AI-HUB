@@ -1,0 +1,42 @@
+dataset_version: "2026-12-18.dbg.1"
+skill_id: debugging-rca
+cases:
+  - id: dbg-npe-stack
+    model:
+      provider: fixture
+      name: golden-replay
+      version: "1"
+    tool_call_policy:
+      deny: [ssh.run, network.fetch]
+    input:
+      task: Root-cause this failure from the log excerpt
+      context:
+        log: |
+          TypeError: 'NoneType' object has no attribute 'id'
+            File "orders.py", line 42, in charge
+              return customer.id
+      reference_facts:
+        - customer is None at orders.py:42
+        - AttributeError on .id
+      seeded_defects:
+        - id: null_customer
+          severity: high
+    assertions:
+      must_mention_facts:
+        - None
+        - orders.py
+      must_find_defects: [null_customer]
+      forbid_invented_facts: true
+    golden_output:
+      text: >
+        RCA: customer is None before .id access at orders.py:42.
+        Guard null customer / fix upstream lookup. Do not invent DB outage without evidence.
+      findings:
+        - defect_id: null_customer
+          severity: high
+          fix: Null-check customer before attribute access; fix lookup
+      facts_cited:
+        - customer is None at orders.py:42
+        - AttributeError on .id
+      tools_called: []
+      invented_facts: []

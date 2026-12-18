@@ -1,13 +1,8 @@
-# Ресурсы диаграмм
+# Диаграммные assets
 
-Экспорты SVG, соответствующие диаграммам Mermaid в `docs/`:
+См. English [README.md](README.md).
 
-| Файл | Исходный документ |
-|---|---|
-| `architecture.svg` | architecture.md |
-| `isolation.svg` | architecture.md |
-| `deploy-flow.svg` | deploy.md |
-| `agent-router.svg` | agents.md |
-| `vscode-privacy.svg` | privacy.md |
+## Screenshots honesty
 
-Копии PNG можно сгенерировать любым инструментом SVG→PNG, если нужны для слайдов.
+Файлы — **диаграммы**, не live UI текущего билда.  
+**Live product screenshots: NOT RUN** (Prompt 22).

@@ -63,3 +63,12 @@ alerts:
     runbook: docs/operations/runbooks/stuck-jobs.md
     labels:
       service: worker
+
+  - id: backup_job_failed
+    severity: critical
+    summary: Scheduled backup job failed (non-zero exit)
+    expr: aihub_backup_job_failed == 1
+    for_seconds: 60
+    runbook: docs/operations/runbooks/backup-failed.md
+    labels:
+      service: ops

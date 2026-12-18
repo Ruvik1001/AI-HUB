@@ -28,6 +28,7 @@ Metric labels are an allowlist (`service`, `route_class`, `method`, `status_clas
 | Endpoint | Meaning |
 | --- | --- |
 | `GET /livez` | Process up — **no** dependency checks |
+| `GET /startup` (`/startupz`) | Startup — **DB required**; Redis informational (K8s startupProbe) |
 | `GET /readyz` | DB required; Redis + worker heartbeat reported |
 | `GET /health` | Aggregated status + `deployment_version` |
 | `GET /metrics` | Prometheus text |
@@ -37,11 +38,14 @@ Liveness must **not** flap on temporary LLM/MCP degradation.
 
 ## Metrics (RED / USE-ish)
 
-- RED: `aihub_http_requests_total`, latency averages, job outcomes
-- Queue: `aihub_queue_oldest_age_seconds`, `aihub_queue_depth`, retries
-- Tools: timeouts, MCP health gauges, provider rate limits
+- RED: `aihub_http_requests_total`, `aihub_http_latency_ms_avg`, job outcomes
+- Queue: `aihub_queue_oldest_age_seconds`, `aihub_queue_depth`, `aihub_worker_leases`, retries
+- Tools: `aihub_tool_calls_total`, timeouts, `aihub_mcp_health`, provider rate limits
 - Artifacts: render count/latency by outcome
+- Integrations: `aihub_integration_sync_total` (success|deduped|fail|ignored)
+- DB: `aihub_db_pool` (checked_out / size)
 - Cost/tokens: by **provider** only on metrics; detailed rollups via cost events
+- Logs: `ai_hub_core.observability.logging.structured_log` — JSON with trace/correlation/job/incident IDs; redacted attrs
 
 ## SLI / SLO (baseline-driven — not marketing)
 
@@ -50,11 +54,12 @@ Baselines from current CI + unit/integration posture (2026-12-18). Targets are *
 | Area | SLI | Baseline (today) | Initial SLO target | Error budget note |
 | --- | --- | --- | --- | --- |
 | API availability | Non-5xx ratio on `/api/*` | Local/CI: no sustained 5xx under mock LLM; production unmeasured | **99.0%** monthly (not 99.99%) | Raise only after 30d prod data |
-| API latency | p95 route_class=chat | Unmeasured in prod | **Collect 14d** then set | Dashboard panel ready |
-| Job completion | Jobs reaching `completed` or terminal without dead_letter within deadline | Claim/lease + fault tests green | **95%** of queued jobs finish or terminal within 30m | Dead-letter is operator success for poison |
+| API latency | p95 route_class=chat | Unmeasured in prod; CI unit only | **Collect 14d** then set (no invented ms) | Exclusions: health probes, authenticated admin scrapes |
+| Job completion / task completion | Jobs reaching `completed` or terminal within deadline | Claim/lease + fault tests green | **95%** of queued jobs finish or terminal within 30m | Dead-letter is operator success for poison |
+| Queue freshness | Oldest queued/retry age | Gauge wired from worker reconciliation | **≤ 900s** when workers healthy | Exclude planned drains / maintenance windows |
 | MCP execution | Successful invoke when grant+ready | Soft-fail with correlation; circuit breaker | **90%** when server `ready` | Exclude `circuit_open` / denied grants |
 | Artifact generation | Render success (schema+QA path) | Visual QA pipeline shipped; LO optional | **90%** when renderer healthy | Stub/unavailable renderer → degrade not silent OK |
-| Integration delivery | Webhook→task idempotent accept | Dedupe tests green | **99%** accepted or explicit duplicate | Duplicate ≠ failure |
+| Connector delivery | Webhook→task idempotent accept | Dedupe tests green; metric wired | **99%** accepted, deduped, or ignored | Signature fail burns; duplicate ≠ failure |
 
 ### How to measure
 
@@ -68,6 +73,8 @@ Baselines from current CI + unit/integration posture (2026-12-18). Targets are *
 - Rules: `ops/observability/alerts.yaml` (each has `runbook`)
 - Dashboard: `ops/observability/dashboard.json`
 - Dedup / severity routing / maintenance: `ai_hub_core.observability.alerts.AlertManager`
+- Capacity / load harnesses: [CAPACITY_AND_LOAD.md](CAPACITY_AND_LOAD.md)
+- Chaos catalog (unrun = NOT RUN): `scripts/chaos/CHAOS_CATALOG.md`
 
 ## Errors
 

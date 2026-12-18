@@ -21,7 +21,17 @@ from ai_hub_core.observability.context import (
 )
 from ai_hub_core.observability.cost import CostEvent, recent_cost_events, record_cost
 from ai_hub_core.observability.errors import sanitize_error
-from ai_hub_core.observability.metrics import FORBIDDEN_LABEL_KEYS, METRICS, record_http, record_job
+from ai_hub_core.observability.logging import structured_log
+from ai_hub_core.observability.metrics import (
+    FORBIDDEN_LABEL_KEYS,
+    METRICS,
+    record_artifact,
+    record_http,
+    record_integration_sync,
+    record_job,
+    record_tool,
+    set_mcp_health,
+)
 from ai_hub_core.observability.sanitize import sanitize_attributes, scrub_text
 from ai_hub_core.observability.tracing import clear_spans_for_tests, recent_spans, span_scope
 
@@ -82,9 +92,41 @@ def test_metrics_forbid_tenant_labels():
     text = METRICS.prometheus_text()
     assert "tenant_id" not in text
     assert "aihub_http_requests_total" in text
+    assert "aihub_http_latency_ms_avg" in text
     for key in FORBIDDEN_LABEL_KEYS:
         assert f"{key}=" not in text
     record_job(handler="echo", outcome="success", latency_ms=5, retries=1)
+    record_tool(tool_class="mcp", outcome="success")
+    record_artifact(outcome="success", latency_ms=3)
+    record_integration_sync(outcome="deduped", provider="github")
+    set_mcp_health(healthy=True)
+    text2 = METRICS.prometheus_text()
+    assert "aihub_tool_calls_total" in text2
+    assert "aihub_artifact_renders_total" in text2
+    assert "aihub_integration_sync_total" in text2
+    assert "aihub_mcp_health" in text2
+
+
+def test_structured_json_log_redacts_secrets():
+    ctx = TraceContext(tenant_id="hub", job_id="job-1", actor_type="user", service="api")
+    token = attach_context(ctx)
+    try:
+        payload = structured_log(
+            "info",
+            "Bearer sk-secret happened",
+            event="test_event",
+            incident_id="inc-9",
+            api_key="sk-leak",
+            prompt="do not log",
+        )
+        assert payload["trace_id"] == ctx.trace_id
+        assert payload["job_id"] == "job-1"
+        assert payload["incident_id"] == "inc-9"
+        assert "sk-secret" not in payload["msg"]
+        assert payload["attrs"]["api_key"] == "[REDACTED]"
+        assert payload["attrs"]["prompt"] == "[REDACTED]"
+    finally:
+        reset_context(token)
 
 
 def test_slo_insufficient_data_and_burn():
@@ -199,6 +241,10 @@ async def test_health_metrics_http():
         live = await ac.get("/livez")
         assert live.status_code == 200
         assert live.json().get("deployment_version")
+        startup = await ac.get("/startup")
+        assert startup.status_code == 200
+        assert startup.json().get("status") == "ok"
+        assert "db" in startup.json().get("checks", {})
         health = await ac.get("/health")
         assert health.status_code == 200
         assert health.headers.get("x-trace-id") or health.headers.get("X-Trace-Id")
@@ -212,6 +258,9 @@ async def test_health_metrics_http():
         assert "slo" in body
         assert "checks" in body["slo"]
         assert "burning" in body["slo"]
+        ids = {c["id"] for c in body["slo"]["checks"]}
+        assert "connector_delivery" in ids
+        assert "queue_freshness" in ids
     await eng.dispose()
     db_mod._engine = None
     db_mod._session_factory = None

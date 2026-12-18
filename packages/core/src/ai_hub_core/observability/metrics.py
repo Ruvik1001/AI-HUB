@@ -92,6 +92,12 @@ class MetricsRegistry:
         self.tokens = _Counter()  # labeled by provider + direction in outcome? use provider
         self.queue_oldest_age_sec = _Gauge()
         self.queue_depth = _Gauge()
+        self.worker_leases = _Gauge()
+        self.db_pool = _Gauge()
+        self.integration_sync = _Counter()
+        self.inference_total = _Counter()  # local vs cloud routing outcomes
+        self.inference_fallback = _Counter()
+        self.device_connection = _Gauge()  # device gateway online/offline
         self.started_at = time.time()
 
     def snapshot(self) -> dict[str, Any]:
@@ -103,16 +109,30 @@ class MetricsRegistry:
                     for k in self.http_latency_ms.count
                 },
                 "jobs_total": dict(self.jobs_total.values),
+                "jobs_latency_ms_avg": {
+                    k: (self.jobs_latency_ms.total[k] / self.jobs_latency_ms.count[k])
+                    for k in self.jobs_latency_ms.count
+                },
                 "job_retries": dict(self.job_retries.values),
                 "tool_calls": dict(self.tool_calls.values),
                 "tool_timeouts": dict(self.tool_timeouts.values),
                 "provider_rate_limits": dict(self.provider_rate_limits.values),
                 "artifact_renders": dict(self.artifact_renders.values),
+                "artifact_latency_ms_avg": {
+                    k: (self.artifact_latency_ms.total[k] / self.artifact_latency_ms.count[k])
+                    for k in self.artifact_latency_ms.count
+                },
                 "cost_usd": dict(self.cost_usd.values),
                 "tokens": dict(self.tokens.values),
                 "queue_oldest_age_sec": dict(self.queue_oldest_age_sec.values),
                 "queue_depth": dict(self.queue_depth.values),
+                "worker_leases": dict(self.worker_leases.values),
+                "db_pool": dict(self.db_pool.values),
                 "mcp_health": dict(self.mcp_health.values),
+                "integration_sync": dict(self.integration_sync.values),
+                "inference_total": dict(self.inference_total.values),
+                "inference_fallback": dict(self.inference_fallback.values),
+                "device_connection": dict(self.device_connection.values),
                 "uptime_sec": time.time() - self.started_at,
             }
 
@@ -129,16 +149,24 @@ class MetricsRegistry:
 
         for key, val in snap["http_requests"].items():
             lines.append(f"aihub_http_requests_total{_fmt_labels(key)} {val}")
+        for key, val in snap["http_latency_ms_avg"].items():
+            lines.append(f"aihub_http_latency_ms_avg{_fmt_labels(key)} {val}")
         for key, val in snap["jobs_total"].items():
             lines.append(f"aihub_jobs_total{_fmt_labels(key)} {val}")
+        for key, val in snap["jobs_latency_ms_avg"].items():
+            lines.append(f"aihub_jobs_latency_ms_avg{_fmt_labels(key)} {val}")
         for key, val in snap["job_retries"].items():
             lines.append(f"aihub_job_retries_total{_fmt_labels(key)} {val}")
+        for key, val in snap["tool_calls"].items():
+            lines.append(f"aihub_tool_calls_total{_fmt_labels(key)} {val}")
         for key, val in snap["tool_timeouts"].items():
             lines.append(f"aihub_tool_timeouts_total{_fmt_labels(key)} {val}")
         for key, val in snap["provider_rate_limits"].items():
             lines.append(f"aihub_provider_rate_limits_total{_fmt_labels(key)} {val}")
         for key, val in snap["artifact_renders"].items():
             lines.append(f"aihub_artifact_renders_total{_fmt_labels(key)} {val}")
+        for key, val in snap["artifact_latency_ms_avg"].items():
+            lines.append(f"aihub_artifact_latency_ms_avg{_fmt_labels(key)} {val}")
         for key, val in snap["cost_usd"].items():
             lines.append(f"aihub_cost_usd_total{_fmt_labels(key)} {val}")
         for key, val in snap["tokens"].items():
@@ -147,6 +175,20 @@ class MetricsRegistry:
             lines.append(f"aihub_queue_oldest_age_seconds{_fmt_labels(key)} {val}")
         for key, val in snap["queue_depth"].items():
             lines.append(f"aihub_queue_depth{_fmt_labels(key)} {val}")
+        for key, val in snap["worker_leases"].items():
+            lines.append(f"aihub_worker_leases{_fmt_labels(key)} {val}")
+        for key, val in snap["db_pool"].items():
+            lines.append(f"aihub_db_pool{_fmt_labels(key)} {val}")
+        for key, val in snap["mcp_health"].items():
+            lines.append(f"aihub_mcp_health{_fmt_labels(key)} {val}")
+        for key, val in snap["integration_sync"].items():
+            lines.append(f"aihub_integration_sync_total{_fmt_labels(key)} {val}")
+        for key, val in snap["inference_total"].items():
+            lines.append(f"aihub_inference_total{_fmt_labels(key)} {val}")
+        for key, val in snap["inference_fallback"].items():
+            lines.append(f"aihub_inference_fallback_total{_fmt_labels(key)} {val}")
+        for key, val in snap["device_connection"].items():
+            lines.append(f"aihub_device_connection{_fmt_labels(key)} {val}")
         lines.append(f"aihub_process_uptime_seconds {snap['uptime_sec']}")
         return "\n".join(lines) + "\n"
 
@@ -211,3 +253,55 @@ def set_queue_gauges(*, oldest_age_sec: float, depth: int, service: str = "worke
     with METRICS._lock:
         METRICS.queue_oldest_age_sec.set({"service": service}, float(oldest_age_sec))
         METRICS.queue_depth.set({"service": service}, float(depth))
+
+
+def set_worker_leases(*, active: int, service: str = "worker") -> None:
+    with METRICS._lock:
+        METRICS.worker_leases.set({"service": service}, float(active))
+
+
+def set_db_pool(*, checked_out: int, size: int, service: str = "api") -> None:
+    """Pool gauges — outcome encodes size vs checked_out (no high-card labels)."""
+    with METRICS._lock:
+        METRICS.db_pool.set({"service": service, "outcome": "checked_out"}, float(checked_out))
+        METRICS.db_pool.set({"service": service, "outcome": "size"}, float(size))
+
+
+def set_mcp_health(*, healthy: bool, service: str = "mcp") -> None:
+    """1 = healthy/ready, 0 = unhealthy. Never label by server_id."""
+    with METRICS._lock:
+        METRICS.mcp_health.set({"service": service}, 1.0 if healthy else 0.0)
+
+
+def record_integration_sync(*, outcome: str, provider: str | None = None) -> None:
+    """Webhook/sync outcomes: success|deduped|fail|ignored — provider allowlisted class only."""
+    labels = {"outcome": outcome, "tool_class": "integration"}
+    if provider:
+        labels["provider"] = provider[:64]
+    with METRICS._lock:
+        METRICS.integration_sync.inc(labels)
+
+
+def record_inference(
+    *,
+    executor: str,
+    outcome: str,
+    fallback_used: bool = False,
+    provider: str | None = None,
+) -> None:
+    """Local/cloud inference counters — executor is device|colocated_local|cloud|mock."""
+    route = "local" if executor in {"device", "colocated_local"} else "cloud"
+    if executor == "mock":
+        route = "mock"
+    labels = {"service": "llm", "outcome": outcome, "route_class": route}
+    if provider:
+        labels["provider"] = provider[:64]
+    with METRICS._lock:
+        METRICS.inference_total.inc(labels)
+        if fallback_used:
+            METRICS.inference_fallback.inc({"service": "llm", "outcome": outcome, "route_class": route})
+
+
+def set_device_connection(*, online: bool, service: str = "device_gateway") -> None:
+    with METRICS._lock:
+        METRICS.device_connection.set({"service": service}, 1.0 if online else 0.0)

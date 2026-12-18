@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import uuid
 
+from ai_hub_agents.device_gateway.gateway import get_gateway
 from ai_hub_agents.local_jobs import claim_next, complete, device_info, device_online, heartbeat
 from ai_hub_core.audit import write_audit
 from ai_hub_privacy.redaction import is_path_allowed, preview_context, redact_secrets
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_hub_api.deps import AuthContext, get_current_user, get_db
@@ -14,7 +16,26 @@ from ai_hub_api.schemas import (
     DeviceSessionCreate,
 )
 
-router = APIRouter(tags=['devices', 'bridge'])
+router = APIRouter(tags=["devices", "bridge"])
+_bearer = HTTPBearer(auto_error=False)
+
+
+def _device_from_auth(
+    credentials: HTTPAuthorizationCredentials | None,
+    x_device_token: str | None,
+):
+    raw = None
+    if x_device_token:
+        raw = x_device_token.strip()
+    elif credentials is not None:
+        raw = credentials.credentials
+    if not raw:
+        raise HTTPException(status_code=401, detail="device_token_required")
+    try:
+        return get_gateway().authenticate_device(raw)
+    except PermissionError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+
 
 @router.post("/api/v1/devices/sessions")
 async def create_device_session(
@@ -43,6 +64,266 @@ async def create_device_session(
     )
     await session.commit()
     return {"session_id": str(ds.id), "device_token": raw}
+
+
+# ---- Stage 8: Local Runtime Device Gateway (outbound) ----
+
+
+@router.post("/api/v1/devices/pair/start")
+async def pair_start(
+    body: dict | None = None,
+    ctx: AuthContext = Depends(get_current_user),
+) -> dict:
+    body = body or {}
+    offer = get_gateway().start_pairing(
+        hub_id=ctx.hub_id,
+        user_id=str(ctx.user.id),
+        device_name_hint=str(body.get("device_name") or ""),
+    )
+    return {"pairing": offer}
+
+
+@router.post("/api/v1/devices/pair/complete")
+async def pair_complete(body: dict) -> dict:
+    """Runtime completes pairing with short-lived code (no user JWT required)."""
+    code = str(body.get("code") or "").strip()
+    if not code:
+        raise HTTPException(400, "code_required")
+    try:
+        return get_gateway().complete_pairing(
+            code=code,
+            device_name=str(body.get("device_name") or "local-runtime"),
+            runtime_version=str(body.get("runtime_version") or "0.1.0"),
+            capabilities=body.get("capabilities") if isinstance(body.get("capabilities"), dict) else {},
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.get("/api/v1/devices/mine")
+async def devices_mine(ctx: AuthContext = Depends(get_current_user)) -> dict:
+    return {"devices": get_gateway().list_devices(hub_id=ctx.hub_id, user_id=str(ctx.user.id))}
+
+
+@router.post("/api/v1/devices/{device_id}/revoke")
+async def devices_revoke(
+    device_id: str,
+    ctx: AuthContext = Depends(get_current_user),
+) -> dict:
+    try:
+        return {"device": get_gateway().revoke(device_id, hub_id=ctx.hub_id, user_id=str(ctx.user.id))}
+    except (KeyError, PermissionError) as exc:
+        raise HTTPException(404 if isinstance(exc, KeyError) else 403, str(exc)) from exc
+
+
+@router.post("/api/v1/devices/{device_id}/rotate")
+async def devices_rotate(
+    device_id: str,
+    ctx: AuthContext = Depends(get_current_user),
+) -> dict:
+    try:
+        return get_gateway().rotate(device_id, hub_id=ctx.hub_id, user_id=str(ctx.user.id))
+    except (KeyError, PermissionError) as exc:
+        raise HTTPException(404 if isinstance(exc, KeyError) else 403, str(exc)) from exc
+
+
+@router.patch("/api/v1/devices/{device_id}/policy")
+async def devices_policy(
+    device_id: str,
+    body: dict,
+    ctx: AuthContext = Depends(get_current_user),
+) -> dict:
+    try:
+        return {
+            "device": get_gateway().set_policy(
+                device_id, hub_id=ctx.hub_id, user_id=str(ctx.user.id), policy=body
+            )
+        }
+    except (KeyError, PermissionError) as exc:
+        raise HTTPException(404 if isinstance(exc, KeyError) else 403, str(exc)) from exc
+
+
+@router.post("/api/v1/devices/{device_id}/disable")
+async def devices_disable(
+    device_id: str,
+    body: dict | None = None,
+    ctx: AuthContext = Depends(get_current_user),
+) -> dict:
+    disabled = True if body is None else bool(body.get("disabled", True))
+    try:
+        return {
+            "device": get_gateway().set_disabled(
+                device_id, hub_id=ctx.hub_id, user_id=str(ctx.user.id), disabled=disabled
+            )
+        }
+    except (KeyError, PermissionError) as exc:
+        raise HTTPException(404 if isinstance(exc, KeyError) else 403, str(exc)) from exc
+
+
+@router.post("/api/v1/devices/runtime/heartbeat")
+async def runtime_heartbeat(
+    body: dict | None = None,
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
+    x_device_token: str | None = Header(default=None, alias="X-Device-Token"),
+) -> dict:
+    body = body or {}
+    device = _device_from_auth(credentials, x_device_token)
+    try:
+        snap = get_gateway().heartbeat(
+            device,
+            load=body.get("load") if isinstance(body.get("load"), dict) else None,
+            capabilities=body.get("capabilities") if isinstance(body.get("capabilities"), dict) else None,
+            runtime_version=body.get("runtime_version"),
+            nonce=body.get("nonce"),
+        )
+    except PermissionError as exc:
+        raise HTTPException(429 if "rate" in str(exc) else 401, str(exc)) from exc
+    return {"device": snap, "ok": True}
+
+
+@router.post("/api/v1/devices/jobs/claim")
+async def devices_jobs_claim(
+    body: dict | None = None,
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
+    x_device_token: str | None = Header(default=None, alias="X-Device-Token"),
+) -> dict:
+    """Local Runtime outbound claim for device.inference.* (not VS Code local_* tools)."""
+    body = body or {}
+    device = _device_from_auth(credentials, x_device_token)
+    gw = get_gateway()
+    try:
+        gw.heartbeat(
+            device,
+            load=body.get("load") if isinstance(body.get("load"), dict) else None,
+            capabilities=body.get("capabilities") if isinstance(body.get("capabilities"), dict) else None,
+            runtime_version=body.get("runtime_version"),
+            nonce=body.get("nonce"),
+        )
+    except PermissionError as exc:
+        raise HTTPException(429 if "rate" in str(exc) else 401, str(exc)) from exc
+    offer = gw.claim(device)
+    if not offer:
+        return {"job": None, "lease": None, "device_id": device.device_id}
+    return {"job": offer, "device_id": device.device_id}
+
+
+@router.post("/api/v1/devices/jobs/lease/{lease_id}/accept")
+async def devices_lease_accept(
+    lease_id: str,
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
+    x_device_token: str | None = Header(default=None, alias="X-Device-Token"),
+) -> dict:
+    device = _device_from_auth(credentials, x_device_token)
+    try:
+        lease = get_gateway().accept_lease(device, lease_id)
+    except (KeyError, PermissionError, ValueError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"lease": lease.to_dict()}
+
+
+@router.post("/api/v1/devices/jobs/lease/{lease_id}/reject")
+async def devices_lease_reject(
+    lease_id: str,
+    body: dict | None = None,
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
+    x_device_token: str | None = Header(default=None, alias="X-Device-Token"),
+) -> dict:
+    device = _device_from_auth(credentials, x_device_token)
+    try:
+        lease = get_gateway().reject_lease(
+            device, lease_id, reason=str((body or {}).get("reason") or "rejected")
+        )
+    except (KeyError, PermissionError, ValueError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"lease": lease.to_dict()}
+
+
+@router.post("/api/v1/devices/jobs/lease/{lease_id}/heartbeat")
+async def devices_lease_heartbeat(
+    lease_id: str,
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
+    x_device_token: str | None = Header(default=None, alias="X-Device-Token"),
+) -> dict:
+    device = _device_from_auth(credentials, x_device_token)
+    try:
+        lease = get_gateway().lease_heartbeat(device, lease_id)
+    except (KeyError, PermissionError, ValueError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"lease": lease.to_dict()}
+
+
+@router.post("/api/v1/devices/jobs/lease/{lease_id}/result")
+async def devices_lease_result(
+    lease_id: str,
+    body: dict,
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
+    x_device_token: str | None = Header(default=None, alias="X-Device-Token"),
+) -> dict:
+    device = _device_from_auth(credentials, x_device_token)
+    idem = str(body.get("idempotency_key") or "").strip()
+    if not idem:
+        raise HTTPException(400, "idempotency_key_required")
+    result = body.get("result") if isinstance(body.get("result"), dict) else body
+    try:
+        envelope = get_gateway().submit_result(
+            device,
+            lease_id=lease_id,
+            result=result if isinstance(result, dict) else {"content": str(result)},
+            fencing_token=int(body.get("fencing_token") or 0),
+            idempotency_key=idem,
+        )
+    except (KeyError, PermissionError, ValueError) as exc:
+        code = 403 if isinstance(exc, PermissionError) else 400
+        raise HTTPException(code, str(exc)) from exc
+    return envelope
+
+
+@router.post("/api/v1/devices/inference/enqueue")
+async def devices_inference_enqueue(
+    body: dict,
+    ctx: AuthContext = Depends(get_current_user),
+) -> dict:
+    """Hub-side enqueue — always scoped to authenticated user (no cross-user assign)."""
+    # Never allow assigning to another user's device via body.user_id
+    return get_gateway().enqueue_inference(
+        hub_id=ctx.hub_id,
+        user_id=str(ctx.user.id),
+        payload=dict(body.get("inference") or body),
+        project_id=body.get("project_id"),
+        task_type=body.get("task_type"),
+        required_ram_mb=int(body.get("required_ram_mb") or 0),
+        required_vram_mb=int(body.get("required_vram_mb") or 0),
+        idempotency_key=body.get("idempotency_key"),
+        preferred_device_id=body.get("preferred_device_id"),
+    )
+
+
+@router.post("/api/v1/devices/jobs/{job_id}/cancel")
+async def devices_job_cancel(
+    job_id: str,
+    ctx: AuthContext = Depends(get_current_user),
+) -> dict:
+    ok = get_gateway().cancel(job_id, hub_id=ctx.hub_id, user_id=str(ctx.user.id))
+    if not ok:
+        raise HTTPException(404, "job_not_found")
+    return {"ok": True, "job_id": job_id, "cancelled": True}
+
+
+@router.get("/api/v1/devices/jobs/{job_id}")
+async def devices_job_get(
+    job_id: str,
+    ctx: AuthContext = Depends(get_current_user),
+) -> dict:
+    done = get_gateway().completed(job_id)
+    if not done:
+        raise HTTPException(404, "job_not_found_or_pending")
+    if done.get("user_id") and done["user_id"] != str(ctx.user.id):
+        raise HTTPException(403, "forbidden")
+    # completed envelope may not include user_id — check via gateway job store ownership on enqueue
+    return done
+
+
+# ---- Existing VS Code bridge (unchanged contract) ----
 
 
 @router.post("/api/v1/devices/jobs/poll")
@@ -92,6 +373,7 @@ async def devices_status(ctx: AuthContext = Depends(get_current_user)) -> dict:
         "online": device_online(uid),
         "user_id": uid,
         "device": device_info(uid),
+        "runtime_devices": get_gateway().list_devices(hub_id=ctx.hub_id, user_id=uid),
     }
 
 
@@ -144,4 +426,3 @@ async def bridge_preview(
     )
     await session.commit()
     return preview
-

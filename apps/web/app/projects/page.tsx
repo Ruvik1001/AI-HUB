@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import AppShell, { StatusBadge } from "../../components/AppShell";
+import { featureStatus, fetchCapabilities } from "../../lib/capabilities";
 import { api, getToken } from "../../lib/api";
 
 type Project = {
@@ -19,9 +20,15 @@ export default function ProjectsPage() {
   const [gitUrl, setGitUrl] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState("");
+  const [capStatus, setCapStatus] = useState("unavailable");
 
   async function refresh() {
-    setItems(await api<Project[]>("/api/v1/projects"));
+    const [items, caps] = await Promise.all([
+      api<Project[]>("/api/v1/projects"),
+      fetchCapabilities().catch(() => null),
+    ]);
+    setItems(items);
+    setCapStatus(featureStatus(caps, "projects"));
   }
 
   useEffect(() => {
@@ -72,7 +79,7 @@ export default function ProjectsPage() {
     <AppShell
       title="Projects"
       subtitle="Remote Git (allowlisted hosts) · Indexer is BETA"
-      actions={<StatusBadge status="beta" />}
+      actions={<StatusBadge status={capStatus} />}
     >
       {error && <p style={{ color: "var(--danger)" }}>{error}</p>}
       {note && <p className="muted">{note}</p>}

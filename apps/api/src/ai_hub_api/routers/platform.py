@@ -3,8 +3,10 @@ from __future__ import annotations
 from typing import Any
 
 from ai_hub_agents.sandbox import policy_from_env
-from ai_hub_llm.providers import list_providers
-from fastapi import APIRouter, Depends, Response
+from ai_hub_core.config import Settings, get_settings
+from ai_hub_llm.providers import list_providers_status
+from ai_hub_llm.router import ModelRouter
+from fastapi import APIRouter, Depends, Query, Response
 
 from ai_hub_api.deps import AuthContext, get_current_user
 
@@ -14,8 +16,39 @@ _METRICS: dict[str, int] = {"http_requests": 0}
 
 
 @router.get("/api/v1/providers")
-async def providers(_ctx: AuthContext = Depends(get_current_user)) -> list[dict]:
-    return list_providers()
+async def providers(
+    _ctx: AuthContext = Depends(get_current_user),
+    include_unconfigured: bool = Query(True),
+) -> list[dict]:
+    """Per-provider actual support/configuration — never reveals API keys."""
+    return list_providers_status(include_unconfigured=include_unconfigured)
+
+
+@router.get("/api/v1/llm/routing/plan")
+async def llm_routing_plan(
+    _ctx: AuthContext = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+    session_mode: str = Query("ask"),
+    tier: str | None = Query(None),
+    tools: bool = Query(False),
+    vision: bool = Query(False),
+    prefer_local: bool = Query(False),
+) -> dict:
+    """Inspectable routing decision (no network call)."""
+    req: list[str] = []
+    if tools:
+        req.append("tools")
+    if vision:
+        req.append("vision")
+    if prefer_local:
+        req.append("privacy_local")
+    router = ModelRouter(settings)
+    return router.plan_routing(
+        session_mode=session_mode,
+        tier=tier,
+        required_capabilities=req or None,
+        prefer_local=prefer_local,
+    )
 
 
 @router.get("/api/v1/sandbox/policy")

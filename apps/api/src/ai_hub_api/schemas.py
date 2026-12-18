@@ -180,6 +180,11 @@ class TaskCreate(BaseModel):
     handler: str = "echo"
     payload: dict[str, Any] | None = None
     idempotency_key: str | None = None
+    project_id: uuid.UUID | None = None
+    kind: str | None = None
+    correlation_id: str | None = None
+    requested_capabilities: list[str] | None = None
+    max_attempts: int | None = None
 
 
 class McpRegister(BaseModel):

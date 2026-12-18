@@ -8,7 +8,7 @@ import uuid
 
 from ai_hub_core.models import Role
 from ai_hub_integrations.connection_service import ConnectionService
-from ai_hub_integrations.registry import list_connectors
+from ai_hub_integrations.registry import catalog_with_gaps, list_connectors
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -44,9 +44,12 @@ class ConsentIn(BaseModel):
 @router.get("/api/v1/integrations/connectors")
 async def connectors_catalog(
     ctx: AuthContext = Depends(get_current_user),
-) -> list[dict]:
+    full: bool = Query(False, description="Include not_shipped gaps + policy"),
+) -> list[dict] | dict:
     _ = ctx
     mock = os.getenv("AIHUB_INTEGRATIONS_MOCK", "").lower() in {"1", "true", "yes"}
+    if full:
+        return catalog_with_gaps(mock=mock or None)
     return list_connectors(mock=mock or None)
 
 
@@ -105,6 +108,22 @@ async def revoke_connection(
     svc = ConnectionService(session, ctx.hub_id, ctx.user.id)
     try:
         out = await svc.revoke(connection_id)
+        await session.commit()
+        return out
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@router.post("/api/v1/integrations/connections/{connection_id}/diagnostics")
+async def connection_diagnostics(
+    connection_id: uuid.UUID,
+    ctx: AuthContext = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> dict:
+    """Health + permission test + sync cursors — never returns tokens."""
+    svc = ConnectionService(session, ctx.hub_id, ctx.user.id)
+    try:
+        out = await svc.diagnostics(connection_id)
         await session.commit()
         return out
     except ValueError as exc:

@@ -67,7 +67,7 @@ Status labels: `implemented` | `partial` | `experimental` | `stub/unimplemented`
 |------------|--------|----------|
 | OpenAI-compatible chat + tool rounds | **implemented** | `packages/llm/.../router.py` |
 | Provider chain (RouterAI / QCode / compatible base URLs) | **partial** | env-driven httpx; **no `litellm` package installed** (`import litellm` → False) |
-| Provider circuit catalog | **partial** | `providers.py` not fully driving chat chain |
+| Provider circuit catalog | **implemented** | `list_providers_status` + circuit drives chain; Anthropic native not claimed |
 | Tool markup recovery | **implemented** | `tool_parse.py` |
 | Streaming chat API | **stub / not GA** | product capabilities; sync `POST /api/v1/chat` only |
 
@@ -87,10 +87,10 @@ Status labels: `implemented` | `partial` | `experimental` | `stub/unimplemented`
 | Official MCP Python SDK | **implemented** | `mcp>=2.3,<3` in `mcp_manager`; `sdk_runtime.py` |
 | Templates / register / grants / discover / invoke | **implemented** | `manager.py`, `routers/mcp.py` |
 | Memory fixture transport | **implemented** | `fixtures.echo_server`; E2E `tests/test_mcp_chat_loop.py` |
-| STDIO (allowlisted) | **partial** | `enabled_runtime` + `stdio_policy`; per-call Client (no pool yet) |
-| Streamable HTTP / SSE | **partial** | SDK path + SSRF policy; OAuth UI not done |
+| STDIO (allowlisted) | **partial** | sandbox fail-closed + session pool; live container E2E NOT RUN |
+| Streamable HTTP / SSE | **partial** | Streamable HTTP + SSRF; SSE legacy one-shot; OAuth UI not done |
 | MCP tools in chat LLM `tools` array | **implemented** | `chat.py` merges granted `ToolSpec.to_openai()` |
-| Long-lived session pool / worker sandbox | **partial / next** | reconnect-on-each-call; no Docker sandbox yet |
+| Long-lived session pool / worker sandbox | **implemented (beta)** | owner-task pool; Docker adapter unit-tested; dind NOT RUN |
 | Web Tools admin | **partial** | discover/grant/enable/delete + catalog |
 | Agent `mcp_grants` YAML field | **stub** | still unused; Hub grants DB is SoT |
 
@@ -101,10 +101,12 @@ Status labels: `implemented` | `partial` | `experimental` | `stub/unimplemented`
 | Skill packages (`manifest.yaml` + `SKILL.md`) | **implemented** | `skills_catalog/first_party/` + overlays |
 | Keyword + intent selection (no per-turn LLM) | **implemented** | `selection.py`; limit ≤8, not hard-capped at 3 |
 | Progressive bind + applied_skills reasons | **implemented** | `chat.py` + `progressive.py` |
-| Trust / lifecycle / aliases / presets | **implemented** | `trust.py`, `presets.yaml`, `LEGACY_ALIASES` |
+| Trust / lifecycle / aliases / presets | **implemented** | `trust.py`, `lifecycle.py` (approve needs eval), quarantine |
+| Dep cycles / version pins | **implemented** | `deps.py` + selection warnings |
+| Supply-chain size/hash/revoke | **implemented** | import validate; no package code exec |
 | skills_list / skills_apply tools | **implemented** | advisory text only; no authz expansion |
 | SkillManifest validation at load | **implemented** | loader + permissions + trust gates |
-| Eval fixtures + dashboard API | **implemented** | `evals/`, `GET /api/v1/skills/evals/dashboard` |
+| Eval fixtures + dashboard API | **implemented** | selection+execution suites; `/skills` UI; live chat E2E NOT RUN |
 | Agents catalog + route_agent | **implemented** | `agents/catalog.py` |
 | Phase plan orchestration | **implemented** | `phase_plan.py` + chat branch |
 | Builtin agent `skills=[agent_id]` | **partial** | often no matching skill file |
@@ -143,7 +145,7 @@ Status labels: `implemented` | `partial` | `experimental` | `stub/unimplemented`
 | Device job poll `local_*` | **implemented** | `devices.py`, `local_jobs.py`, extension |
 | VS Code chat UI | **improved (0.5.1)** | Markdown+CSP; tool cards; agent select; no tokens in DOM; unit+CSS fixtures |
 | Pending edits | **partial** | write-then-review; accept keeps disk |
-| local-bridge serve-stdio | **stub** | CLI banner only |
+| local-bridge serve-stdio | **implemented (FS)** | versioned JSON protocol; no shell/MCP claim |
 | Web shell | **partial** | Next pages; chat ~597 lines; secrets test stub |
 
 ### 3.9 Deploy / CI / backup
@@ -230,7 +232,7 @@ See §4. Split without breaking changes: characterization tests first; extract p
 
 ### Dangerous for 24/7 autonomy
 
-Unset RLS GUC on worker; `local_run` shell with regex deny only; MCP STDIO arbitrary binary when enabled; open shared registration; default/weak secrets; no visual/production post-checks; multitask → echo handler; unbounded tool rounds only soft-capped; no Temporal-class durable multi-step ops beyond Task claim/lease.
+Unset RLS GUC on worker (dedicated path hardened); MCP STDIO live container E2E NOT RUN; open shared registration; default/weak secrets; no visual/production post-checks; multitask → echo handler; unbounded tool rounds only soft-capped; no Temporal-class durable multi-step ops beyond Task claim/lease. Local free-form shell disabled in production (typed ops).
 
 ### Minimal E2E that proves platform value first
 

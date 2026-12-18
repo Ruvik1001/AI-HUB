@@ -29,6 +29,11 @@ def get_engine():
 
 
 async def get_session() -> AsyncGenerator[AsyncSession, None]:
+    """Yield a session. Hub RLS GUC is set per-request via ``set_hub_rls`` (is_local).
+
+    Do not set ``app.hub_id`` here — missing GUC must fail closed (zero rows).
+    Transaction-local GUC clears on commit/rollback so pool reuse cannot leak hubs.
+    """
     if _session_factory is None:
         raise RuntimeError("DB not initialized")
     async with _session_factory() as session:

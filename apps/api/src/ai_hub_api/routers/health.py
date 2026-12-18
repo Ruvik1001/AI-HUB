@@ -58,6 +58,45 @@ async def livez() -> dict[str, Any]:
     }
 
 
+@router.get("/startup")
+@router.get("/startupz")
+async def startupz(response: Response) -> dict[str, Any]:
+    """Startup probe — DB must accept connections before traffic (migrations assumed applied).
+
+    Unlike readyz, Redis/worker are informational only and do not fail the probe.
+    Kubernetes: use as startupProbe; do not use for liveness.
+    """
+    settings = get_settings()
+    db_ok, db_msg = await _db_ok()
+    if db_ok:
+        try:
+            from ai_hub_core.db import get_engine
+            from ai_hub_core.observability.metrics import set_db_pool
+
+            eng = get_engine()
+            pool = getattr(eng.sync_engine, "pool", None)
+            if pool is not None:
+                checked = int(getattr(pool, "checkedout", lambda: 0)())
+                size = int(getattr(pool, "size", lambda: 0)())
+                set_db_pool(checked_out=checked, size=size, service="api")
+        except Exception:  # noqa: BLE001
+            pass
+    status = "ok" if db_ok else "starting"
+    if not db_ok:
+        response.status_code = 503
+    return {
+        "status": status,
+        "service": "api",
+        "hub_id": settings.hub_id,
+        "deployment_version": deployment_version(),
+        "checks": {
+            "db": db_msg,
+            "redis": _redis_status(),
+            "note": "startup requires db only; redis/worker soft",
+        },
+    }
+
+
 @router.get("/readyz")
 async def readyz(response: Response) -> dict[str, Any]:
     """Readiness — database required; Redis reported (queue soft-dep)."""

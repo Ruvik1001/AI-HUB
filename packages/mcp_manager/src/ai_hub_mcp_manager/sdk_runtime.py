@@ -12,10 +12,19 @@ from mcp import Client, StdioServerParameters
 from mcp.client.sse import sse_client
 from mcp.client.streamable_http import streamable_http_client
 
+from contextlib import AsyncExitStack, asynccontextmanager
+
 from ai_hub_mcp_manager.errors import McpRuntimeError
 from ai_hub_mcp_manager.fixtures import get_fixture
 from ai_hub_mcp_manager.runtime.cancel import check_cancelled
+from ai_hub_mcp_manager.runtime.cache import discovery_fingerprint
 from ai_hub_mcp_manager.runtime.schema_ops import sanitize_tool_output, validate_tool_arguments
+from ai_hub_mcp_manager.runtime.session_pool import (
+    OpenedSession,
+    get_session_pool,
+    resolve_pool_key,
+    session_reuse_enabled,
+)
 from ai_hub_mcp_manager.runtime.timeouts import TimeoutBudget, timeouts_from_config
 from ai_hub_mcp_manager.sandbox.contracts import DEFAULT_LIMITS, limits_from_config
 from ai_hub_mcp_manager.sandbox.resolve import (
@@ -23,12 +32,14 @@ from ai_hub_mcp_manager.sandbox.resolve import (
     prepare_stdio_launch,
     sandbox_audit_metadata,
 )
-from ai_hub_mcp_manager.taxonomy import classify_exception
+from ai_hub_mcp_manager.taxonomy import ErrorCategory, classify_exception
 
 log = logging.getLogger(__name__)
 
 # Official SDK pin (do not bump blindly — see docs/integrations/MCP_OPERATIONS.md).
 MCP_SDK_VERSION = "2.3.0"
+# Legacy SSE transport — kept for existing remote servers only; prefer Streamable HTTP.
+SSE_COMPAT_TRANSPORT = "sse"
 
 
 @dataclass
@@ -157,8 +168,17 @@ async def _list_all_prompts(
     return out, warnings
 
 
-async def _with_client(config: dict[str, Any], transport: str, fn):
-    """Open a Client for config, run fn(client), close. Owns session lifecycle."""
+def _http_headers(config: dict[str, Any]) -> dict[str, str]:
+    headers = config.get("headers") if isinstance(config.get("headers"), dict) else {}
+    auth_header = config.get("authorization") or config.get("auth_header")
+    hdrs = {str(k): str(v) for k, v in (headers or {}).items() if str(k).lower() != "authorization"}
+    if auth_header:
+        hdrs["Authorization"] = str(auth_header)
+    return hdrs
+
+
+async def _open_transport_session(config: dict[str, Any], transport: str) -> OpenedSession:
+    """Build an async context manager that yields a connected Client + optional cleanup."""
     check_cancelled(config)
     t = (transport or config.get("transport") or "stdio").lower()
     budget = timeouts_from_config(config)
@@ -167,43 +187,46 @@ async def _with_client(config: dict[str, Any], transport: str, fn):
     if t in {"memory", "fixture", "inprocess"}:
         fixture = str(config.get("fixture") or "echo")
         server = get_fixture(fixture)
-        async with Client(server, read_timeout_seconds=read_timeout) as client:
-            check_cancelled(config)
-            return await fn(client)
+        return OpenedSession(client_cm=Client(server, read_timeout_seconds=read_timeout))
 
     if t in {"http", "streamable_http", "streamable-http"}:
         from ai_hub_mcp_manager.secure_http import authorize_mcp_url, build_mcp_async_client
 
         dest = authorize_mcp_url(str(config.get("url") or ""), config=config)
         url = dest.url
-        headers = config.get("headers") if isinstance(config.get("headers"), dict) else {}
-        auth_header = config.get("authorization") or config.get("auth_header")
-        hdrs = {str(k): str(v) for k, v in headers.items() if str(k).lower() != "authorization"}
-        if auth_header:
-            hdrs["Authorization"] = str(auth_header)
+        hdrs = _http_headers(config)
         max_sse = config.get("max_sse_event_size")
         if max_sse is None:
             max_sse = int(limits_from_config(config).tool_response_bytes)
-        async with build_mcp_async_client(config=config, headers=hdrs or None) as http_client:
-            transport_cm = streamable_http_client(
-                url,
-                http_client=http_client,
-                max_sse_event_size=max_sse,
-            )
-            async with Client(transport_cm, read_timeout_seconds=read_timeout) as client:
-                check_cancelled(config)
-                return await fn(client)
 
-    if t == "sse":
+        @asynccontextmanager
+        async def _http_client_cm():
+            async with AsyncExitStack() as stack:
+                http_client = await stack.enter_async_context(
+                    build_mcp_async_client(config=config, headers=hdrs or None)
+                )
+                transport_cm = streamable_http_client(
+                    url,
+                    http_client=http_client,
+                    max_sse_event_size=max_sse,
+                )
+                client = await stack.enter_async_context(
+                    Client(transport_cm, read_timeout_seconds=read_timeout)
+                )
+                yield client
+
+        return OpenedSession(client_cm=_http_client_cm(), meta={"url": url, "pinned": dest.pinned_ip})
+
+    if t == SSE_COMPAT_TRANSPORT:
         from ai_hub_mcp_manager.secure_http import authorize_mcp_url, build_mcp_async_client
 
+        log.warning(
+            "mcp_sse_compat_transport",
+            extra={"note": "prefer streamable_http; SSE retained for legacy remote servers only"},
+        )
         dest = authorize_mcp_url(str(config.get("url") or ""), config=config)
         url = dest.url
-        headers = config.get("headers") if isinstance(config.get("headers"), dict) else {}
-        auth_header = config.get("authorization") or config.get("auth_header")
-        hdrs = {str(k): str(v) for k, v in (headers or {}).items() if str(k).lower() != "authorization"}
-        if auth_header:
-            hdrs["Authorization"] = str(auth_header)
+        hdrs = _http_headers(config)
 
         def _sse_factory(
             headers: dict | None = None,
@@ -212,18 +235,19 @@ async def _with_client(config: dict[str, Any], transport: str, fn):
         ) -> httpx2.AsyncClient:
             return build_mcp_async_client(config=config, headers=dict(headers or hdrs))
 
-        async with Client(
-            sse_client(
-                url,
-                headers=hdrs or None,
-                timeout=min(budget.connect_seconds, 30.0),
-                sse_read_timeout=max(budget.read_seconds, 300.0),
-                httpx_client_factory=_sse_factory,
+        return OpenedSession(
+            client_cm=Client(
+                sse_client(
+                    url,
+                    headers=hdrs or None,
+                    timeout=min(budget.connect_seconds, 30.0),
+                    sse_read_timeout=max(budget.read_seconds, 300.0),
+                    httpx_client_factory=_sse_factory,
+                ),
+                read_timeout_seconds=read_timeout,
             ),
-            read_timeout_seconds=read_timeout,
-        ) as client:
-            check_cancelled(config)
-            return await fn(client)
+            meta={"url": url, "compat": "sse"},
+        )
 
     if t == "stdio":
         if not config.get("enabled_runtime"):
@@ -249,15 +273,92 @@ async def _with_client(config: dict[str, Any], transport: str, fn):
             args=list(plan.args),
             env=dict(plan.env),
         )
-        try:
-            check_cancelled(config)
-            async with Client(params, read_timeout_seconds=wall) as client:
-                check_cancelled(config)
-                return await fn(client)
-        finally:
-            cleanup_stdio_launch(plan)
+        return OpenedSession(
+            client_cm=Client(params, read_timeout_seconds=wall),
+            cleanup=lambda: cleanup_stdio_launch(plan),
+            meta=sandbox_audit_metadata(plan),
+        )
 
     raise McpRuntimeError("unsupported_transport", f"transport {t!r} not supported")
+
+
+async def _with_client(config: dict[str, Any], transport: str, fn):
+    """Run fn(client) on a pooled or one-shot MCP Client session."""
+    check_cancelled(config)
+    t = (transport or config.get("transport") or "stdio").lower()
+    # SSE: one-shot only (legacy long-poll; avoid leaked event streams in the pool).
+    reuse = session_reuse_enabled(config) and t != SSE_COMPAT_TRANSPORT
+    key = resolve_pool_key(config, t) if reuse else None
+    fingerprint = discovery_fingerprint(config, t)
+
+    if key:
+        pool = get_session_pool()
+        idle = float(config.get("session_idle_seconds") or pool.idle_ttl_seconds)
+        pool.idle_ttl_seconds = max(5.0, idle)
+        if "session_ping" in config:
+            pool.ping_before_reuse = bool(config.get("session_ping"))
+
+        async def _open() -> OpenedSession:
+            return await _open_transport_session(config, t)
+
+        last_exc: Exception | None = None
+        for attempt in range(2):
+            session = await pool.acquire(
+                key=key,
+                fingerprint=fingerprint,
+                transport=t,
+                open_fn=_open,
+            )
+            if isinstance(session.meta, dict) and session.meta:
+                config["_sandbox_plan_meta"] = {
+                    **(config.get("_sandbox_plan_meta") or {}),
+                    **{k: v for k, v in session.meta.items() if not str(k).startswith("_")},
+                    "session_reused": session.use_count > 1,
+                    "pool_key": key,
+                }
+            try:
+                check_cancelled(config)
+                if session.use_count > 1:
+                    try:
+                        await pool.ensure_healthy(session)
+                    except McpRuntimeError:
+                        await pool.invalidate(key)
+                        if attempt == 0:
+                            continue
+                        raise
+                check_cancelled(config)
+                return await pool.run(session, fn)
+            except McpRuntimeError as exc:
+                # Only drop the pooled session on transport/server failure — not policy/schema.
+                if exc.error.category in {
+                    ErrorCategory.NETWORK,
+                    ErrorCategory.SERVER,
+                    ErrorCategory.TIMEOUT,
+                    ErrorCategory.CANCELLED,
+                }:
+                    await pool.mark_broken(key)
+                    await pool.invalidate(key)
+                raise
+            except Exception as exc:
+                await pool.mark_broken(key)
+                last_exc = exc
+                if attempt == 0:
+                    await pool.invalidate(key)
+                    continue
+                raise
+        if last_exc:
+            raise last_exc
+        raise McpRuntimeError("mcp_session_unhealthy", "unable to acquire healthy MCP session")
+
+    # One-shot path (no pool key, reuse disabled, or SSE compat).
+    opened = await _open_transport_session(config, t)
+    try:
+        async with opened.client_cm as client:
+            check_cancelled(config)
+            return await fn(client)
+    finally:
+        if opened.cleanup:
+            opened.cleanup()
 
 
 async def discover_async(config: dict[str, Any], transport: str) -> DiscoverResult:
@@ -316,11 +417,14 @@ async def call_tool_async(
 ) -> dict[str, Any]:
     limits = limits_from_config(config) if (transport or "").lower() == "stdio" else DEFAULT_LIMITS
     # HTTP also respects tool_response_bytes from sandbox.limits or default
-    max_bytes = int(
-        (config.get("sandbox") or {}).get("limits", {}).get("tool_response_bytes")
-        if isinstance(config.get("sandbox"), dict)
-        else limits.tool_response_bytes
-    ) or int(limits.tool_response_bytes)
+    raw_max = None
+    if isinstance(config.get("sandbox"), dict):
+        lim = (config.get("sandbox") or {}).get("limits")
+        if isinstance(lim, dict) and lim.get("tool_response_bytes") is not None:
+            raw_max = lim.get("tool_response_bytes")
+    if raw_max is None:
+        raw_max = getattr(limits, "tool_response_bytes", None)
+    max_bytes = int(raw_max if raw_max is not None else DEFAULT_LIMITS.tool_response_bytes)
     budget = timeouts_from_config(config)
     safe_args = validate_tool_arguments(arguments, input_schema)
 

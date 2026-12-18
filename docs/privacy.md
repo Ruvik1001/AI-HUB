@@ -27,6 +27,15 @@ sequenceDiagram
 - UI preview of “what will be sent” before first request in a session
 - Audit: IDE context disclosures logged (paths/sizes, not secret values)
 
+## Local execution (PC bridge)
+
+- **Production default:** typed `local_exec` operations only (git/test/build/pkg catalog). No free-form `local_run` shell string.
+- Child processes receive a **scrubbed env** (no provider tokens, SSH, cloud, CI secrets).
+- Workspace root is the filesystem boundary (no UNC / symlink escape / cross-drive).
+- Agent mode writes land in `.aihub/staging/` until you Accept; Reject leaves your tree untouched.
+- Interactive terminal is opt-in (`aihub.allowTrustedShell` + non-production profile) with a modal showing the exact command.
+- Threat model: [security/LOCAL_EXECUTION_THREAT_MODEL.md](security/LOCAL_EXECUTION_THREAT_MODEL.md).
+
 ## Operator Mode
 
 Owner-only. Does **not** disable isolation, Git secret rules, or local-bridge redaction. Extends tool allowlist within a predeclared target allowlist only.

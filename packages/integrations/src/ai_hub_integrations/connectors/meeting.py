@@ -13,6 +13,7 @@ from ai_hub_integrations.contracts import (
     ConnectorCapability,
     ConnectorContext,
     ConnectorOp,
+    ConnectorReadiness,
     NormalizedExternalItem,
     OpResult,
 )
@@ -42,12 +43,23 @@ class MeetingConnector:
             notes=(
                 "Transcript ingestion requires: (1) provider permission, "
                 "(2) explicit Hub consent flag transcript_consent=true on connection meta. "
-                "Calendar OAuth alone is NOT consent."
+                "Calendar OAuth alone is NOT consent. Zoom/Meet/Teams live APIs NOT RUN."
             ),
+            readiness=ConnectorReadiness.EXPERIMENTAL,
+            category="meeting",
+            live_e2e="not_run",
+            mock_e2e="pass",
         )
 
-    async def authorize_url(self, *, state: str, redirect_uri: str, scopes: list[str]) -> str:
-        _ = state, redirect_uri, scopes
+    async def authorize_url(
+        self,
+        *,
+        state: str,
+        redirect_uri: str,
+        scopes: list[str],
+        code_challenge: str | None = None,
+    ) -> str:
+        _ = state, redirect_uri, scopes, code_challenge
         raise ValueError("meeting_connector_uses_explicit_consent_not_browser_oauth")
 
     async def exchange_code(

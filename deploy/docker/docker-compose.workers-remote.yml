@@ -1,0 +1,88 @@
+# split-workers: run only role-scoped workers on a dedicated host.
+# Infra (API/DB/Redis/files) stays on the primary host; point REDIS/DATABASE at that site.
+#
+#   AIHUB_IMAGE_WORKER=ghcr.io/org/aihub-runtime@sha256:...
+#   EXTERNAL_DATABASE_URL_APP=...
+#   EXTERNAL_REDIS_URL=...
+#   docker compose -f docker-compose.workers-remote.yml --env-file deploy/.env -p aihub-workers up -d
+#
+# Optional: mount Docker socket ONLY on worker-coding (never on API). Default: no socket.
+name: aihub-workers-remote
+
+x-worker: &worker
+  image: ${AIHUB_IMAGE_WORKER:?set AIHUB_IMAGE_WORKER to immutable digest}
+  env_file:
+    - ../../instances/${HUB_INSTANCE:-team}/secrets.env
+  environment: &worker_env
+    REDIS_URL: ${EXTERNAL_REDIS_URL:?set EXTERNAL_REDIS_URL}
+    DATABASE_URL: ${EXTERNAL_DATABASE_URL_APP:?set EXTERNAL_DATABASE_URL_APP}
+    AIHUB_EXECUTION_PROFILE: production
+    LLM_MOCK: "0"
+    DEPLOYMENT_VERSION: ${DEPLOYMENT_VERSION:-unknown}
+  restart: unless-stopped
+  stop_grace_period: 45s
+  user: "10001:10001"
+  read_only: true
+  security_opt: [no-new-privileges:true]
+  tmpfs: ["/tmp:size=512m,mode=1777"]
+  cap_drop: [ALL]
+  networks: [workers]
+  deploy:
+    resources:
+      limits:
+        cpus: "${WORKER_CPU_LIMIT:-2.0}"
+        memory: ${WORKER_MEM_LIMIT:-2G}
+
+services:
+  worker-agent:
+    <<: *worker
+    environment:
+      <<: *worker_env
+      AIHUB_WORKER_ROLE: agent
+
+  worker-tools:
+    <<: *worker
+    environment:
+      <<: *worker_env
+      AIHUB_WORKER_ROLE: tools
+
+  worker-artifact:
+    <<: *worker
+    image: ${AIHUB_IMAGE_ARTIFACT:-${AIHUB_IMAGE_WORKER}}
+    environment:
+      <<: *worker_env
+      AIHUB_WORKER_ROLE: artifact
+      AIHUB_ARTIFACT_LIBREOFFICE: "1"
+    tmpfs: ["/tmp:size=2g,mode=1777"]
+    stop_grace_period: 120s
+    deploy:
+      resources:
+        limits:
+          cpus: "${ARTIFACT_CPU_LIMIT:-4.0}"
+          memory: ${ARTIFACT_MEM_LIMIT:-4G}
+
+  worker-integrations:
+    <<: *worker
+    environment:
+      <<: *worker_env
+      AIHUB_WORKER_ROLE: integrations
+
+  worker-coding:
+    <<: *worker
+    environment:
+      <<: *worker_env
+      AIHUB_WORKER_ROLE: coding
+      AIHUB_SANDBOX_ENABLED: ${AIHUB_SANDBOX_ENABLED:-0}
+    # Intentionally NO /var/run/docker.sock unless operator opts in:
+    # volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
+    profiles: ["coding-sandbox"]
+
+  scheduler:
+    <<: *worker
+    environment:
+      <<: *worker_env
+      AIHUB_WORKER_ROLE: scheduler
+
+networks:
+  workers:
+    driver: bridge

@@ -27,6 +27,14 @@ sequenceDiagram
 - Preview «что уйдёт» перед первым запросом сессии
 - Audit: факты disclosure (пути/размеры), не значения секретов
 
+## Локальное исполнение (PC bridge)
+
+- **Production:** только typed `local_exec` (каталог git/test/build/pkg). Free-form `local_run` shell выключен.
+- Дочерние процессы — scrubbed env (без provider/SSH/cloud/CI секретов).
+- Граница FS — workspace root (без UNC / symlink escape / cross-drive).
+- Agent mode пишет в `.aihub/staging/` до Accept.
+- Threat model: [security/LOCAL_EXECUTION_THREAT_MODEL.ru.md](security/LOCAL_EXECUTION_THREAT_MODEL.ru.md).
+
 ## Operator Mode
 
 Не отключает изоляцию, правила секретов в Git и redaction local-bridge. Расширяет allowlist tools в рамках политики хаба.

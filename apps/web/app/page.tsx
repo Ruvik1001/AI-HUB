@@ -3,7 +3,11 @@
 import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
 import AppShell, { StatusBadge } from "../components/AppShell";
+import ContextBar from "../components/ContextBar";
+import { ErrorPanel, LoadingState } from "../components/ui";
+import { needsSetup } from "../lib/capabilities";
 import { api, getToken, setToken } from "../lib/api";
+import { t } from "../lib/i18n";
 
 type Dash = {
   hub_id: string;
@@ -90,21 +94,24 @@ export default function HomePage() {
         <h1 style={{ fontSize: "2rem", marginBottom: "0.25rem" }}>AI Hub Factory</h1>
         <p className="muted">Self-hosted AI workspace for teams</p>
         <form className="panel stack" style={{ marginTop: "1.5rem" }} onSubmit={(e) => onAuth(e, "login")}>
-          <label className="stack">
+          <label className="stack" htmlFor="login-email">
             <span className="muted">Email</span>
-            <input value={email} onChange={(e) => setEmail(e.target.value)} />
+            <input id="login-email" name="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} />
           </label>
-          <label className="stack">
+          <label className="stack" htmlFor="login-password">
             <span className="muted">Password</span>
-            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            <input id="login-password" name="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
           </label>
           {error && <p style={{ color: "var(--danger)" }}>{error}</p>}
           <div className="row">
-            <button type="submit">Sign in</button>
+            <button type="submit">{t("sign_in")}</button>
             <button type="button" className="secondary" onClick={(e) => onAuth(e as unknown as FormEvent, "register")}>
-              Register
+              {t("register")}
             </button>
           </div>
+          <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+            New instance? After sign-in, open <strong>Setup</strong> for the operator checklist.
+          </p>
         </form>
       </main>
     );
@@ -122,8 +129,11 @@ export default function HomePage() {
             <span className={`status-dot ${healthOk ? "ok" : "warn"}`} />{" "}
             Hub {dash?.hub_health?.status || "…"}
           </span>
+          <Link className="nav-link" href="/setup" style={{ border: "1px solid var(--line)" }}>
+            {t("nav_setup")}
+          </Link>
           <Link className="nav-link" href="/chat" style={{ border: "1px solid var(--line)" }}>
-            Open Chat
+            {t("nav_chat")}
           </Link>
           <button
             className="secondary"
@@ -133,13 +143,40 @@ export default function HomePage() {
               setAuthed(false);
             }}
           >
-            Sign out
+            {t("sign_out")}
           </button>
         </div>
       }
     >
-      {loading && <p className="muted">Loading dashboard…</p>}
-      {error && <p style={{ color: "var(--danger)" }}>{error}</p>}
+      {loading && <LoadingState />}
+      {error && <ErrorPanel error={error} onRetry={() => void load()} />}
+
+      {caps && (
+        <ContextBar
+          caps={caps}
+          usage={
+            dash
+              ? {
+                  daily_spend: dash.usage.daily_spend,
+                  daily_limit: dash.usage.limits.daily_usd,
+                }
+              : null
+          }
+        />
+      )}
+
+      {needsSetup(caps) && (
+        <div className="panel stack" style={{ marginBottom: "1rem" }} role="status">
+          <strong>Configuration required</strong>
+          <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+            Chat/models need a provider (or lab <code>LLM_MOCK=1</code>). Use the Setup wizard — do not treat missing
+            keys as a green product.
+          </p>
+          <Link href="/setup" className="nav-link" style={{ border: "1px solid var(--line)", width: "fit-content" }}>
+            Open Setup →
+          </Link>
+        </div>
+      )}
 
       {dash && (
         <div className="stack" style={{ gap: "1rem" }}>
@@ -195,9 +232,14 @@ export default function HomePage() {
               </div>
               {dash.conversations.length === 0 && <p className="empty">Start a conversation</p>}
               {dash.conversations.map((c) => (
-                <div key={c.id} className="muted" style={{ fontSize: 13 }}>
+                <Link
+                  key={c.id}
+                  href={`/chat?id=${c.id}`}
+                  className="muted"
+                  style={{ fontSize: 13, textDecoration: "none" }}
+                >
                   {c.title || c.id.slice(0, 8)} · {c.session_mode}
-                </div>
+                </Link>
               ))}
             </div>
             <div className="panel stack">

@@ -4,6 +4,7 @@ import uuid
 
 from ai_hub_core.audit import write_audit
 from ai_hub_core.models import Role
+from ai_hub_tasks.envelope import diagnostics_for_task, envelope_from_task, redact_payload
 from ai_hub_tasks.metrics import collect_job_metrics
 from ai_hub_tasks.reconciliation import scan_anomalies
 from ai_hub_tasks.service import (
@@ -52,6 +53,11 @@ async def create_task(
             handler=handler,
             payload=payload,
             idempotency_key=getattr(body, "idempotency_key", None),
+            project_id=getattr(body, "project_id", None),
+            kind=getattr(body, "kind", None),
+            correlation_id=getattr(body, "correlation_id", None),
+            requested_capabilities=getattr(body, "requested_capabilities", None),
+            max_attempts=getattr(body, "max_attempts", None),
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -187,23 +193,38 @@ async def run_task_now(
 
 
 def _task_public(t) -> dict:
-    cp = t.checkpoint or {}
+    cp = dict(t.checkpoint or {})
+    # Never leak secrets from checkpoint payload in API
+    if isinstance(cp.get("payload"), dict):
+        cp = {**cp, "payload": redact_payload(cp["payload"])}
+    env = envelope_from_task(t)
+    diag = diagnostics_for_task(t)
     return {
         "id": str(t.id),
         "title": t.title,
         "status": t.status,
+        "public_state": diag["public_state"],
         "agent_id": t.agent_id,
         "conversation_id": str(t.conversation_id) if t.conversation_id else None,
         "needs_confirmation": t.needs_confirmation,
         "handler": cp.get("handler"),
+        "kind": getattr(t, "kind", None) or cp.get("kind"),
+        "schema_version": getattr(t, "schema_version", None) or cp.get("schema_version"),
+        "correlation_id": getattr(t, "correlation_id", None) or cp.get("correlation_id"),
+        "project_id": str(t.project_id) if getattr(t, "project_id", None) else cp.get("project_id"),
         "attempts": getattr(t, "attempts", None) or cp.get("attempts"),
+        "fencing_token": getattr(t, "fencing_token", None) or cp.get("fencing_token"),
         "lease_until": getattr(t, "lease_until", None) or cp.get("lease_until"),
+        "lease_owner": getattr(t, "lease_owner", None) or cp.get("lease_owner"),
+        "next_run_at": getattr(t, "next_run_at", None),
         "cancel_requested": bool(getattr(t, "cancel_requested", False)),
         "cancel_mode": getattr(t, "cancel_mode", None),
         "dead_letter_reason": getattr(t, "dead_letter_reason", None),
         "idempotency_key": getattr(t, "idempotency_key", None) or cp.get("idempotency_key"),
-        "checkpoint": t.checkpoint,
-        "result": t.result,
+        "envelope": env.to_dict(),
+        "diagnostics": diag,
+        "checkpoint": cp,
+        "result": redact_payload(t.result) if isinstance(t.result, dict) else t.result,
         "created_at": t.created_at.isoformat() if t.created_at else None,
         "updated_at": t.updated_at.isoformat() if t.updated_at else None,
     }
@@ -229,6 +250,39 @@ async def get_task(
     if not task:
         raise HTTPException(404, "Task not found")
     return _task_public(task)
+
+
+@router.post("/api/v1/tasks/{task_id}/replay")
+async def replay_dead_letter_task(
+    task_id: uuid.UUID,
+    ctx: AuthContext = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> dict:
+    """Safe operator replay from dead_letter → queued (handlers must be idempotent)."""
+    if ctx.user.role not in {Role.OWNER, Role.ADMIN}:
+        raise HTTPException(403, "owner_or_admin_required")
+    svc = TaskService(session, ctx.hub_id, ctx.user.id)
+    task = await svc.replay_dead_letter(task_id)
+    if not task:
+        existing = await svc.get(task_id)
+        if not existing:
+            raise HTTPException(404, "Task not found")
+        raise HTTPException(400, f"Cannot replay status={existing.status}")
+    await write_audit(
+        session,
+        hub_id=ctx.hub_id,
+        user_id=ctx.user.id,
+        action="task.replay",
+        resource=str(task_id),
+    )
+    await session.commit()
+    enq = await enqueue_task_job(
+        task_id=str(task.id), hub_id=ctx.hub_id, user_id=str(ctx.user.id)
+    )
+    body = _task_public(task)
+    body["enqueue"] = enq
+    body["message"] = "Requeued from dead_letter; ensure handler side effects are idempotent"
+    return body
 
 
 @router.post("/api/v1/tasks/{task_id}/cancel")

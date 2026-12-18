@@ -12,7 +12,7 @@
 | Skills | Execution evals есть в suite; не гарантия качества live chat tool steering |
 | Integrations | GitHub issues открывают **draft** PR (triage note) после approval; без auto-merge; **без** sandbox test run — не заявляйте полный coding agent GA |
 | Ops incidents | In-memory/sim paths сильны; durability при multi-process нужен staging chaos |
-| LLM quality | Доказательства по умолчанию на mocks; cost/quality реального провайдера не оцениваются |
+| LLM quality | Contract/unit PASS; live multi-provider tool matrix NOT RUN; mock evals нельзя маркетить как quality SLO |
 | Scale | Multi-node soak **не** в CI |
 | Auto-migrate | Production должен держать `AIHUB_AUTO_MIGRATE=0`; migrate job один раз на релиз |
 
@@ -39,7 +39,7 @@
 ## Допустимые заявления для пилота
 
 - «Self-hosted пилот AI-HUB Platform (`0.2.0-pilot`) с зелёным автоматическим unit/integration suite.»
-- «IDE overlay AI-HUB собирается на закреплённом Code-OSS 1.107.1 с конфигурацией галереи Open VSX.»
+- «IDE overlay AI-HUB закрепляет Code-OSS 1.151.0 (см. IDE `UPSTREAM`); desktop installers не заявлены.»
 - «MCP и skills доступны при beta trust/grant policies.»
 
 ## Запрещённые заявления (до смены доказательств)

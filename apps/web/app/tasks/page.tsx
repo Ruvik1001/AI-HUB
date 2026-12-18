@@ -4,19 +4,61 @@ import { useEffect, useMemo, useState } from "react";
 import AppShell from "../../components/AppShell";
 import { api, getToken } from "../../lib/api";
 
+type TaskDiagnostics = {
+  public_state?: string;
+  engine_status?: string;
+  error?: string | null;
+  retryable?: boolean | null;
+  attempts?: number;
+  max_attempts?: number;
+  lease_owner?: string | null;
+  fencing_token?: number;
+  correlation_id?: string | null;
+  payload_ref?: string | null;
+  handler?: string | null;
+  hints?: string[];
+  cancel_requested?: boolean;
+};
+
 type Task = {
   id: string;
   title: string;
   status: string;
+  public_state?: string;
   agent_id?: string | null;
   handler?: string;
+  kind?: string;
   attempts?: number;
   needs_confirmation?: boolean;
+  dead_letter_reason?: string | null;
+  correlation_id?: string | null;
+  fencing_token?: number;
+  lease_until?: number | null;
+  diagnostics?: TaskDiagnostics;
+  envelope?: Record<string, unknown>;
   checkpoint?: Record<string, unknown>;
   result?: Record<string, unknown>;
   created_at?: string;
   updated_at?: string;
 };
+
+const STATE_TONE: Record<string, string> = {
+  queued: "#3d6b5a",
+  running: "#2a5a8a",
+  scheduled: "#6b5a3d",
+  retrying: "#8a6a2a",
+  waiting_approval: "#6b3d5a",
+  waiting_confirmation: "#6b3d5a",
+  completed: "#2d6b3d",
+  failed: "#8a2a2a",
+  dead_letter: "#5a1a1a",
+  cancelled: "#555",
+  expired: "#555",
+};
+
+function stateLabel(t: Task): string {
+  return t.public_state || t.diagnostics?.public_state || t.status;
+}
 
 export default function TasksPage() {
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -91,6 +133,15 @@ export default function TasksPage() {
     }
   }
 
+  const pub = selected ? stateLabel(selected) : "";
+  const needsApproval =
+    selected &&
+    (selected.needs_confirmation ||
+      selected.status === "waiting_confirmation" ||
+      selected.status === "waiting_approval" ||
+      pub === "waiting_approval");
+  const isDeadLetter = selected?.status === "dead_letter";
+
   return (
     <AppShell title="Tasks" subtitle="Durable work — statuses match the task engine">
       {error && <p style={{ color: "var(--danger)" }}>{error}</p>}
@@ -108,24 +159,38 @@ export default function TasksPage() {
             </button>
           </div>
           {tasks.length === 0 && <p className="empty">No tasks yet</p>}
-          {tasks.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              className="secondary"
-              style={{
-                textAlign: "left",
-                background: selected?.id === t.id ? "#13231f" : undefined,
-              }}
-              onClick={() => void openTask(t.id)}
-            >
-              <div>{t.title}</div>
-              <div className="muted" style={{ fontSize: 12 }}>
-                {t.status}
-                {t.handler ? ` · ${t.handler}` : ""}
-              </div>
-            </button>
-          ))}
+          {tasks.map((t) => {
+            const label = stateLabel(t);
+            return (
+              <button
+                key={t.id}
+                type="button"
+                className="secondary"
+                style={{
+                  textAlign: "left",
+                  background: selected?.id === t.id ? "#13231f" : undefined,
+                }}
+                onClick={() => void openTask(t.id)}
+              >
+                <div>{t.title}</div>
+                <div className="muted" style={{ fontSize: 12 }}>
+                  <span
+                    style={{
+                      display: "inline-block",
+                      padding: "0 6px",
+                      borderRadius: 4,
+                      background: STATE_TONE[label] || "#333",
+                      marginRight: 6,
+                    }}
+                  >
+                    {label}
+                  </span>
+                  {t.handler ? ` · ${t.handler}` : ""}
+                  {t.attempts != null ? ` · a${t.attempts}` : ""}
+                </div>
+              </button>
+            );
+          })}
         </section>
 
         <section className="panel stack">
@@ -134,27 +199,97 @@ export default function TasksPage() {
             <>
               <h2 style={{ margin: 0 }}>{selected.title}</h2>
               <div className="row">
-                <span className="pill">{selected.status}</span>
+                <span
+                  className="pill"
+                  style={{ background: STATE_TONE[pub] || undefined }}
+                >
+                  {pub}
+                </span>
+                {selected.status !== pub && (
+                  <span className="pill">engine: {selected.status}</span>
+                )}
                 {selected.handler && <span className="pill">handler: {selected.handler}</span>}
+                {selected.kind && <span className="pill">kind: {selected.kind}</span>}
                 {selected.agent_id && <span className="pill">agent: {selected.agent_id}</span>}
-                {selected.attempts != null && <span className="pill">attempts: {selected.attempts}</span>}
+                {selected.attempts != null && (
+                  <span className="pill">attempts: {selected.attempts}</span>
+                )}
               </div>
               <div className="row">
-                {selected.needs_confirmation || selected.status === "waiting_confirmation" ? (
-                  <button type="button" disabled={busy} onClick={() => void act(`/api/v1/tasks/${selected.id}/confirm`)}>
-                    Confirm
+                {needsApproval ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void act(`/api/v1/tasks/${selected.id}/confirm`)}
+                  >
+                    Approve
                   </button>
                 ) : null}
-                <button type="button" disabled={busy} onClick={() => void act(`/api/v1/tasks/${selected.id}/run`)}>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void act(`/api/v1/tasks/${selected.id}/run`)}
+                >
                   Run
                 </button>
-                <button type="button" className="secondary" disabled={busy} onClick={() => void act(`/api/v1/tasks/${selected.id}/resume`)}>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() => void act(`/api/v1/tasks/${selected.id}/resume`)}
+                >
                   Resume
                 </button>
-                <button type="button" className="secondary" disabled={busy} onClick={() => void act(`/api/v1/tasks/${selected.id}/cancel`)}>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() => void act(`/api/v1/tasks/${selected.id}/cancel`)}
+                >
                   Cancel
                 </button>
+                {isDeadLetter ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void act(`/api/v1/tasks/${selected.id}/replay`)}
+                  >
+                    Replay DLQ
+                  </button>
+                ) : null}
               </div>
+              {selected.diagnostics && (
+                <div>
+                  <strong>Diagnostics</strong>
+                  {selected.diagnostics.error && (
+                    <p style={{ color: "var(--danger)", margin: "0.25rem 0" }}>
+                      {String(selected.diagnostics.error)}
+                      {selected.dead_letter_reason
+                        ? ` · ${selected.dead_letter_reason}`
+                        : ""}
+                    </p>
+                  )}
+                  <ul className="muted" style={{ fontSize: 12, margin: "0.25rem 0" }}>
+                    {(selected.diagnostics.hints || []).map((h) => (
+                      <li key={h}>{h}</li>
+                    ))}
+                  </ul>
+                  <pre style={{ whiteSpace: "pre-wrap", fontFamily: "var(--mono)", fontSize: 12 }}>
+                    {JSON.stringify(
+                      {
+                        correlation_id: selected.diagnostics.correlation_id,
+                        fencing_token: selected.diagnostics.fencing_token,
+                        lease_owner: selected.diagnostics.lease_owner,
+                        payload_ref: selected.diagnostics.payload_ref,
+                        attempts: selected.diagnostics.attempts,
+                        max_attempts: selected.diagnostics.max_attempts,
+                      },
+                      null,
+                      2,
+                    )}
+                  </pre>
+                </div>
+              )}
               <div>
                 <strong>Result</strong>
                 <pre style={{ whiteSpace: "pre-wrap", fontFamily: "var(--mono)", fontSize: 12 }}>

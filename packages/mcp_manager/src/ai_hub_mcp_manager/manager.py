@@ -48,6 +48,7 @@ from ai_hub_mcp_manager.runtime.circuit import circuit_for
 from ai_hub_mcp_manager.runtime.lifecycle import LifecycleState, apply_health, state_from_error_code
 from ai_hub_mcp_manager.runtime.namespace import estimate_schema_tokens, filter_colliding_specs
 from ai_hub_mcp_manager.runtime.retries import RetryPolicy, with_bounded_retry
+from ai_hub_mcp_manager.runtime.session_pool import get_session_pool, pool_key
 from ai_hub_mcp_manager.sandbox.profiles import ExecutionProfile, resolve_execution_profile
 from ai_hub_mcp_manager.sdk_runtime import call_tool_async, discover_async
 from ai_hub_mcp_manager.taxonomy import new_correlation_id, operator_log_fields
@@ -184,6 +185,10 @@ class McpManager:
             raise LookupError("server_not_found")
         if enabled is not None:
             server.enabled = enabled
+            if enabled is False:
+                await get_session_pool().invalidate(
+                    pool_key(hub_id=self.hub_id, server_id=str(server_id))
+                )
         if name:
             server.name = name
         if config is not None:
@@ -193,6 +198,9 @@ class McpManager:
             merged = invalidate_discovery(merged)
             server.config = merged
             server.status = LifecycleState.UNKNOWN.value
+            await get_session_pool().invalidate(
+                pool_key(hub_id=self.hub_id, server_id=str(server_id))
+            )
         await self.session.flush()
         return server
 
@@ -200,6 +208,9 @@ class McpManager:
         server = await self.get_server(server_id)
         if not server:
             return
+        await get_session_pool().invalidate(
+            pool_key(hub_id=self.hub_id, server_id=str(server_id))
+        )
         grants = await self.session.execute(
             select(McpGrant).where(McpGrant.hub_id == self.hub_id, McpGrant.server_id == server_id)
         )
@@ -413,6 +424,7 @@ class McpManager:
             "server_id": str(server_id),
             "trace_id": corr,
         }
+        cfg["_pool_key"] = pool_key(hub_id=self.hub_id, server_id=str(server_id))
         apply_health(cfg, state=LifecycleState.CONNECTING, correlation_id=corr)
         server.config = cfg
         server.status = LifecycleState.CONNECTING.value
@@ -656,6 +668,7 @@ class McpManager:
             "trace_id": decision2.decision_id,
             "server_id": str(server_id),
         }
+        cfg["_pool_key"] = pool_key(hub_id=self.hub_id, server_id=str(server_id))
 
         if t == "stdio" and not cfg.get("enabled_runtime"):
             output = {
@@ -768,8 +781,21 @@ class McpManager:
                 **decision2.to_audit_details(),
             },
         )
+        ok = bool(output.get("status") == "ok" or output.get("ok"))
+        try:
+            from ai_hub_core.observability.metrics import record_tool, set_mcp_health
+
+            timed_out = str(output.get("category") or "").lower() in {"timeout", "deadline"}
+            record_tool(
+                tool_class="mcp",
+                outcome="success" if ok else "fail",
+                timeout=timed_out,
+            )
+            set_mcp_health(healthy=ok or str(output.get("status")) == "unimplemented")
+        except Exception:  # noqa: BLE001
+            pass
         return InvokeResult(
-            ok=bool(output.get("status") == "ok" or output.get("ok")),
+            ok=ok,
             output=output,
             decision=decision2,
         )

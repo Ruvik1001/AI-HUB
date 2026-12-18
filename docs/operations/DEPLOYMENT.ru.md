@@ -2,11 +2,13 @@
 
 ## Профили
 
-| Профиль | Файл Compose | Аудитория |
-|---------|--------------|----------|
+| Профиль (Prompt 15) | Файл Compose | Аудитория |
+|---------------------|--------------|----------|
 | Локальная разработка | `deploy/docker/docker-compose.yml` | Контрибьюторы (`LLM_MOCK=1`, auto-migrate) |
-| Production на одном узле | `deploy/docker/docker-compose.prod.yml` | Self-hosted команды |
-| Масштабирование в нескольких контейнерах | `deploy/docker/docker-compose.scale.yml` | Тот же сайт, воркеры по ролям |
+| **single-host** | `deploy/docker/docker-compose.prod.yml` | Минимальный supported self-hosted prod |
+| **split-workers** | `scale.yml` + `workers-remote.yml` | Воркеры на отдельных хостах |
+| External PG/Redis | overlay `external-infra.yml` | Управляемые БД/кэш с TLS |
+| **high-availability** / Helm | — | **Не реализовано** — не заявлять |
 
 ### Почему пока не Helm / Kubernetes
 

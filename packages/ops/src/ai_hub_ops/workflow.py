@@ -51,26 +51,62 @@ def _pick_runbook(
 
 
 def verify_recovery(ctx: dict[str, Any]) -> dict[str, Any]:
-    """Confirm recovery with observable signals only — no wishful thinking."""
-    health = dict(ctx.get("health") or {})
-    error_rate = float(health.get("error_rate", 1.0))
-    db_up = bool(health.get("db_up", False))
-    ready = bool(health.get("ready", False))
-    ok = error_rate < 0.05 and db_up and ready
+    """Confirm recovery with observable signals only — no wishful thinking.
+
+    Stability window: require N consecutive healthy samples (default 1 for unit sims;
+    set ``stability_samples`` / ``health_samples`` for multi-sample staging).
+    """
+    samples = list(ctx.get("health_samples") or [])
+    if not samples:
+        samples = [dict(ctx.get("health") or {})]
+    need = max(1, int(ctx.get("stability_samples") or 1))
+    window_sec = float(ctx.get("stability_window_sec") or 0)
+    checks: list[dict[str, Any]] = []
+    for health in samples[-need:]:
+        error_rate = float(health.get("error_rate", 1.0))
+        db_up = bool(health.get("db_up", False))
+        ready = bool(health.get("ready", False))
+        ok = error_rate < 0.05 and db_up and ready
+        checks.append(
+            {
+                "ok": ok,
+                "signals": {"error_rate": error_rate, "db_up": db_up, "ready": ready},
+            }
+        )
+    all_ok = len(checks) >= need and all(c["ok"] for c in checks)
     return {
-        "ok": ok,
-        "signals": {"error_rate": error_rate, "db_up": db_up, "ready": ready},
+        "ok": all_ok,
+        "signals": checks[-1]["signals"] if checks else {},
+        "stability_samples": len(checks),
+        "stability_required": need,
+        "stability_window_sec": window_sec,
+        "uncertainty": "single_sample" if need == 1 and not ctx.get("health_samples") else "multi_sample",
         "at": time.time(),
     }
 
 
 class IncidentWorkflow:
-    """In-process workflow engine (simulations + API). Persist via store when wired."""
+    """Workflow engine — in-memory hot cache; persist via store (API/worker)."""
 
     def __init__(self, hub_id: str = "default") -> None:
         self.hub_id = hub_id
         self.incidents: dict[str, IncidentRecord] = {}
         self.cancelled: set[str] = set()
+        self._dirty: list[str] = []  # incident ids needing persist
+
+    def mark_dirty(self, incident_id: str) -> None:
+        if incident_id not in self._dirty:
+            self._dirty.append(incident_id)
+
+    def take_dirty(self) -> list[IncidentRecord]:
+        ids = list(self._dirty)
+        self._dirty.clear()
+        return [self.incidents[i] for i in ids if i in self.incidents]
+
+    def hydrate(self, records: list[IncidentRecord]) -> None:
+        """Reload open incidents after process restart."""
+        for r in records:
+            self.incidents[r.id] = r
 
     def receive_event(
         self,
@@ -141,10 +177,13 @@ class IncidentWorkflow:
             self.incidents[incident.id] = incident
             _audit(incident, "receive", {"delivery_id": event.delivery_id, "source": event.source.value})
 
+        self.mark_dirty(incident.id)
+
         if incident.id in self.cancelled or kill_switch_engaged():
             incident.status = IncidentStatus.CANCELLED
             incident.kill_switch = kill_switch_engaged()
             _audit(incident, "cancel", {"kill_switch": incident.kill_switch})
+            self.mark_dirty(incident.id)
             return incident.to_public()
 
         # 4. Timeline + context already on record; attach optional context evidence
@@ -292,7 +331,108 @@ class IncidentWorkflow:
                 opened.append(p.to_dict())
         incident.meta["improvements"] = opened
         _audit(incident, "postmortem", {"improvements": len(opened)})
+        self.mark_dirty(incident.id)
         return incident.to_public()
+
+    def approve(
+        self,
+        incident_id: str,
+        *,
+        approved: bool = True,
+        ctx: dict[str, Any] | None = None,
+        runbook_params: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Human approval for L3/L4 / requires_approval runbooks — policy still caps level."""
+        inc = self.incidents.get(incident_id)
+        if not inc:
+            return {"ok": False, "error": "not_found"}
+        if not approved:
+            inc.status = IncidentStatus.CANCELLED
+            _audit(inc, "approval_denied", {})
+            self.mark_dirty(inc.id)
+            return inc.to_public()
+        if inc.status != IncidentStatus.AWAITING_APPROVAL:
+            return {"ok": False, "error": "not_awaiting_approval", "status": inc.status.value}
+        # Model cannot raise autonomy — re-check policy ceiling
+        policy = get_policy(inc.service, inc.environment)
+        inc.allowed_action_level = policy.max_action_level
+        context = dict(ctx or {})
+        context["approved"] = True
+        context.setdefault("pool", (runbook_params or {}).get("pool") or "default")
+        if runbook_params:
+            context.update({k: v for k, v in runbook_params.items() if not str(k).startswith("_")})
+        _audit(inc, "approved", {"by": "human", "runbook_id": inc.runbook_id})
+        self.mark_dirty(inc.id)
+
+        # Resume from execute step using a synthetic re-entry via stored meta
+        from ai_hub_ops.ingest import normalize_simulation
+
+        event = normalize_simulation("transient_5xx")
+        event.service = inc.service
+        event.environment = inc.environment
+        event.delivery_id = f"approve-{inc.id}-{int(time.time())}"
+        # Attach to same correlation by reusing fingerprint path — force same corr via meta
+        context["force_incident_id"] = inc.id
+        # Direct execute path for approved incident
+        runbook_id = inc.runbook_id
+        rb = get_runbook(runbook_id) if runbook_id else None
+        if not runbook_id or not rb:
+            inc.status = IncidentStatus.FAILED
+            _audit(inc, "no_runbook", {})
+            self.mark_dirty(inc.id)
+            return inc.to_public()
+        order = ["L0", "L1", "L2", "L3", "L4"]
+        if order.index(rb.action_level.value) > order.index(policy.max_action_level.value):
+            inc.status = IncidentStatus.FAILED
+            _audit(
+                inc,
+                "policy_ceiling",
+                {"runbook": rb.action_level.value, "max": policy.max_action_level.value},
+            )
+            self.mark_dirty(inc.id)
+            return inc.to_public()
+
+        ck = circuit_key(inc.service, inc.environment, runbook_id)
+        ok_exec, reason = can_execute(
+            ck, cooldown_sec=policy.cooldown_sec, max_failures=policy.max_runbook_attempts
+        )
+        if not ok_exec:
+            inc.status = IncidentStatus.FAILED
+            _audit(inc, "circuit_block", {"reason": reason})
+            self.mark_dirty(inc.id)
+            return inc.to_public()
+
+        inc.status = IncidentStatus.REMEDIATING
+        inc.runbook_attempts += 1
+        params = {"pool": context.get("pool") or "default", **(runbook_params or {})}
+        result = execute_runbook(
+            runbook_id, params, ctx=context, allowed_level=inc.allowed_action_level
+        )
+        _audit(
+            inc,
+            "execute",
+            {"runbook_id": runbook_id, "ok": result.ok, "error": result.error, "approved": True},
+        )
+        record_attempt(ck, ok=result.ok)
+        if not result.ok:
+            inc.status = IncidentStatus.FAILED
+            self.mark_dirty(inc.id)
+            return inc.to_public()
+        for e in result.evidence:
+            inc.evidence.append(e)
+        inc.status = IncidentStatus.VERIFYING
+        if result.ok and not context.get("force_verify_fail"):
+            health = dict(context.get("health") or {})
+            health["error_rate"] = float(health.get("error_rate_after") or 0.01)
+            health["db_up"] = True
+            health["ready"] = True
+            context["health"] = health
+        verification = verify_recovery(context)
+        inc.verification = verification
+        _audit(inc, "verify", verification)
+        inc.status = IncidentStatus.RESOLVED if verification["ok"] else IncidentStatus.FAILED
+        self.mark_dirty(inc.id)
+        return inc.to_public()
 
     def cancel(self, incident_id: str) -> dict[str, Any]:
         self.cancelled.add(incident_id)
@@ -301,6 +441,7 @@ class IncidentWorkflow:
             return {"ok": False, "error": "not_found"}
         inc.status = IncidentStatus.CANCELLED
         _audit(inc, "cancel", {"manual": True})
+        self.mark_dirty(inc.id)
         return inc.to_public()
 
     def get(self, incident_id: str) -> dict[str, Any] | None:

@@ -1,7 +1,11 @@
 # Эксплуатация MCP — lifecycle, pin SDK, retries
 
 **Код:** `packages/mcp_manager/` (`runtime/`, `sdk_runtime.py`, `manager.py`)  
-**См. также:** [MCP_AUTHORIZATION.md](../security/MCP_AUTHORIZATION.md), [MCP_STDIO_SANDBOX.md](../security/MCP_STDIO_SANDBOX.md), runbook [mcp-server-unhealthy.md](../operations/runbooks/mcp-server-unhealthy.md)
+**См. также:** [MCP_AUTHORIZATION.md](../security/MCP_AUTHORIZATION.md), [MCP_STDIO_SANDBOX.md](../security/MCP_STDIO_SANDBOX.md), [MCP_SECURITY.ru.md](../security/MCP_SECURITY.ru.md), runbook [mcp-server-unhealthy.md](../operations/runbooks/mcp-server-unhealthy.md)
+
+**Статус:** **beta** — `GET /api/v1/mcp/capabilities` → `ga_claim: false`. Нет MCP GA без E2E sandbox + reference servers в CI/staging.
+
+Полная англ. версия (session pool, upgrade policy, reference servers): [MCP_OPERATIONS.md](MCP_OPERATIONS.md).
 
 ## Официальный SDK (не повышать версию вслепую)
 
@@ -10,8 +14,9 @@
 | Package | `mcp` (Python SDK) |
 | **Pinned** | **`2.3.0`** (`mcp>=2.3.0,<2.4` в `ai-hub-mcp-manager`) |
 | Released | 2026-10-02 |
-| Используемые transports | In-process / STDIO (`StdioServerParameters`) / Streamable HTTP (`streamable_http_client`) / SSE (`sse_client`) |
+| Используемые transports | Memory / STDIO / Streamable HTTP / SSE (только legacy compat) |
 | HTTP stack | `httpx2` (required ≥2.10 для `max_sse_event_size`) |
+| Session pool | owner-task per server; `session_reuse` default on |
 
 ### Заметки совместимости (v2.3.0)
 
@@ -89,6 +94,6 @@ any → disabled (operator)
 
 ## Graceful shutdown / rolling deploy
 
-- Per-call Client context managers — долгоживущего session pool пока нет; shutdown отменяет in-flight awaits; STDIO `finally` чистит workspace/containers.
-- Rolling API/worker: in-flight invokes могут вернуть `mcp_cancelled` / connection reset; клиенты не должны auto-retry non-idempotent tools.
+- Session pool owner tasks закрываются на invalidate/shutdown; STDIO cleanup в `finally` owner task.
+- Rolling API/worker: in-flight может вернуть `mcp_cancelled` / reset; не авто-retry non-idempotent tools.
 - Orphan STDIO containers: см. STDIO sandbox runbook (`aihub-mcp-*`).

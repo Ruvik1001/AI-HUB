@@ -9,6 +9,7 @@ from typing import Any
 import yaml
 
 from ai_hub_artifact_factory.factory import ArtifactFactory
+from ai_hub_artifact_factory.rubric import REQUIRED_ARCHETYPES
 
 GOLDEN_DIR = Path(__file__).resolve().parent.parent.parent / "evals" / "golden"
 
@@ -87,13 +88,12 @@ def run_golden_pptx(factory: ArtifactFactory | None = None) -> GoldenReport:
         if any(r not in have for r in req):
             ok = False
             detail = f"missing_layouts:{req}"
-        if constraints.get("forbid_placeholders") and not qa.get("passed", True):
-            # placeholder errors fail QA
+        if constraints.get("forbid_placeholders"):
             codes = [i.get("code") for i in qa.get("issues") or []]
             if "placeholder_text" in codes:
                 ok = False
                 detail = "placeholder"
-        if not qa.get("passed", False) and any(
+        if not qa.get("structural_pass", False) and any(
             i.get("severity") == "error" for i in (qa.get("issues") or [])
         ):
             ok = False
@@ -102,10 +102,16 @@ def run_golden_pptx(factory: ArtifactFactory | None = None) -> GoldenReport:
         if not (built.get("bytes") or b"").startswith(b"PK"):
             ok = False
             detail = "not_zip"
-        # Visual statuses must be visible (never silent skip without status)
+        # Visual statuses must be visible (never silent skip / silent ready)
         if not (qa.get("statuses") or qa.get("notes")):
             ok = False
             detail = detail or "missing_qa_statuses"
+        if qa.get("visual_qa_ready") and qa.get("visual_check_not_performed"):
+            ok = False
+            detail = "contradictory_visual_flags"
+        if not qa.get("libreoffice_used") and not qa.get("visual_check_not_performed"):
+            ok = False
+            detail = detail or "missing_visual_check_not_performed"
         report.results.append(
             GoldenResult(cid, "pptx", ok, detail, qa.get("score"))
         )
@@ -147,6 +153,22 @@ def run_golden_docx(factory: ArtifactFactory | None = None) -> GoldenReport:
         qa = built.get("qa") or {}
         report.results.append(GoldenResult(cid, "docx", ok, detail, qa.get("score")))
     return report
+
+
+def listed_archetypes() -> set[str]:
+    found: set[str] = set()
+    for kind in ("pptx", "docx"):
+        for case in _load_cases(kind):
+            arch = case.get("archetype") or case.get("id")
+            if arch:
+                found.add(str(arch))
+    return found
+
+
+def required_archetypes_covered() -> tuple[bool, list[str]]:
+    have = listed_archetypes()
+    missing = [a for a in REQUIRED_ARCHETYPES if a not in have]
+    return (not missing, missing)
 
 
 def run_all_golden() -> GoldenReport:

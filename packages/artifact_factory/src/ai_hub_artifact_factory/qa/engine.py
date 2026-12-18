@@ -111,6 +111,7 @@ def run_full_qa(
     pdf_bytes = pipe.pdf_bytes
     images = list(pipe.page_images)
 
+    stub_used = False
     if not pdf_bytes and stub_allowed and attempt_libreoffice:
         n_pages = len(model.slides) if isinstance(model, DeckDocument) else max(1, len(getattr(model, "sections", []) or []) or 1)
         pdf_bytes = minimal_pdf(pages=n_pages, title=(getattr(model, "title", None) or "artifact")[:40])
@@ -118,7 +119,10 @@ def run_full_qa(
 
         images = FakeRasterBackend().rasterize(pdf_bytes)
         notes.append("stub_pdf_for_ci")
-        statuses.append(ArtifactQAStatus.QA_SKIPPED.value)  # real LO skipped
+        notes.append("visual_check_not_performed")
+        statuses.append(ArtifactQAStatus.QA_SKIPPED.value)
+        statuses.append(ArtifactQAStatus.VISUAL_CHECK_NOT_PERFORMED.value)
+        stub_used = True
         pipe_ok = True
         lo_used = False
     else:
@@ -129,22 +133,40 @@ def run_full_qa(
     if not render_ok and attempt_libreoffice and not stub_allowed:
         if ArtifactQAStatus.RENDER_FAILED.value not in statuses:
             statuses.append(ArtifactQAStatus.RENDER_FAILED.value)
+        if ArtifactQAStatus.VISUAL_CHECK_NOT_PERFORMED.value not in statuses:
+            statuses.append(ArtifactQAStatus.VISUAL_CHECK_NOT_PERFORMED.value)
+            notes.append("visual_check_not_performed")
 
-    # --- vision ---
+    # --- vision (advisory; never sole gate; never upgrades stub to visual_qa_ready) ---
     vision_used = False
     vision_skip: str | None = None
     visual_pass: bool | None = None
 
-    if not images:
+    if not lo_used:
+        # Real LibreOffice (or pinned LO container) required for visual_qa=ready
+        if ArtifactQAStatus.VISUAL_CHECK_NOT_PERFORMED.value not in statuses:
+            statuses.append(ArtifactQAStatus.VISUAL_CHECK_NOT_PERFORMED.value)
+            notes.append("visual_check_not_performed")
+        visual_pass = None
+        if not images:
+            vision_skip = "no_page_images"
+        elif stub_used:
+            vision_skip = "stub_pdf_not_visual_ready"
+            # Heuristics may still run as advisory on fake rasters
+            issues.extend(heuristic_vision_critique(kind=kind, page_images=images, notes=notes))
+            notes.append("vision_heuristic_advisory_only")
+        else:
+            vision_skip = "libreoffice_not_used"
+    elif not images:
         vision_skip = "no_page_images"
         statuses.append(ArtifactQAStatus.QA_SKIPPED.value)
+        statuses.append(ArtifactQAStatus.VISUAL_CHECK_NOT_PERFORMED.value)
         visual_pass = None
     else:
         # Always run heuristic layer on rasters
         issues.extend(heuristic_vision_critique(kind=kind, page_images=images, notes=notes))
         provider = vision
         if provider is None:
-            # default: no external LLM — heuristic only
             vision_skip = "no_vision_provider"
             notes.append("vision_heuristic_only")
         else:
@@ -180,19 +202,16 @@ def run_full_qa(
                     )
                 )
 
-        # Visual pass: no vision/geometry errors; warnings OK
+        # Visual pass: geometry (+ advisory vision) — requires real LO render
         visual_errors = [
             i
             for i in issues
             if i.severity == "error" and i.issue_type in {"geometry", "vision", "format"}
         ]
-        if vision_skip and not stub_allowed and not lo_used:
-            visual_pass = None
-        else:
-            visual_pass = len(visual_errors) == 0 and render_ok
-            statuses.append(
-                ArtifactQAStatus.VISUAL_PASS.value if visual_pass else ArtifactQAStatus.VISUAL_FAIL.value
-            )
+        visual_pass = len(visual_errors) == 0 and render_ok
+        statuses.append(
+            ArtifactQAStatus.VISUAL_PASS.value if visual_pass else ArtifactQAStatus.VISUAL_FAIL.value
+        )
 
     _, score = score_from_issues(issues)
     if structural_ok:

@@ -1,7 +1,41 @@
 # Golden PPTX tasks — structural constraints (snapshots optional under snapshots/)
+# Required archetypes (Prompt 08): investor_pitch_deck, technical_architecture_deck,
+# product_roadmap_deck (+ docs for proposal/report types).
 cases:
+  - id: investor_pitch_deck
+    title: Investor pitch deck
+    archetype: investor_pitch_deck
+    constraints: {min_slides: 6, require_layouts: [title, closing], forbid_placeholders: true}
+    slides:
+      - {layout: title, title: Acme AI Hub, subtitle: Series A narrative}
+      - {layout: bullets, title: Problem, bullets: [Fragmented AI tooling, Weak audit, No visual QA]}
+      - {layout: bullets, title: Solution, bullets: [Typed artifacts, MCP governance, Durable jobs]}
+      - {layout: chart, title: Traction, chart: {chart_type: bar, categories: [Q1, Q2, Q3], series: [{name: Pilots, values: [2, 5, 9]}]}}
+      - {layout: bullets, title: Ask, bullets: [18-month runway, Hire render + security]}
+      - {layout: closing, title: Contact, cta: Schedule diligence}
+  - id: technical_architecture_deck
+    title: Technical architecture deck
+    archetype: technical_architecture_deck
+    constraints: {min_slides: 5, require_layouts: [title, bullets]}
+    slides:
+      - {layout: title, title: Technical architecture}
+      - {layout: bullets, title: Planes, bullets: [API, Worker, Artifact factory, Integrations]}
+      - {layout: timeline, title: Request path, milestones: [Auth, Plan, Render, QA, Deliver]}
+      - {layout: two_col, title: Trust boundary, left_title: Control plane, right_title: Sandbox, left_bullets: [Secrets, Policy], right_bullets: [Untrusted code, No tokens]}
+      - {layout: closing, title: Open questions}
+  - id: product_roadmap_deck
+    title: Product roadmap deck
+    archetype: product_roadmap_deck
+    constraints: {min_slides: 5, require_layouts: [title, timeline]}
+    slides:
+      - {layout: title, title: Product roadmap, subtitle: Next two quarters}
+      - {layout: timeline, title: Q1, milestones: [Visual QA ready, Coding agent fixture, Tenancy RLS]}
+      - {layout: timeline, title: Q2, milestones: [Live GH agent, LO container CI, IDE E2E]}
+      - {layout: bullets, title: Dependencies, bullets: [Pinned LO image, Provider evals opt-in]}
+      - {layout: closing, title: Decisions needed}
   - id: product_pitch
     title: Product pitch deck
+    archetype: investor_pitch_deck
     constraints: {min_slides: 6, require_layouts: [title, closing], forbid_placeholders: true}
     slides:
       - {layout: title, title: Acme Hub, subtitle: Ship AI with control}
@@ -12,6 +46,7 @@ cases:
       - {layout: closing, title: Next step, cta: Book a technical walkthrough}
   - id: architecture_overview
     title: Architecture overview
+    archetype: technical_architecture_deck
     constraints: {min_slides: 5, require_layouts: [title, bullets]}
     slides:
       - {layout: title, title: System architecture}

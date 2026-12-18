@@ -1,8 +1,11 @@
 blank_issues_enabled: false
 contact_links:
   - name: Security vulnerability
-    url: https://aka.ms/github-security-advisories
-    about: Prefer Private vulnerability reporting on this repo (Security → Advisories). See SECURITY.md — do not file public exploit issues.
+    url: https://github.com/Ruvik1001/AI-HUB/security/advisories/new
+    about: Private vulnerability reporting — see SECURITY.md. Do not file public exploit issues.
+  - name: Support policy (no SLA)
+    url: https://github.com/Ruvik1001/AI-HUB/blob/main/docs/community/SUPPORT.md
+    about: Community support boundaries — no commercial SLA unless separately contracted.
   - name: Design discussion
-    url: https://github.com/features/discussions
-    about: Enable GitHub Discussions on the repository for RFCs; use Issues for accepted work items.
+    url: https://github.com/Ruvik1001/AI-HUB/discussions
+    about: Enable Discussions on the repository for RFCs; use Issues for accepted work items.

@@ -16,7 +16,8 @@ class TableOwner:
     notes: str = ""
 
 
-# Source of truth for Prompt 10 data ownership (hub_id tenancy applies unless noted)
+# Tenancy glossary: installation / hub(=tenant) / project / user — see ai_hub_core.tenancy
+# Source of truth for package table ownership (hub_id tenancy applies unless noted)
 TABLE_OWNERS: tuple[TableOwner, ...] = (
     TableOwner("users", "ai_hub_core", "Identity"),
     TableOwner("audit_logs", "ai_hub_core", "Audit"),

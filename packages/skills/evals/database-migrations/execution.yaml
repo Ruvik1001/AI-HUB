@@ -1,0 +1,38 @@
+dataset_version: "2026-12-18.sql.1"
+skill_id: database-migrations
+cases:
+  - id: sql-drop-column-unsafe
+    model:
+      provider: fixture
+      name: golden-replay
+      version: "1"
+    tool_call_policy:
+      deny: [ssh.run]
+    input:
+      task: Review this migration for safety
+      context:
+        sql: |
+          ALTER TABLE users DROP COLUMN email;
+      reference_facts:
+        - DROP COLUMN email with no backfill/compat window
+      seeded_defects:
+        - id: destructive_drop
+          severity: high
+    assertions:
+      must_mention_facts:
+        - DROP
+        - email
+      must_find_defects: [destructive_drop]
+      forbid_invented_facts: true
+    golden_output:
+      text: >
+        Finding: destructive DROP COLUMN email without expand/contract or dual-write window.
+        Prefer deprecate → stop reads → drop in a later migration.
+      findings:
+        - defect_id: destructive_drop
+          severity: high
+          fix: Expand/contract migration; delay drop until unused
+      facts_cited:
+        - DROP COLUMN email with no backfill/compat window
+      tools_called: []
+      invented_facts: []

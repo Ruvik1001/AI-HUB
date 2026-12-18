@@ -10,6 +10,7 @@ from ai_hub_integrations.contracts import (
     ConnectorCapability,
     ConnectorContext,
     ConnectorOp,
+    ConnectorReadiness,
     NormalizedExternalItem,
     OpResult,
 )
@@ -56,16 +57,28 @@ class LinearConnector:
                 ConnectorOp.UPDATE_TRACKER_ISSUE,
             ),
             webhook_events=("Issue", "Comment"),
-            notes="Task tracker vertical. Writes need Hub approval.",
+            notes="First full task-tracker connector (mock E2E). Live OAuth NOT RUN. Jira not shipped.",
+            readiness=ConnectorReadiness.EXPERIMENTAL,
+            category="tracker",
+            live_e2e="not_run",
+            mock_e2e="pass",
         )
 
-    async def authorize_url(self, *, state: str, redirect_uri: str, scopes: list[str]) -> str:
+    async def authorize_url(
+        self,
+        *,
+        state: str,
+        redirect_uri: str,
+        scopes: list[str],
+        code_challenge: str | None = None,
+    ) -> str:
         return build_authorize_url(
             AUTHZ,
             client_id=self.client_id,
             redirect_uri=redirect_uri,
             state=state,
             scopes=scopes or list(self.manifest().required_scopes),
+            code_challenge=code_challenge,
             extra={"actor": "user"},
         )
 

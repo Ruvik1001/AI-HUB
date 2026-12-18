@@ -12,7 +12,7 @@ Honesty constraints for pilots and marketing. Feature statuses in [docs/features
 | Skills | Execution evals exist in suite; not a guarantee of live chat tool steering quality |
 | Integrations | GitHub issues open **draft** PRs (triage note) after approval; no auto-merge; **no** sandbox test run yet — do not claim full coding agent GA |
 | Ops incidents | In-memory/sim paths strong; multi-process durability needs staging chaos |
-| LLM quality | Default evidence uses mocks; real provider cost/quality not scored |
+| LLM quality | Contract/unit PASS; live multi-provider tool matrix NOT RUN; mock evals must not be marketed as quality SLOs |
 | Scale | Multi-node soak **not** in CI |
 | Auto-migrate | Production must keep `AIHUB_AUTO_MIGRATE=0`; migrate job once per release |
 
@@ -39,7 +39,7 @@ Honesty constraints for pilots and marketing. Feature statuses in [docs/features
 ## Acceptable pilot claims
 
 - “Self-hosted AI-HUB Platform pilot (`0.2.0-pilot`) with automated unit/integration suite green.”
-- “AI-HUB IDE overlay builds against pinned Code-OSS 1.107.1 with Open VSX gallery config.”
+- “AI-HUB IDE overlay pins Code-OSS 1.151.0 (see IDE `UPSTREAM`); desktop installers not claimed.”
 - “MCP and skills available under beta trust/grant policies.”
 
 ## Forbidden claims (until evidence changes)

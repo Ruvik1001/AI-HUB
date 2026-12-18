@@ -10,7 +10,8 @@ Same Docker/Python image; different commands / env. **No duplicated business log
 | `integrations` | `AIHUB_WORKER_ROLE=integrations` | `run_task` | no | `integration.*`, `webhook.*` |
 | `scheduler` | `AIHUB_WORKER_ROLE=scheduler` | `recover_stale_tasks` | yes | N/A |
 | `tools` | `AIHUB_WORKER_ROLE=tools` | `run_task` | no | `mcp.*`, `tool.*`, `ssh.*` |
+| `coding` | `AIHUB_WORKER_ROLE=coding` | `run_task` | no | `github_issue_draft_pr`, `coding.*` |
 
 Implementation: `apps/worker/src/ai_hub_worker/roles.py` + `main.WorkerSettings`.
 
-API entrypoint remains `apps/api` (FastAPI). Bot: `apps/bot`.
+API entrypoint remains `apps/api` (FastAPI). Bot: `apps/bot`. Coding sandbox Docker is **never** required on the API container.

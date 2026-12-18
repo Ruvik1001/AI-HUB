@@ -36,6 +36,7 @@ class ConnectionService:
             meta = public_token_meta(blob)
         except Exception:  # noqa: BLE001
             meta = {"has_access_token": bool(row.secret_blob), "error": "decrypt_failed"}
+        row_meta = redact_dict(dict(row.meta or {}))
         return {
             "id": str(row.id),
             "provider": row.provider,
@@ -44,8 +45,11 @@ class ConnectionService:
             "external_account_id": row.external_account_id,
             "project_id": str(row.project_id) if row.project_id else None,
             "owner_user_id": str(row.user_id),
-            "meta": redact_dict(dict(row.meta or {})),
+            "meta": row_meta,
             "token": meta,
+            "health": row_meta.get("last_health"),
+            "last_sync_at": row_meta.get("last_sync_at"),
+            "last_error": row_meta.get("last_error"),
             "created_at": row.created_at.isoformat() if row.created_at else None,
             "updated_at": row.updated_at.isoformat() if row.updated_at else None,
         }
@@ -90,17 +94,31 @@ class ConnectionService:
             use_pkce=True,
         )
         challenge = pkce_challenge(verifier) if verifier else None
-        url = await conn.authorize_url(state=state, redirect_uri=redirect_uri, scopes=sc)
-        # For mock providers, authorize_url may ignore PKCE — still return verifier for callback
+        url = await conn.authorize_url(
+            state=state,
+            redirect_uri=redirect_uri,
+            scopes=sc,
+            code_challenge=challenge,
+        )
         await write_audit(
             self.session,
             hub_id=self.hub_id,
             user_id=self.user_id,
             action="integration.oauth.start",
             resource=provider,
-            details={"scopes": sc, "project_id": str(project_id) if project_id else None},
+            details={
+                "scopes": sc,
+                "project_id": str(project_id) if project_id else None,
+                "pkce": bool(challenge),
+            },
         )
-        return {"authorize_url": url, "state": state, "code_challenge": challenge, "provider": provider}
+        return {
+            "authorize_url": url,
+            "state": state,
+            "code_challenge": challenge,
+            "pkce": bool(challenge),
+            "provider": provider,
+        }
 
     async def complete_oauth(
         self,
@@ -116,8 +134,8 @@ class ConnectionService:
         tokens = await conn.exchange_code(
             code=code, redirect_uri=st.redirect_uri, code_verifier=st.code_verifier
         )
+        # Never leave raw secrets in audit/meta
         account = str(tokens.get("account_id") or tokens.get("login") or "unknown")
-        # Upsert by provider+account
         q = await self.session.execute(
             select(IntegrationConnection).where(
                 IntegrationConnection.hub_id == self.hub_id,
@@ -132,11 +150,15 @@ class ConnectionService:
         if isinstance(tokens.get("scope"), str) and tokens["scope"].strip():
             scopes = tokens["scope"].replace(",", " ").split()
         project_uuid = uuid.UUID(st.project_id) if st.project_id else None
+        base_meta = {**(row.meta if row else {}), **(meta or {})}
+        base_meta.pop("access_token", None)
+        base_meta.pop("refresh_token", None)
+        # Do not mark connected until HEALTH succeeds
         if row:
             row.secret_blob = blob
             row.scopes = scopes
-            row.status = "connected"
-            row.meta = {**(row.meta or {}), **(meta or {})}
+            row.status = "connecting"
+            row.meta = base_meta
             if project_uuid:
                 row.project_id = project_uuid
             row.updated_at = datetime.now(UTC)
@@ -145,14 +167,29 @@ class ConnectionService:
                 hub_id=self.hub_id,
                 user_id=self.user_id,
                 provider=st.provider,
-                status="connected",
+                status="connecting",
                 scopes=scopes,
                 external_account_id=account,
                 secret_blob=blob,
                 project_id=project_uuid,
-                meta=dict(meta or {}),
+                meta=base_meta,
             )
             self.session.add(row)
+        await self.session.flush()
+
+        health = await self._probe_health(row, tokens)
+        row.meta = {
+            **(row.meta or {}),
+            "last_health": health,
+            "last_health_at": datetime.now(UTC).isoformat(),
+        }
+        if health.get("ok"):
+            row.status = "connected"
+            row.meta.pop("last_error", None)
+        else:
+            row.status = "error"
+            row.meta["last_error"] = str(health.get("error") or "health_failed")[:300]
+        row.updated_at = datetime.now(UTC)
         await self.session.flush()
         await write_audit(
             self.session,
@@ -160,9 +197,27 @@ class ConnectionService:
             user_id=self.user_id,
             action="integration.oauth.complete",
             resource=str(row.id),
-            details={"provider": st.provider, "account_id": account},
+            details={
+                "provider": st.provider,
+                "account_id": account,
+                "status": row.status,
+                "health_ok": bool(health.get("ok")),
+            },
         )
         return self._public(row)
+
+    async def _probe_health(self, row: IntegrationConnection, tokens: dict[str, Any]) -> dict[str, Any]:
+        try:
+            conn = get_connector(row.provider)
+            ctx = self._ctx(row, tokens)
+            result = await conn.execute(ctx, ConnectorOp.HEALTH, {})
+            return {
+                "ok": bool(result.ok),
+                "error": result.error,
+                "data": redact_dict(dict(result.data or {})),
+            }
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "error": str(exc)[:200]}
 
     async def revoke(self, connection_id: uuid.UUID) -> dict[str, Any]:
         row = await self.get(connection_id)
@@ -221,8 +276,50 @@ class ConnectionService:
             access_token=str(tokens.get("access_token") or ""),
             scopes=list(row.scopes or []),
             meta=dict(row.meta or {}),
-            mock=str(tokens.get("access_token") or "").startswith(("gho_mock", "lin_mock", "ya29_mock")),
+            mock=str(tokens.get("access_token") or "").startswith(
+                ("gho_mock", "lin_mock", "ya29_mock", "tg_mock")
+            ),
         )
+
+    async def diagnostics(self, connection_id: uuid.UUID) -> dict[str, Any]:
+        """Permission test + health + cursor summary — never returns tokens."""
+        row = await self.get(connection_id)
+        if not row:
+            raise ValueError("connection_not_found")
+        tokens = decrypt_token_blob(row.secret_blob) if row.secret_blob else {}
+        health = await self._probe_health(row, tokens)
+        cursors: list[dict[str, Any]] = []
+        q = await self.session.execute(
+            select(SyncCursor).where(
+                SyncCursor.hub_id == self.hub_id,
+                SyncCursor.connection_id == row.id,
+            )
+        )
+        for c in q.scalars().all():
+            cursors.append(
+                {
+                    "resource": c.resource,
+                    "cursor": c.cursor,
+                    "updated_at": c.updated_at.isoformat() if c.updated_at else None,
+                }
+            )
+        row.meta = {
+            **(row.meta or {}),
+            "last_health": health,
+            "last_health_at": datetime.now(UTC).isoformat(),
+            "last_sync_at": cursors[0]["updated_at"] if cursors else (row.meta or {}).get("last_sync_at"),
+        }
+        if health.get("ok") and row.status in {"connecting", "error", "connected"}:
+            row.status = "connected"
+            row.meta.pop("last_error", None)
+        elif not health.get("ok"):
+            row.meta["last_error"] = str(health.get("error") or "health_failed")[:300]
+        row.updated_at = datetime.now(UTC)
+        await self.session.flush()
+        pub = self._public(row)
+        pub["cursors"] = cursors
+        pub["permission_test"] = health
+        return pub
 
     async def execute(
         self,
@@ -284,6 +381,12 @@ class ConnectionService:
         conn = get_connector(provider)
         ok, delivery_id = conn.verify_webhook(headers=headers, body=body, secret=webhook_secret)
         if not ok:
+            try:
+                from ai_hub_core.observability.metrics import record_integration_sync
+
+                record_integration_sync(outcome="fail", provider=provider)
+            except Exception:  # noqa: BLE001
+                pass
             return {"ok": False, "error": "invalid_signature"}
         delivery_id = delivery_id or delivery_fingerprint(provider, str(hash(body)))
         # Idempotent insert
@@ -295,6 +398,12 @@ class ConnectionService:
             )
         )
         if existing.scalar_one_or_none():
+            try:
+                from ai_hub_core.observability.metrics import record_integration_sync
+
+                record_integration_sync(outcome="deduped", provider=provider)
+            except Exception:  # noqa: BLE001
+                pass
             return {"ok": True, "deduped": True, "delivery_id": delivery_id}
 
         item = conn.normalize_webhook(event_type=event_type, payload=payload)
@@ -339,6 +448,13 @@ class ConnectionService:
             resource=provider,
             details={"delivery_id": delivery_id, "event_type": event_type, "status": ev.status},
         )
+        try:
+            from ai_hub_core.observability.metrics import record_integration_sync
+
+            outcome = "success" if ev.status == "processed" else ("ignored" if ev.status == "ignored" else "success")
+            record_integration_sync(outcome=outcome, provider=provider)
+        except Exception:  # noqa: BLE001
+            pass
         return {
             "ok": True,
             "deduped": False,

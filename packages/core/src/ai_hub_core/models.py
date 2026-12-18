@@ -204,6 +204,12 @@ class Task(Base):
     dead_letter_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
     side_effect_cursor: Mapped[str | None] = mapped_column(String(128), nullable=True)
     queued_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # Expand (0010): unified job envelope fields
+    project_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True, index=True)
+    kind: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    schema_version: Mapped[str] = mapped_column(String(16), default="1")
+    correlation_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    fencing_token: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

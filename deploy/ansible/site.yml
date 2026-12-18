@@ -37,3 +37,9 @@
         chdir: "{{ aihub_path }}"
       environment:
         HUB_ID: "{{ hub_id }}"
+
+    - name: Reminder — split-workers
+      ansible.builtin.debug:
+        msg: >-
+          For split-workers use deploy/docker/docker-compose.workers-remote.yml on worker hosts.
+          Upgrade path: deploy/ansible/upgrade.yml. HA is not implemented.

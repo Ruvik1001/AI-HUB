@@ -165,7 +165,8 @@ def ssh_run(
     if strict and not owner_first_seen:
         client.set_missing_host_key_policy(paramiko.RejectPolicy())
     else:
-        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        # Intentional first-seen trust only when SSH_STRICT_HOST_KEY=0 or allowlisted owner path.
+        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())  # nosec B507
     try:
         client.connect(
             hostname=host,

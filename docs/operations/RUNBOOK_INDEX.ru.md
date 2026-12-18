@@ -9,6 +9,8 @@
 | Rate limit провайдера | [provider-rate-limit.ru.md](runbooks/provider-rate-limit.ru.md) |
 | Обзор устойчивых задач | [JOBS_AND_RECOVERY.ru.md](JOBS_AND_RECOVERY.ru.md) |
 | Observability / SLO | [OBSERVABILITY_AND_SLO.ru.md](OBSERVABILITY_AND_SLO.ru.md) |
+| Capacity / load | [CAPACITY_AND_LOAD.ru.md](CAPACITY_AND_LOAD.ru.md) |
+| Chaos catalog | `scripts/chaos/CHAOS_CATALOG.md` |
 | Деплой / установка | [DEPLOYMENT.ru.md](DEPLOYMENT.ru.md) |
 | Upgrade / rollback | [UPGRADE_AND_ROLLBACK.ru.md](UPGRADE_AND_ROLLBACK.ru.md) |
 | Миграции | [MIGRATIONS.ru.md](MIGRATIONS.ru.md) |

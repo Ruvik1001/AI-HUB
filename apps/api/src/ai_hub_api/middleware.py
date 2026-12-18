@@ -34,7 +34,7 @@ def _route_class(path: str) -> str:
         return "integrations"
     if p.startswith("/api/v1/ops"):
         return "ops"
-    if p in {"/health", "/livez", "/readyz", "/metrics"}:
+    if p in {"/health", "/livez", "/readyz", "/startup", "/startupz", "/metrics"}:
         return "health"
     if p.startswith("/api/"):
         return "api_other"

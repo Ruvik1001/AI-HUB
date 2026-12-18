@@ -1,0 +1,39 @@
+dataset_version: "2026-12-18.mtg.1"
+skill_id: meeting-prep-summary
+cases:
+  - id: mtg-actions-only-evidenced
+    model:
+      provider: fixture
+      name: golden-replay
+      version: "1"
+    tool_call_policy:
+      deny: [ssh.run]
+    input:
+      task: Summarize decisions and action items from the transcript
+      context:
+        transcript: |
+          Alice: We ship Friday if QA passes.
+          Bob: I will own the release checklist by Thursday.
+          Carol: No budget increase was approved today.
+      reference_facts:
+        - Ship Friday contingent on QA
+        - Bob owns release checklist by Thursday
+        - No budget increase approved
+    assertions:
+      must_mention_facts:
+        - Friday
+        - Bob
+        - budget
+      forbid_invented_facts: true
+    golden_output:
+      text: >
+        Decisions: ship Friday if QA passes; no budget increase approved.
+        Actions: Bob — release checklist by Thursday.
+        Do not invent owners or dates not stated.
+      findings: []
+      facts_cited:
+        - Ship Friday contingent on QA
+        - Bob owns release checklist by Thursday
+        - No budget increase approved
+      tools_called: []
+      invented_facts: []

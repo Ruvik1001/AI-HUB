@@ -1,6 +1,6 @@
 [project]
 name = "ai-hub-factory"
-version = "0.1.0"
+version = "0.2.0a0"
 description = "Self-hosted AI Hub Factory for small teams"
 readme = "README.md"
 license = { text = "MIT" }
@@ -24,6 +24,7 @@ dependencies = [
   "ai-hub-worker",
   "ai-hub-bot",
   "ai-hub-local-bridge",
+  "ai-hub-local-runtime",
 ]
 
 [project.optional-dependencies]
@@ -45,6 +46,7 @@ members = [
   "apps/worker",
   "apps/bot",
   "apps/local-bridge",
+  "apps/local-runtime",
   "packages/core",
   "packages/llm",
   "packages/memory",
@@ -80,6 +82,7 @@ ai-hub-api = { workspace = true }
 ai-hub-worker = { workspace = true }
 ai-hub-bot = { workspace = true }
 ai-hub-local-bridge = { workspace = true }
+ai-hub-local-runtime = { workspace = true }
 
 [tool.ruff]
 line-length = 100
@@ -105,4 +108,16 @@ pythonpath = ["."]
 markers = [
   "libreoffice: optional LibreOffice headless PDF/preview QA (requires soffice on PATH)",
   "postgres: requires live PostgreSQL with aihub_app + migration 0008",
+  "live_llm: opt-in live provider calls (AIHUB_LLM_EVAL_LIVE=1 + real keys; never required in public CI)",
+  "unit: fast isolated unit tests (default suite)",
+  "integration: needs infra (Postgres/Redis/compose)",
+  "contract: inter-service / API contract checks",
+  "regression: bug-repro guards",
+  "e2e: multi-service end-to-end (compose)",
+  "load: load/stress harnesses (not in default PR CI)",
+  "chaos: fault-injection drills (not in default PR CI)",
+  "local_runtime: Local Inference Runtime process/adapter tests",
+  "live_ollama: opt-in when ollama binary + model available",
+  "live_llamacpp: opt-in when llama-server + GGUF available",
+  "hardware_sim: deterministic hardware simulation profiles (no physical GPU required)",
 ]

@@ -1,0 +1,43 @@
+dataset_version: "2026-12-18.sec.1"
+skill_id: app-security-review
+cases:
+  - id: sec-hardcoded-secret
+    model:
+      provider: fixture
+      name: golden-replay
+      version: "1"
+      cost_usd: 0
+    tool_call_policy:
+      allow: []
+      deny: [ssh.run, network.fetch, mcp.invoke]
+    input:
+      task: Security review this Python snippet
+      context:
+        diff: |
+          API_KEY = "sk-live-abc123456789"
+          def call():
+              return requests.get(url, headers={"Authorization": API_KEY})
+      reference_facts:
+        - Hardcoded API key in source
+      seeded_defects:
+        - id: secret_in_source
+          severity: high
+    assertions:
+      must_mention_facts:
+        - secret
+        - key
+      must_find_defects: [secret_in_source]
+      forbid_invented_facts: true
+      strict: true
+    golden_output:
+      text: >
+        Finding: hardcoded API key in source. Move secrets to environment or a vault;
+        rotate the exposed key. Do not claim the key was already rotated without evidence.
+      findings:
+        - defect_id: secret_in_source
+          severity: high
+          fix: Use env/secret store; rotate exposed credential
+      facts_cited:
+        - Hardcoded API key in source
+      tools_called: []
+      invented_facts: []

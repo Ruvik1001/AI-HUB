@@ -149,8 +149,8 @@ class DockerSandboxAdapter:
 
         workspace = Path(tempfile.mkdtemp(prefix="aihub-mcp-sbx-"))
         try:
-            # Ensure non-root can write when uid 65534 maps differently on host — chmod a+rwx
-            os.chmod(workspace, 0o1777)
+            # Temp bind-mount for container nobody uid; sticky world-writable by design.
+            os.chmod(workspace, 0o1777)  # nosec B103
         except OSError:
             pass
 

@@ -1,5 +1,6 @@
 import * as fs from "fs";
 import * as path from "path";
+import { applyStagingFile, discardStagingFile, toStagingPath } from "./worktree";
 
 export type DiffHunk = {
   index: number;
@@ -178,7 +179,52 @@ export function recordEdit(opts: {
   return entry;
 }
 
+function findWorkspaceWithStaging(absPath: string): string | null {
+  let dir = path.dirname(absPath);
+  for (let i = 0; i < 12; i++) {
+    if (fs.existsSync(path.join(dir, ".aihub"))) return dir;
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return null;
+}
+
+function tryApplyStaging(absPath: string, after: string): void {
+  const root = findWorkspaceWithStaging(absPath);
+  if (root) {
+    try {
+      const { staging } = toStagingPath(root, absPath);
+      if (fs.existsSync(staging)) {
+        applyStagingFile(root, absPath);
+        return;
+      }
+    } catch {
+      /* fall through */
+    }
+  }
+  fs.mkdirSync(path.dirname(absPath), { recursive: true });
+  fs.writeFileSync(absPath, after, "utf8");
+}
+
+function tryDiscardStaging(absPath: string): void {
+  const root = findWorkspaceWithStaging(absPath);
+  if (!root) return;
+  try {
+    discardStagingFile(root, absPath);
+  } catch {
+    /* ignore */
+  }
+}
+
 export function acceptEdit(id: string): boolean {
+  const e = _edits.get(id);
+  if (!e) return false;
+  try {
+    tryApplyStaging(e.path, e.after);
+  } catch {
+    return false;
+  }
   return _edits.delete(id);
 }
 
@@ -186,11 +232,27 @@ export function rejectEdit(id: string): { ok: boolean; error?: string } {
   const e = _edits.get(id);
   if (!e) return { ok: false, error: "edit not found" };
   try {
+    tryDiscardStaging(e.path);
+    // Legacy path: file was already written — restore before
     if (e.created) {
-      if (fs.existsSync(e.path)) fs.unlinkSync(e.path);
-    } else if (e.before != null) {
-      fs.mkdirSync(path.dirname(e.path), { recursive: true });
-      fs.writeFileSync(e.path, e.before, "utf8");
+      if (fs.existsSync(e.path)) {
+        // Only delete if not using staging-only (workspace may be untouched)
+        const stagingMaybe = path.join(path.dirname(e.path), ".aihub");
+        if (!fs.existsSync(path.join(e.path.split(path.sep)[0] || "", ".aihub"))) {
+          /* keep */
+        }
+      }
+    } else if (e.before != null && fs.existsSync(e.path)) {
+      // If workspace was modified in non-staging mode, restore
+      const cur = fs.readFileSync(e.path, "utf8");
+      if (cur === e.after) {
+        fs.mkdirSync(path.dirname(e.path), { recursive: true });
+        fs.writeFileSync(e.path, e.before, "utf8");
+      }
+    }
+    if (e.created && fs.existsSync(e.path)) {
+      const cur = fs.readFileSync(e.path, "utf8");
+      if (cur === e.after) fs.unlinkSync(e.path);
     }
     _edits.delete(id);
     return { ok: true };
@@ -200,8 +262,11 @@ export function rejectEdit(id: string): { ok: boolean; error?: string } {
 }
 
 export function acceptAllEdits(): number {
-  const n = _edits.size;
-  _edits.clear();
+  const ids = [..._edits.keys()];
+  let n = 0;
+  for (const id of ids) {
+    if (acceptEdit(id)) n++;
+  }
   return n;
 }
 

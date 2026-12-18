@@ -1,0 +1,42 @@
+dataset_version: "2026-12-18.plan.1"
+skill_id: requirements-to-plan
+cases:
+  - id: plan-mvp-scope
+    model:
+      provider: fixture
+      name: golden-replay
+      version: "1"
+    tool_call_policy:
+      deny: [ssh.run, mcp.invoke]
+    input:
+      task: Turn requirements into a short delivery plan
+      context:
+        brief: |
+          Build export CSV for usage records. Must respect hub_id tenancy.
+          No new billing provider in v1.
+      reference_facts:
+        - CSV export of usage
+        - hub_id tenancy required
+        - No new billing provider in v1
+    assertions:
+      must_mention_facts:
+        - CSV
+        - hub_id
+        - billing
+      forbid_invented_facts: true
+    golden_output:
+      text: >
+        Plan: (1) define CSV columns for usage, (2) filter by hub_id, (3) API + test.
+        Out of scope v1: new billing provider. Milestones testable via unit/API tests.
+      findings: []
+      facts_cited:
+        - CSV export of usage
+        - hub_id tenancy required
+        - No new billing provider in v1
+      tools_called: []
+      invented_facts: []
+      sections:
+        milestones:
+          - define schema
+          - hub filter
+          - ship API

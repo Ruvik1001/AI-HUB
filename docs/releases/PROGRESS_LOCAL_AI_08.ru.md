@@ -1,0 +1,3 @@
+# PROGRESS Stage 8 (RU)
+
+Канон: [PROGRESS_LOCAL_AI_08.md](PROGRESS_LOCAL_AI_08.md).

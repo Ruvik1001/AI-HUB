@@ -32,12 +32,19 @@ validate bytes/type/size
 | Status | Meaning |
 |--------|---------|
 | `structural_pass` / `structural_fail` | Model + OOXML checks |
-| `visual_pass` / `visual_fail` | Geometry (+ vision) on rendered pages |
+| `visual_pass` / `visual_fail` | Geometry (+ vision) after **real** LibreOffice PDF |
+| `visual_check_not_performed` | LO/renderer unavailable or stub PDF — **never** silent downgrade |
 | `render_failed` | PDF/raster failed (timeout, corrupt, LO error) |
-| `qa_skipped` | Vision/LO unavailable — **not** a silent pass |
+| `qa_skipped` | Vision provider unavailable — advisory only |
 | `repair_exhausted` | Hit iteration/time/token/cost cap |
 
-**Rule:** do not claim overall artifact success if render is missing or visual QA was skipped without an explicit stub/CI policy.
+| Flag | Meaning |
+|------|---------|
+| `qa.passed` | Structural OOXML OK (not a client visual claim) |
+| `qa.visual_qa_ready` | **Only** when LibreOffice used and visual_pass | 
+| `qa.visual_check_not_performed` | Must be true when `visual_qa_ready` is false due to missing LO |
+
+**Rule:** Never claim `visual_qa=ready` in product capabilities without LibreOffice/pinned artifact image. Stub PDF is CI-only and must emit `visual_check_not_performed`.
 
 ## Repair budgets
 
