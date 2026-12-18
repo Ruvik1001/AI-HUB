@@ -5,9 +5,11 @@ Revises: 0006
 
 Expand/contract:
   - Expand: nullable lease/scheduling columns on tasks; new outbox/inbox tables.
-  - Backfill: copy checkpoint.idempotency_key / lease_* into columns when present.
+  - Backfill: copy checkpoint idempotency_key into column when present.
   - Contract (later): stop writing lease fields into checkpoint JSON only.
   - Rollback: drops new tables/columns; checkpoint JSON remains source during downgrade window.
+
+Note: 0001 create_all may already create these objects on fresh DBs — upgrade is idempotent.
 """
 
 from __future__ import annotations
@@ -40,7 +42,15 @@ def upgrade() -> None:
             ("max_attempts", sa.Column("max_attempts", sa.Integer(), server_default="5", nullable=False)),
             ("next_run_at", sa.Column("next_run_at", sa.Float(), nullable=True)),
             ("deadline_at", sa.Column("deadline_at", sa.Float(), nullable=True)),
-            ("cancel_requested", sa.Column("cancel_requested", sa.Boolean(), server_default=sa.text("false"), nullable=False)),
+            (
+                "cancel_requested",
+                sa.Column(
+                    "cancel_requested",
+                    sa.Boolean(),
+                    server_default=sa.text("false"),
+                    nullable=False,
+                ),
+            ),
             ("cancel_mode", sa.Column("cancel_mode", sa.String(32), nullable=True)),
             ("dead_letter_reason", sa.Column("dead_letter_reason", sa.String(300), nullable=True)),
             ("side_effect_cursor", sa.Column("side_effect_cursor", sa.String(128), nullable=True)),
@@ -49,49 +59,50 @@ def upgrade() -> None:
         for name, col in adds:
             if name not in cols:
                 op.add_column("tasks", col)
-        # Indexes / unique (idempotent-ish)
-        idxs = {i["name"] for i in insp.get_indexes("tasks")}
-        if "ix_tasks_status" not in idxs and "status" in (cols | {a[0] for a in adds}):
-            try:
-                op.create_index("ix_tasks_status", "tasks", ["status"])
-            except Exception:  # noqa: BLE001
-                pass
-        if "ix_tasks_lease_until" not in idxs:
-            try:
-                op.create_index("ix_tasks_lease_until", "tasks", ["lease_until"])
-            except Exception:  # noqa: BLE001
-                pass
-        if "ix_tasks_next_run_at" not in idxs:
-            try:
-                op.create_index("ix_tasks_next_run_at", "tasks", ["next_run_at"])
-            except Exception:  # noqa: BLE001
-                pass
+
+        # Prefer IF NOT EXISTS so we never abort the migration transaction
+        op.execute(text("CREATE INDEX IF NOT EXISTS ix_tasks_status ON tasks (status)"))
+        op.execute(text("CREATE INDEX IF NOT EXISTS ix_tasks_lease_until ON tasks (lease_until)"))
+        op.execute(text("CREATE INDEX IF NOT EXISTS ix_tasks_next_run_at ON tasks (next_run_at)"))
+        op.execute(text("CREATE INDEX IF NOT EXISTS ix_tasks_idempotency_key ON tasks (idempotency_key)"))
+
         uqs = {u["name"] for u in insp.get_unique_constraints("tasks")}
-        if "uq_tasks_hub_idempotency" not in uqs:
-            try:
-                op.create_unique_constraint(
-                    "uq_tasks_hub_idempotency", "tasks", ["hub_id", "idempotency_key"]
-                )
-            except Exception:  # noqa: BLE001
-                pass
-        # Best-effort backfill from checkpoint JSON
-        try:
-            conn.execute(
+        # Also detect unique indexes created by create_all
+        idxs = {i["name"] for i in insp.get_indexes("tasks")}
+        if "uq_tasks_hub_idempotency" not in uqs and "uq_tasks_hub_idempotency" not in idxs:
+            op.execute(
                 text(
                     """
-                    UPDATE tasks
-                    SET idempotency_key = COALESCE(
-                        idempotency_key,
-                        checkpoint->>'idempotency_key'
-                    )
-                    WHERE idempotency_key IS NULL
-                      AND checkpoint ? 'idempotency_key'
+                    DO $$
+                    BEGIN
+                      IF NOT EXISTS (
+                        SELECT 1 FROM pg_constraint WHERE conname = 'uq_tasks_hub_idempotency'
+                      ) THEN
+                        ALTER TABLE tasks
+                          ADD CONSTRAINT uq_tasks_hub_idempotency
+                          UNIQUE (hub_id, idempotency_key);
+                      END IF;
+                    END $$;
                     """
                 )
             )
-        except Exception:  # noqa: BLE001
-            pass
 
+        # JSON (not jsonb) safe: use ->> null check, not ? operator
+        op.execute(
+            text(
+                """
+                UPDATE tasks
+                SET idempotency_key = COALESCE(
+                    idempotency_key,
+                    checkpoint->>'idempotency_key'
+                )
+                WHERE idempotency_key IS NULL
+                  AND (checkpoint->>'idempotency_key') IS NOT NULL
+                """
+            )
+        )
+
+    insp = inspect(conn)
     if "task_outbox" not in insp.get_table_names():
         op.create_table(
             "task_outbox",
@@ -106,9 +117,13 @@ def upgrade() -> None:
             sa.Column("attempts", sa.Integer(), server_default="0"),
             sa.Column("last_error", sa.String(500), nullable=True),
         )
-        op.create_index("ix_task_outbox_hub_id", "task_outbox", ["hub_id"])
-        op.create_index("ix_task_outbox_aggregate_id", "task_outbox", ["aggregate_id"])
-        op.create_index("ix_task_outbox_event_type", "task_outbox", ["event_type"])
+        op.execute(text("CREATE INDEX IF NOT EXISTS ix_task_outbox_hub_id ON task_outbox (hub_id)"))
+        op.execute(
+            text("CREATE INDEX IF NOT EXISTS ix_task_outbox_aggregate_id ON task_outbox (aggregate_id)")
+        )
+        op.execute(
+            text("CREATE INDEX IF NOT EXISTS ix_task_outbox_event_type ON task_outbox (event_type)")
+        )
 
     if "task_inbox" not in insp.get_table_names():
         op.create_table(
@@ -122,14 +137,14 @@ def upgrade() -> None:
             sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()")),
             sa.UniqueConstraint("hub_id", "idempotency_key", name="uq_task_inbox_hub_key"),
         )
-        op.create_index("ix_task_inbox_hub_id", "task_inbox", ["hub_id"])
+        op.execute(text("CREATE INDEX IF NOT EXISTS ix_task_inbox_hub_id ON task_inbox (hub_id)"))
 
 
 def downgrade() -> None:
     conn = op.get_bind()
     if conn.dialect.name != "postgresql":
         return
-    from sqlalchemy import inspect
+    from sqlalchemy import inspect, text
 
     insp = inspect(conn)
     if "task_inbox" in insp.get_table_names():
@@ -138,6 +153,7 @@ def downgrade() -> None:
         op.drop_table("task_outbox")
     if "tasks" in insp.get_table_names():
         cols = {c["name"] for c in insp.get_columns("tasks")}
+        op.execute(text("ALTER TABLE tasks DROP CONSTRAINT IF EXISTS uq_tasks_hub_idempotency"))
         for name in (
             "queued_at",
             "side_effect_cursor",
