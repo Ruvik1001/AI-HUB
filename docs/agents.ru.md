@@ -10,43 +10,49 @@
 | **Debug** | Гипотезы → repro → минимальный фикс | cheap + standard |
 | **Multitask** | Durable Task + параллельная работа | per-task |
 
-Полный пайплайн хода (auth → skills → fast/оркестрация): [request-flow.ru.md](request-flow.ru.md).
+Полный пайплайн хода: [request-flow.ru.md](request-flow.ru.md).
 
 ## Агенты ≠ skills
 
-- **Агент** — персона (кто отвечает): цель, тир модели, system prompt, дефолтные skill id.
-- **Skill** — плейбук в system prompt (как работать): DoD, coding craft, презентации, …
-
-```mermaid
-flowchart LR
-  msg[Сообщение] --> router[Keyword_route_agent]
-  router --> agent[Персона_агента]
-  agent --> bind[SkillCatalog.bind]
-  msg --> suggest[Skill_по_ключевым_словам]
-  suggest --> bind
-  bind --> llm[LLM_плюс_tools]
-  llm --> more[skills_list_или_skills_apply]
-```
+| | **Агент** | **Skill** |
+|---|-----------|-----------|
+| Роль | Персона / зона ответственности (кто отвечает) | Процедура задачи (как работать) |
+| Содержимое | Цель, тир, system prompt, дефолтные skill id | `manifest.yaml` + `SKILL.md` |
+| Выбор | UI, sticky, keyword-роутер | Keywords → intents → pins/presets → фильтры |
+| Права | Сам по себе tools не выдаёт | **Не может** расширять permissions, включать tools или обходить approvals |
 
 Working Profile подмешивается **до** skills.
 
-## Где лежат
+## Платформа skills
 
 | Что | Путь |
 |-----|------|
-| Реестр агентов + keyword-роутер | `packages/agents/src/ai_hub_agents/catalog.py` |
-| Опциональные YAML агентов | `packages/agents/agents_catalog/*.yaml` |
-| Файлы skills | `packages/skills/skills_catalog/` |
-| Лоадер + `SKILL_TRIGGERS` | `packages/skills/src/ai_hub_skills/catalog.py` |
+| Manifest (Pydantic) | `packages/skills/src/ai_hub_skills/manifest.py` |
+| Лоадер, aliases, presets | `catalog.py` |
+| Selection (без LLM на каждый короткий вопрос) | `selection.py` |
+| Trust / injection | `trust.py` |
+| Progressive disclosure | `progressive.py` |
+| Eval runner + fixtures | `eval_runner.py`, `packages/skills/evals/` |
+| First-party каталог | `skills_catalog/first_party/<id>/` |
+| HTTP | `GET /api/v1/skills`, `POST /api/v1/skills/select`, `GET /api/v1/skills/evals/dashboard` |
 
-## Как skills цепляются на ход
+Статусы: `draft` → `reviewed` → `approved` (`disabled` / `deprecated`). Импортированные skills — недоверенные до review; shell из текста skill не исполняется автоматически.
 
-1. База — `skills` выбранного агента (или `cost_aware`).
-2. Добавляются id из `SkillCatalog.suggest(message)` по ключевым словам.
-3. В VS Code всегда `codebase_nav`; в Agent/Debug/Multitask ещё `coding_craft`.
-4. `bind(...)` склеивает тексты плейбуков в `system_extra`.
-5. Модель может догрузить ещё через `skills_list` / `skills_apply`.
+### Подмешивание на ход
+
+1. Pin дефолтов агента + `skill_ids` / `skill_preset`.
+2. Auto: keywords + дешёвые intent-правила (без LLM на короткий вопрос).
+3. Фильтры: mode, disabled, risk/tools, token budget.
+4. Progressive bind только нужных секций.
+5. В ответе: `applied_skills` (id + reasons), `skill_intents`.
+6. `skills_list` / `skills_apply` mid-turn без эскалации authz.
+
+Legacy id (`codebase_nav`, `coding_craft`, …) резолвятся в first-party пакеты.
+
+## Первая волна (curated)
+
+Engineering, Product/UI/Data, Documents, SRE/support, Team + built-ins (`cost_aware`, `security_basics`, `dod_checklist`) — полный список и статусы: `GET /api/v1/skills`. EN: [agents.md](agents.md).
 
 ## Каталог агентов (40+)
 
-Product, Backend, Frontend, Data, Quality, Docs/biz, Ops, AI, Meta — см. EN [agents.md](agents.md) или `catalog.py`. Свои роли — YAML в `agents_catalog/` без правок ядра.
+См. EN [agents.md](agents.md) или `packages/agents/.../catalog.py`. Новые роли — YAML в `agents_catalog/`; новые skills — каталог `first_party/` / `team` / `user` без правок ядра.

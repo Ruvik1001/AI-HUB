@@ -41,17 +41,27 @@ ansible-playbook deploy/ansible/site.yml -l group_hubs
 
 Per-host `hub_id`; secrets via Ansible Vault (not committed).
 
-## Health
+## Health (as implemented)
 
-- `GET /health` — API process
-- DB + Redis ping
-- LiteLLM models list (when configured)
-- Telegram `getMe` (when bot enabled)
+| Endpoint | Meaning |
+|----------|---------|
+| `GET /livez` | Process up (no dependency checks) |
+| `GET /readyz` | DB required (503 if down); Redis reported |
+| `GET /health` | DB + Redis + honesty fields (`mcp_invoke`, worker, indexer) |
 
-## Restore
+There is **no** LiteLLM model-list or Telegram `getMe` probe in the current health router.
 
-Archive `data/` + `config/` + `secrets.env`, then:
+## Backup / restore (supported path)
+
+Database dump (recommended):
 
 ```bash
-./deploy/scripts/install.sh --instance myhub --restore /path/to/backup.tar.gz
+./deploy/scripts/backup.sh <instance> ./backups
+# → backups/aihub-<instance>-<stamp>.sql.gz
+
+CONFIRM=YES ./deploy/scripts/restore.sh ./backups/aihub-….sql.gz
 ```
+
+Also copy `instances/<id>/secrets.env` and hub config offline — they are **not** inside the SQL dump.
+
+`install.sh --restore *.tar.gz` restores an **instance directory archive**, not the `pg_dump` from `backup.sh`. Do not mix the two paths.

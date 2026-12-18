@@ -47,9 +47,11 @@ services:
       VOICE_MODELS_DIR: /data/voice-models
       WHISPER_MODEL: ${WHISPER_MODEL:-tiny}
       PIPER_VOICE: ${PIPER_VOICE:-ru_RU-dmitri-medium}
+      HUB_FILES_DIR: /data/hub-files
     volumes:
       - ../../instances/_template:/instance:ro
       - voice_models:/data/voice-models
+      - aihub_hub_files:/data/hub-files
     ports:
       - "8000:8000"
     depends_on:
@@ -118,3 +120,4 @@ services:
 volumes:
   pgdata:
   voice_models:
+  aihub_hub_files:

@@ -1,0 +1,38 @@
+# Changelog
+
+All notable changes are recorded here. Versions follow product honesty: **pilot** builds are not “GA”.
+
+Format inspired by [Keep a Changelog](https://keepachangelog.com/).
+
+## [Unreleased]
+
+### Added
+
+- Operations plane (`packages/ops`): telemetry ingest, incident workflow L0–L4, allowlisted runbooks, kill switch, acceptance simulations
+- Integration plane (`packages/integrations`): GitHub / Linear / Calendar / Meeting connectors + Alembic `0004`
+- Artifact Factory package + DOCX/PPTX structural QA path
+- Skills platform metadata / trust / eval hooks
+- Public launch pack: feature matrix, SECURITY.md, demo scenarios, issue templates, release notes process
+
+### Changed
+
+- README / architecture stack wording: ModelRouter (OpenAI-compatible) — not claiming installed `litellm` or `pgvector` packages
+- Health docs aligned to `/livez` / `/readyz` / `/health` as implemented
+- Backup/restore docs aligned to `backup.sh` (pg_dump) + `restore.sh` (CONFIRM=YES)
+
+### Security
+
+- CI: gitleaks + pip-audit retained; extension typecheck/tests and prod compose config added to release gate
+
+## [0.2.0-pilot] — 2026-12-18
+
+Pilot tag corresponding to `GET /api/v1/product/capabilities` → `version: "0.2.0-pilot"`.
+
+- Modular monolith: FastAPI API, ARQ worker, Next.js web, aiogram bot, VS Code extension `0.5.1`
+- Hub-scoped auth (`hub_id`), JWT, budgets, structured SSH / Operator Mode
+- MCP SDK v2 path in chat when grants exist (**beta**, not GA)
+- Postgres Alembic migrations through `0005` (ops tables)
+
+## [0.1.0] — prior
+
+Initial factory scaffolding and Compose-per-hub install path.

@@ -27,8 +27,8 @@ Phases depend on prior gates. Priority mirrors audit P0–P3.
 |----|------|---------|---------------|
 | P1.1 | Tool Execution Plane skeleton (registry + risk + audit) wrapping existing native tools | P0.2 | Native tools registered; chat uses registry without behavior change |
 | P1.2 | MCP SDK v2 + chat inject (memory/stdio/http) | ADR-003 | **Landed baseline:** discover→grant→chat tool call (see `tests/test_mcp_chat_loop.py`); remaining: long-lived session pool, OAuth 2.1 UX, sandbox worker |
-| P1.3 | Split `doc_tool` renderers; typed slide/doc schema; keep gates | P0.2 | Unit tests per format; no behavior regression on md/csv |
-| P1.4 | Artifact preview QA (minimal): pptx unzip structure checks + optional PDF later | P1.3 | Fail gate on empty slides / missing relationships |
+| P1.3 | ~~Split `doc_tool` / typed schema~~ → `artifact_factory` (ADR-006) | — | Keep golden green; remove legacy OOXML (TD-007) |
+| P1.4 | LO PDF/thumbnail QA job + demote call-count gates | P1.3 | `pytest -m libreoffice` in CI image with soffice |
 | P1.5 | VS Code: extract webview assets; Markdown sanitize; sync EXT_VERSION | P0.3 | Sidebar renders fenced code; version single-sourced |
 | P1.6 | Delete `_monolith_snapshot.py` after import proof | P0.2 | Tree smaller; CI green |
 | P1.7 | Extract chat orchestration module (phase runner + gates) behind facade | P0.2, P1.1 | Line count chat.py ↓ without API break |

@@ -5,5 +5,7 @@ COPY pyproject.toml README.md LICENSE ./
 COPY packages ./packages
 COPY apps ./apps
 RUN uv sync --no-dev --package ai-hub-worker
+# Optional Artifact Factory visual QA: install LibreOffice in a dedicated image/job, set
+# AIHUB_ARTIFACT_LIBREOFFICE=1. Not required for API unit CI (structural OOXML checks suffice).
 ENV PATH="/app/.venv/bin:$PATH"
 CMD ["arq", "ai_hub_worker.main.WorkerSettings"]

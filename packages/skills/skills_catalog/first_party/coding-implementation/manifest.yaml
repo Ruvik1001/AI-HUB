@@ -1,0 +1,41 @@
+id: coding-implementation
+name: Code implementation
+version: 1.0.0
+category: engineering
+summary: Minimal correct diffs matching project patterns.
+triggers:
+  include:
+  - implement
+  - реализуй
+  - добав функ
+  - напиши код
+  - feature
+  - код
+  - code
+  exclude: []
+intents:
+- implement
+required_tools:
+- local_grep
+optional_tools: []
+allowed_modes:
+- agent
+- debug
+risk_level: write_reversible
+model_capabilities:
+- tool_calling
+context_budget_tokens: 3500
+dependencies: []
+outputs: []
+trust_level: first_party
+status: approved
+license: MIT
+owner: ai-hub
+author: ai-hub
+source: first_party
+permissions:
+- prompt
+priority_sections:
+- Bar
+- Process
+- Forbidden

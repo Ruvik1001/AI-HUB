@@ -35,7 +35,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # Full history so secret scan survives force-pushes / rewrites
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v4
         with:
@@ -44,7 +43,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Sync
-        run: uv sync
+        run: uv sync --all-packages
       - name: Ruff
         run: uv run ruff check .
       - name: Pytest (sqlite unit)
@@ -58,39 +57,95 @@ jobs:
         run: uv run python -c "from ai_hub_core.migrate import upgrade_head; upgrade_head('postgresql+asyncpg://aihub:aihub@localhost:5432/aihub')"
         env:
           DATABASE_URL: postgresql+asyncpg://aihub:aihub@localhost:5432/aihub
-      - name: Integration claim/execute on Postgres+Redis
-        run: uv run pytest -q tests/test_task_handlers.py tests/test_policy_engine.py tests/test_redis_reconnect.py tests/test_ssh_security.py
+      - name: Migration smoke (tables exist)
+        run: |
+          uv run python - <<'PY'
+          import asyncio
+          from sqlalchemy import text
+          from ai_hub_core.config import Settings
+          from ai_hub_core.db import get_engine, init_db
+
+          url = "postgresql+asyncpg://aihub:aihub@localhost:5432/aihub"
+          init_db(Settings(database_url=url, hub_id="ci", jwt_secret="ci-jwt-secret-not-for-prod"))
+
+          async def main():
+              eng = get_engine()
+              async with eng.connect() as conn:
+                  for table in (
+                      "users",
+                      "integration_connections",
+                      "ops_incidents",
+                      "ops_telemetry_events",
+                  ):
+                      await conn.execute(text(f"SELECT 1 FROM {table} LIMIT 0"))
+              print("migration_smoke_ok")
+
+          asyncio.run(main())
+          PY
+        env:
+          DATABASE_URL: postgresql+asyncpg://aihub:aihub@localhost:5432/aihub
+      - name: Integration + contract subset (Postgres+Redis)
+        run: |
+          uv run pytest -q \
+            tests/test_task_handlers.py \
+            tests/test_policy_engine.py \
+            tests/test_redis_reconnect.py \
+            tests/test_ssh_security.py \
+            tests/test_tenancy_leak.py \
+            tests/test_tenancy_operator.py \
+            tests/test_mcp_chat_loop.py \
+            tests/test_product_surface.py \
+            tests/test_integrations_framework.py \
+            tests/test_ops_incidents.py \
+            tests/test_artifact_factory.py \
+            tests/test_skills_platform.py
         env:
           LLM_MOCK: "1"
           REDIS_URL: redis://localhost:6379/0
           DATABASE_URL: postgresql+asyncpg://aihub:aihub@localhost:5432/aihub
           AIHUB_ALLOW_INLINE_TASKS: "1"
           AIHUB_SKIP_ARQ: "1"
-      # Direct CLI (not gitleaks-action): action uses before..after and breaks after history rewrite
+          AIHUB_APPROVALS_MEMORY: "1"
+          AIHUB_INTEGRATIONS_MOCK: "1"
+          INTEGRATION_SECRET_KEY: "ci-integration-secret-key-please-change"
       - name: Secret scan (gitleaks)
         run: |
           curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz" \
             | tar -xz -C /tmp gitleaks
           /tmp/gitleaks detect --source . --verbose --redact --exit-code 1
-      - name: Dependency audit
+      - name: Dependency audit (pip-audit)
         run: |
           uv export --no-dev --no-emit-workspace -o /tmp/reqs.txt
           grep -v '^-e ' /tmp/reqs.txt > /tmp/reqs-audit.txt || true
           pip install pip-audit -q
           pip-audit -r /tmp/reqs-audit.txt
+      - name: SBOM (CycloneDX via cyclonedx-py if available)
+        continue-on-error: true
+        run: |
+          pip install cyclonedx-bom -q
+          # Report-only: failure must not invent a clean bill of health
+          cyclonedx-py environment -o sbom.cdx.json || uv export -o sbom-uv-export.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: python-sbom
+          path: |
+            sbom.cdx.json
+            sbom-uv-export.txt
+          if-no-files-found: ignore
 
   compose:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Compose config
+      - name: Compose config (dev)
+        run: docker compose -f deploy/docker/docker-compose.yml config --quiet
+      - name: Compose config (prod)
         run: |
-          if [ -f deploy/docker/docker-compose.yml ]; then
-            docker compose -f deploy/docker/docker-compose.yml config
-          elif [ -f docker-compose.yml ]; then
-            docker compose -f docker-compose.yml config
+          if [ -f deploy/docker/docker-compose.prod.yml ]; then
+            docker compose -f deploy/docker/docker-compose.prod.yml config --quiet
           else
-            echo "No compose file found" && exit 1
+            echo "prod compose missing" && exit 1
           fi
 
   web:
@@ -108,3 +163,42 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build
+      - name: npm audit (report)
+        continue-on-error: true
+        run: npm audit --omit=dev --json > npm-audit.json || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: web-npm-audit
+          path: apps/web/npm-audit.json
+          if-no-files-found: ignore
+
+  vscode-extension:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/vscode-extension
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: apps/vscode-extension/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  container-scan:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Trivy Dockerfile.api (report-only)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: "fs"
+          scan-ref: "deploy/docker"
+          format: "table"
+          exit-code: "0"
+          severity: "CRITICAL,HIGH"

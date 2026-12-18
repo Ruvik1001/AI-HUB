@@ -29,12 +29,12 @@ flowchart TD
 | 2 | Conversation | Sticky continuum or new thread | `ConversationService` |
 | 3 | Mode | Ask / Plan / Agent / Debug / Multitask | request or conv default |
 | 4 | Agent | Explicit `agent_id`, else keyword `route_agent`, else sticky | `packages/agents` |
-| 5 | Skills | Agent defaults + keyword `suggest` + VS Code extras → text blocks in system prompt | `packages/skills` |
+| 5 | Skills | Agent/request pins + keyword/intent `select` (no per-turn LLM) + progressive bind; response exposes `applied_skills` | `packages/skills` |
 | 6 | Context | Working Profile, operator block, mode policy, tool cheat-sheet, file previews | memory + chat |
 | 7 | Model / tools | Auto depth tier; tool allowlist by mode/channel/ops | `estimate_auto_depth`, tool filters |
 | 8a | Fast path | One LLM loop with tools (`max_tool_rounds`) | `should_orchestrate` = false |
 | 8b | Orchestrated | Planner → phase workers → assemble | `phase_plan.py` |
-| 9 | Gates | Extra pass if deck/doc claimed but tools skipped | deck / doc gates |
+| 9 | Gates | Delivery/QA gates via Artifact Factory (call counts interim; structural QA on doc_create) | `artifact_factory.gates` |
 | 10 | Persist | Assistant message, usage ledger, optional Task (Multitask) | DB |
 
 **Multitask** also creates a durable Task and may enqueue worker handling; the first reply still goes through this chat path.
@@ -43,12 +43,12 @@ flowchart TD
 
 | | **Agents** | **Skills** |
 |---|------------|------------|
-| Role | Niche persona (tier bias, goal, system prompt) | Playbooks injected into the prompt |
-| Where | Built-in list in `packages/agents/.../catalog.py` + optional YAML in `packages/agents/agents_catalog/` | Markdown/YAML in `packages/skills/skills_catalog/` + a few built-ins in `SkillCatalog` |
-| Selection | UI pick, sticky, or keyword router | Auto keywords (`SKILL_TRIGGERS`) + agent’s `skills` list + model tools `skills_list` / `skills_apply` |
-| Effect | Who you “are” this turn | How to work (DoD, coding craft, presentations, …) |
+| Role | Niche persona (tier bias, goal, system prompt) | Versioned procedures (`manifest.yaml` + `SKILL.md`) |
+| Where | `packages/agents/.../catalog.py` + `agents_catalog/*.yaml` | `skills_catalog/first_party/<id>/` (+ team/user/imported) |
+| Selection | UI, sticky, or keyword router | Keywords → intents → pins/presets → mode/risk/budget; tools `skills_list` / `skills_apply` |
+| Effect | Who you “are” this turn | How to work — **cannot** expand authz |
 
-Current on-disk skills (examples): `coding_craft`, `codebase_nav`, `document_writing`, `presentation`, `revision_loop`, `dod_checklist`, plus built-ins `cost_aware`, `security_basics`.
+First-wave examples: `coding-implementation`, `codebase-navigation`, `incident-triage-5xx`, `presentation-narrative`, … Statuses: `GET /api/v1/skills`. Evals: `GET /api/v1/skills/evals/dashboard`.
 
 ## Fast path vs orchestration
 

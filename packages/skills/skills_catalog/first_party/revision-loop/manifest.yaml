@@ -1,0 +1,41 @@
+id: revision-loop
+name: Revision loop
+version: 1.0.0
+category: quality
+summary: Iterate on artifacts from concrete feedback.
+triggers:
+  include:
+  - доработ
+  - правк
+  - исправ
+  - переделай
+  - revision
+  exclude: []
+intents:
+- implement
+- present
+- document
+required_tools: []
+optional_tools: []
+allowed_modes:
+- agent
+- ask
+risk_level: write_reversible
+model_capabilities:
+- tool_calling
+context_budget_tokens: 3500
+dependencies: []
+outputs: []
+trust_level: first_party
+status: approved
+license: MIT
+owner: ai-hub
+author: ai-hub
+source: first_party
+permissions:
+- prompt
+priority_sections:
+- Process
+- Forbidden
+- Bar
+- QA

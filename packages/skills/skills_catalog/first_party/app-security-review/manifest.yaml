@@ -1,0 +1,40 @@
+id: app-security-review
+name: Application security and threat modeling
+version: 1.0.0
+category: engineering
+summary: Threat model and secure coding review.
+triggers:
+  include:
+  - threat
+  - security review
+  - owasp
+  - уязвим
+  exclude: []
+intents:
+- secure
+- review
+required_tools: []
+optional_tools: []
+allowed_modes:
+- ask
+- plan
+- agent
+risk_level: read_only
+model_capabilities:
+- tool_calling
+context_budget_tokens: 3500
+dependencies: []
+outputs: []
+trust_level: first_party
+status: approved
+license: MIT
+owner: ai-hub
+author: ai-hub
+source: first_party
+permissions:
+- prompt
+priority_sections:
+- Process
+- Forbidden
+- Bar
+- QA

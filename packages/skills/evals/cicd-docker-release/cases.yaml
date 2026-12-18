@@ -1,0 +1,20 @@
+skill_id: cicd-docker-release
+cases:
+- id: n1
+  kind: normal
+  message: CI/CD github actions and docker release with rollback
+  mode: plan
+  expect_include:
+  - cicd-docker-release
+- id: neg1
+  kind: negative
+  message: что такое переменная?
+  expect_exclude:
+  - cicd-docker-release
+expected_tools: []
+expected_permissions:
+- prompt
+expected_output_shape:
+- instructions
+compatibility:
+- tool_calling

@@ -1,0 +1,19 @@
+skill_id: dependency-supply-chain
+cases:
+- id: n1
+  kind: normal
+  message: dependency supply chain review for mcp package CVE
+  expect_include:
+  - dependency-supply-chain
+- id: neg1
+  kind: negative
+  message: hello world
+  expect_exclude:
+  - dependency-supply-chain
+expected_tools: []
+expected_permissions:
+- prompt
+expected_output_shape:
+- instructions
+compatibility:
+- tool_calling

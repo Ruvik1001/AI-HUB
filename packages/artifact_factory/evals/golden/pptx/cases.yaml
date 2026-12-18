@@ -1,0 +1,90 @@
+# Golden PPTX tasks — structural constraints (snapshots optional under snapshots/)
+cases:
+  - id: product_pitch
+    title: Product pitch deck
+    constraints: {min_slides: 6, require_layouts: [title, closing], forbid_placeholders: true}
+    slides:
+      - {layout: title, title: Acme Hub, subtitle: Ship AI with control}
+      - {layout: section, title: Problem, kicker: Why now}
+      - {layout: bullets, title: Pain points, bullets: [Fragmented tools, No audit trail, Weak QA]}
+      - {layout: two_col, title: Approach, left_title: Before, right_title: After, left_bullets: [Ad-hoc prompts], right_bullets: [Typed artifacts]}
+      - {layout: steps, title: Rollout, steps: [Pilot, Harden, Scale]}
+      - {layout: closing, title: Next step, cta: Book a technical walkthrough}
+  - id: architecture_overview
+    title: Architecture overview
+    constraints: {min_slides: 5, require_layouts: [title, bullets]}
+    slides:
+      - {layout: title, title: System architecture}
+      - {layout: bullets, title: Planes, bullets: [Conversation, Tools, Artifacts, Governance]}
+      - {layout: section, title: Data path}
+      - {layout: timeline, title: Request lifecycle, milestones: [Auth, Route, Render, QA, Deliver]}
+      - {layout: closing, title: Questions}
+  - id: training_deck
+    title: Training deck
+    constraints: {min_slides: 5}
+    slides:
+      - {layout: title, title: Operator training}
+      - {layout: bullets, title: Agenda, bullets: [Modes, Tools, Artifacts, Incidents]}
+      - {layout: steps, title: Safe ops, steps: [Read-only first, Approve writes, Verify]}
+      - {layout: quote, title: Principle, quote: Call counts are not quality proof, attribution: Hub QA}
+      - {layout: closing, title: Practice lab}
+  - id: quarterly_update
+    title: Quarterly update
+    constraints: {min_slides: 5, require_citations_hint: true}
+    slides:
+      - {layout: title, title: Q4 update}
+      - {layout: chart, title: Usage trend, chart: {chart_type: bar, categories: [Oct, Nov, Dec], series: [{name: Runs, values: [10, 14, 18]}]}}
+      - {layout: bullets, title: Wins, bullets: [Skills platform, MCP grants, Artifact factory]}
+      - {layout: bullets, title: Risks, bullets: [RLS debt, Visual QA optional LO]}
+      - {layout: closing, title: Ask}
+  - id: incident_review_deck
+    title: Incident review
+    constraints: {min_slides: 5}
+    slides:
+      - {layout: title, title: 5xx incident review}
+      - {layout: timeline, title: Timeline, milestones: [Detect, Mitigate, Recover, Review]}
+      - {layout: bullets, title: Impact, bullets: [Error budget burn, Customer tickets]}
+      - {layout: bullets, title: Actions, bullets: [Add probe, Fix timeout, Improve runbook]}
+      - {layout: closing, title: Owners}
+  - id: api_intro_deck
+    title: API introduction
+    constraints: {min_slides: 4}
+    slides:
+      - {layout: title, title: Hub API}
+      - {layout: bullets, title: Resources, bullets: [Chat, Skills, MCP, Files]}
+      - {layout: steps, title: Auth flow, steps: [Login, Token, Call]}
+      - {layout: closing, title: Docs link}
+  - id: migration_plan_deck
+    title: Migration plan
+    constraints: {min_slides: 5}
+    slides:
+      - {layout: title, title: OOXML migration}
+      - {layout: two_col, title: Options, left_title: Hand XML, right_title: Libraries, left_bullets: [Fragile], right_bullets: [python-pptx]}
+      - {layout: steps, title: Steps, steps: [Typed models, New renderers, Golden tests, Drop legacy]}
+      - {layout: bullets, title: Risks, bullets: [Layout parity, Fonts, LO in CI]}
+      - {layout: closing, title: Decision}
+  - id: security_briefing
+    title: Security briefing
+    constraints: {min_slides: 4}
+    slides:
+      - {layout: title, title: Security briefing}
+      - {layout: bullets, title: Threats, bullets: [Prompt injection in skills, Secret leakage]}
+      - {layout: steps, title: Controls, steps: [Deny-by-default, Review imports, Audit]}
+      - {layout: closing, title: Checklist}
+  - id: customer_onboarding
+    title: Customer onboarding
+    constraints: {min_slides: 5}
+    slides:
+      - {layout: title, title: Welcome}
+      - {layout: section, title: Day 1}
+      - {layout: bullets, title: Setup, bullets: [Hub config, Models, First chat]}
+      - {layout: steps, title: First artifact, steps: [Brief, Draft, QA, Deliver]}
+      - {layout: closing, title: Support}
+  - id: research_summary_deck
+    title: Research summary
+    constraints: {min_slides: 4}
+    slides:
+      - {layout: title, title: Research summary}
+      - {layout: bullets, title: Findings, bullets: [Factory separation needed, LO optional for CI]}
+      - {layout: quote, title: Constraint, quote: Do not invent metrics, attribution: Brief}
+      - {layout: closing, title: Sources in appendix}

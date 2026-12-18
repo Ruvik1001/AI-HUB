@@ -1,0 +1,20 @@
+skill_id: safe-remediation
+cases:
+- id: n1
+  kind: normal
+  message: remediation runbook for stuck redis
+  mode: plan
+  expect_include:
+  - safe-remediation
+- id: neg1
+  kind: negative
+  message: что такое redis?
+  expect_exclude:
+  - safe-remediation
+expected_tools: []
+expected_permissions:
+- prompt
+expected_output_shape:
+- instructions
+compatibility:
+- tool_calling

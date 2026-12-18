@@ -1,0 +1,20 @@
+skill_id: observability-analysis
+cases:
+- id: n1
+  kind: normal
+  message: разбери логи metrics traces observability
+  mode: debug
+  expect_include:
+  - observability-analysis
+- id: neg1
+  kind: negative
+  message: hello
+  expect_exclude:
+  - observability-analysis
+expected_tools: []
+expected_permissions:
+- prompt
+expected_output_shape:
+- instructions
+compatibility:
+- tool_calling

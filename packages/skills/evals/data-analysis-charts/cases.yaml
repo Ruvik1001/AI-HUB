@@ -1,0 +1,19 @@
+skill_id: data-analysis-charts
+cases:
+- id: n1
+  kind: normal
+  message: анализ данных csv и chart по метрикам usage
+  expect_include:
+  - data-analysis-charts
+- id: neg1
+  kind: negative
+  message: deploy
+  expect_exclude:
+  - data-analysis-charts
+expected_tools: []
+expected_permissions:
+- prompt
+expected_output_shape:
+- instructions
+compatibility:
+- tool_calling

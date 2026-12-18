@@ -1,0 +1,20 @@
+skill_id: debugging-rca
+cases:
+- id: n1
+  kind: normal
+  message: 'баг: traceback в chat.py при пустом message'
+  mode: debug
+  expect_include:
+  - debugging-rca
+- id: neg1
+  kind: negative
+  message: напиши hello world на python
+  expect_exclude:
+  - debugging-rca
+expected_tools: []
+expected_permissions:
+- prompt
+expected_output_shape:
+- instructions
+compatibility:
+- tool_calling

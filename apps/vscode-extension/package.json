@@ -2,10 +2,17 @@
   "name": "ai-hub-factory",
   "displayName": "AI Hub Factory",
   "description": "Hub continuum chat + PC bridge for AI Hub Factory",
-  "version": "0.4.9",
+  "version": "0.5.1",
   "publisher": "ai-hub-factory",
   "engines": { "vscode": "^1.90.0" },
   "os": ["win32", "linux"],
+  "capabilities": {
+    "virtualWorkspaces": false,
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "PC bridge local_* tools require a trusted workspace folder."
+    }
+  },
   "categories": ["Other"],
   "activationEvents": [
     "onStartupFinished",
@@ -49,10 +56,14 @@
       { "command": "aihub.privacyPreview", "title": "AI Hub: Preview Context Privacy" },
       { "command": "aihub.startBridge", "title": "AI Hub: Start PC Bridge" },
       { "command": "aihub.renameChat", "title": "AI Hub: Rename Chat" },
+      { "command": "aihub.archiveChat", "title": "AI Hub: Archive Chat" },
       { "command": "aihub.inviteUser", "title": "AI Hub: Invite User" },
       { "command": "aihub.sendToDevice", "title": "AI Hub: Send to This Device" },
       { "command": "aihub.acceptAllEdits", "title": "AI Hub: Accept All Pending Edits" },
-      { "command": "aihub.rejectAllEdits", "title": "AI Hub: Reject All Pending Edits" }
+      { "command": "aihub.rejectAllEdits", "title": "AI Hub: Reject All Pending Edits" },
+      { "command": "aihub.acceptEdit", "title": "AI Hub: Accept Pending Edit" },
+      { "command": "aihub.rejectEdit", "title": "AI Hub: Reject Pending Edit" },
+      { "command": "aihub.clearEditReview", "title": "AI Hub: Clear Edit Review" }
     ],
     "menus": {
       "view/title": [
@@ -82,6 +93,7 @@
         { "command": "aihub.newChat" },
         { "command": "aihub.chats" },
         { "command": "aihub.renameChat" },
+        { "command": "aihub.archiveChat" },
         { "command": "aihub.inviteUser" },
         { "command": "aihub.sendToDevice" },
         { "command": "aihub.prefs" },
@@ -89,7 +101,12 @@
         { "command": "aihub.operator" },
         { "command": "aihub.startBridge" },
         { "command": "aihub.attachWorkspace" },
-        { "command": "aihub.privacyPreview" }
+        { "command": "aihub.privacyPreview" },
+        { "command": "aihub.acceptAllEdits" },
+        { "command": "aihub.rejectAllEdits" },
+        { "command": "aihub.acceptEdit", "when": "false" },
+        { "command": "aihub.rejectEdit", "when": "false" },
+        { "command": "aihub.clearEditReview", "when": "false" }
       ]
     },
     "configuration": {
@@ -139,7 +156,10 @@
   "scripts": {
     "compile": "tsc -p .",
     "watch": "tsc -watch -p .",
-    "package": "npm run compile && npx --yes @vscode/vsce package --no-dependencies"
+    "lint": "tsc -p . --noEmit",
+    "test": "npm run compile && node --test out/test/*.test.js",
+    "typecheck": "tsc -p . --noEmit",
+    "package": "npm run compile && npm test && npx --yes @vscode/vsce package --no-dependencies"
   },
   "devDependencies": {
     "@types/vscode": "^1.90.0",

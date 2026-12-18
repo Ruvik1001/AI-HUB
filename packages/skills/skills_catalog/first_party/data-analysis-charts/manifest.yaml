@@ -1,0 +1,40 @@
+id: data-analysis-charts
+name: Data analysis and charts
+version: 1.0.0
+category: product
+summary: Analyze tabular data and propose honest charts.
+triggers:
+  include:
+  - анализ данных
+  - chart
+  - csv
+  - график
+  - метрик
+  exclude: []
+intents:
+- analyze_data
+required_tools: []
+optional_tools: []
+allowed_modes:
+- ask
+- plan
+- agent
+risk_level: read_only
+model_capabilities:
+- tool_calling
+context_budget_tokens: 3500
+dependencies: []
+outputs: []
+trust_level: first_party
+status: approved
+license: MIT
+owner: ai-hub
+author: ai-hub
+source: first_party
+permissions:
+- prompt
+priority_sections:
+- Process
+- Forbidden
+- Bar
+- QA

@@ -43,16 +43,22 @@ ansible-playbook deploy/ansible/site.yml -l group_hubs
 
 На хосте свой `hub_id`; секреты через Ansible Vault (не в git).
 
-## Health
+## Health (как в коде)
 
-- `GET /health` — процесс API + проверки DB/Redis
-- список моделей LiteLLM (если настроено)
-- Telegram `getMe` (если бот включён)
+| Endpoint | Смысл |
+|----------|--------|
+| `GET /livez` | Процесс жив |
+| `GET /readyz` | DB обязателен (503 если нет); Redis сообщается |
+| `GET /health` | DB + Redis + honesty-поля |
 
-## Restore
+Проверок LiteLLM model-list / Telegram `getMe` в health **нет**.
 
-Архив `data/` + `config/` + `secrets.env`, затем:
+## Backup / restore (поддерживаемый путь)
 
 ```bash
-./deploy/scripts/install.sh --instance myhub --restore /path/to/backup.tar.gz
+./deploy/scripts/backup.sh <instance> ./backups
+CONFIRM=YES ./deploy/scripts/restore.sh ./backups/aihub-….sql.gz
 ```
+
+Отдельно сохраняйте `secrets.env` / `hub.yaml`.  
+`install.sh --restore *.tar.gz` — архив **каталога инстанса**, не SQL из `backup.sh`. Не смешивать.

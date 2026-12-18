@@ -15,7 +15,7 @@ Status labels: `implemented` | `partial` | `experimental` | `stub/unimplemented`
 |------|------|--------|
 | Workspace | `pyproject.toml`, `uv.lock` | uv workspace, Python ≥3.11 |
 | Apps | `apps/api`, `worker`, `bot`, `web`, `vscode-extension`, `local-bridge` | Separate processes / clients |
-| Packages | `core`, `llm`, `memory`, `mcp_manager`, `skills`, `agents`, `projects`, `tasks`, `channels`, `privacy`, `voice` | Domain packages |
+| Packages | `core`, `llm`, `memory`, `mcp_manager`, `skills`, `artifact_factory`, `integrations`, `ops`, `agents`, `projects`, `tasks`, `channels`, `privacy`, `voice` | Domain packages |
 | Deploy | `deploy/docker/*`, `deploy/scripts/*`, `deploy/ansible/*` | Compose + install/update |
 | Product docs | `docs/*.md` + `*.ru.md` | Lean bilingual set |
 | Engineering docs | `docs/engineering/` | This audit set |
@@ -37,7 +37,11 @@ Status labels: `implemented` | `partial` | `experimental` | `stub/unimplemented`
 
 **API routers** (mounted in `factory.py`): health, auth, agents, chat, memory, projects, tasks, mcp, operator, usage, secrets, telegram, devices, prefs, platform, product.
 
-**Chat path:** `routers/chat.py` → `services/chat.py` (orchestration god module).
+**Chat path:** `routers/chat.py` → `services/chat.py` (+ `chat_session_mode`, `chat_tool_matrix`, `chat_craft_intent`, `chat_pass_merge`). Soft complexity: `scripts/complexity_soft_check.py`.
+
+**Integrations:** `packages/integrations` + Alembic `0004` (`integration_connections`, `webhook_events`, `sync_cursors`). GitHub E2E (mock); Linear / Google Calendar / Meeting verticals. Docs: `docs/integrations.md`.
+
+**Ops / Incidents:** `packages/ops` + Alembic `0005` (`ops_incidents`, `ops_telemetry_events`). Sentry/OTel/Alertmanager/CI ingest, L0–L4 allowlisted runbooks, kill switch, acceptance sims. Docs: `docs/ops.md`. Router: `ops` in `factory.py`.
 
 ---
 
@@ -94,11 +98,13 @@ Status labels: `implemented` | `partial` | `experimental` | `stub/unimplemented`
 
 | Capability | Status | Evidence |
 |------------|--------|----------|
-| Skill catalog MD/YAML load | **implemented** | `packages/skills/.../catalog.py` |
-| Keyword `SKILL_TRIGGERS` + suggest(limit=3) | **implemented** | same |
-| Prompt bind into system | **implemented** | `chat.py` |
-| skills_list / skills_apply tools | **implemented** | return playbook text |
-| SkillManifest validation at load | **partial** | `permissions.py` + tests only; not called by loader |
+| Skill packages (`manifest.yaml` + `SKILL.md`) | **implemented** | `skills_catalog/first_party/` + overlays |
+| Keyword + intent selection (no per-turn LLM) | **implemented** | `selection.py`; limit ≤8, not hard-capped at 3 |
+| Progressive bind + applied_skills reasons | **implemented** | `chat.py` + `progressive.py` |
+| Trust / lifecycle / aliases / presets | **implemented** | `trust.py`, `presets.yaml`, `LEGACY_ALIASES` |
+| skills_list / skills_apply tools | **implemented** | advisory text only; no authz expansion |
+| SkillManifest validation at load | **implemented** | loader + permissions + trust gates |
+| Eval fixtures + dashboard API | **implemented** | `evals/`, `GET /api/v1/skills/evals/dashboard` |
 | Agents catalog + route_agent | **implemented** | `agents/catalog.py` |
 | Phase plan orchestration | **implemented** | `phase_plan.py` + chat branch |
 | Builtin agent `skills=[agent_id]` | **partial** | often no matching skill file |
@@ -107,12 +113,15 @@ Status labels: `implemented` | `partial` | `experimental` | `stub/unimplemented`
 
 | Capability | Status | Evidence |
 |------------|--------|----------|
-| doc_create formats (md/html/csv/docx/gost_docx/pptx) | **implemented** | `doc_tool.py` (~1233 lines) |
-| Hand-rolled OOXML (no python-pptx) | **implemented** | zipfile + XML fragments |
-| Deck/doc gates (tool call counts) | **partial** | `chat.py`; not visual QA |
+| doc_create formats (md/html/csv/docx/gost_docx/pptx) | **implemented** | tool → Artifact Factory (ADR-006) |
+| Typed content models + multi-theme design system | **implemented** | `packages/artifact_factory` |
+| Renderers `python-pptx` / `python-docx` | **implemented** | legacy hand OOXML via `AIHUB_ARTIFACT_LEGACY=1` |
+| Structural QA + QA companions | **implemented** | ZIP/model checks; `.qa.json` delivered |
+| Deck/doc gates | **partial** | `artifact_factory.gates` (counts interim; QA preferred) |
 | Brand/media tools | **implemented** | `media_tool.py` |
-| Render-to-PDF / image QA | **stub/unimplemented** | none found |
-| Dedicated doc_tool tests | **stub** | no `test_doc_*.py` |
+| LibreOffice PDF / thumbnail QA | **partial** | optional if `soffice` + env; CI marker `libreoffice` |
+| Golden PPTX/DOCX evals (≥10 each) | **implemented** | `evals/golden/` + `test_artifact_factory.py` |
+| Dedicated artifact tests | **implemented** | `tests/test_artifact_factory.py` + golden ≥10 pptx/docx |
 
 ### 3.7 Tasks / worker / projects
 
@@ -132,7 +141,7 @@ Status labels: `implemented` | `partial` | `experimental` | `stub/unimplemented`
 | Continuum conversations | **implemented** | chat + ConversationService |
 | Telegram bot | **implemented** | `bot/main.py` (~1148); **no CI tests** |
 | Device job poll `local_*` | **implemented** | `devices.py`, `local_jobs.py`, extension |
-| VS Code chat UI | **partial** | `chatPanel.ts` (~1248); textContent only; no streaming |
+| VS Code chat UI | **improved (0.5.1)** | Markdown+CSP; tool cards; agent select; no tokens in DOM; unit+CSS fixtures |
 | Pending edits | **partial** | write-then-review; accept keeps disk |
 | local-bridge serve-stdio | **stub** | CLI banner only |
 | Web shell | **partial** | Next pages; chat ~597 lines; secrets test stub |
@@ -161,11 +170,11 @@ Status labels: `implemented` | `partial` | `experimental` | `stub/unimplemented`
 |------:|------|
 | 2046 | `apps/api/src/ai_hub_api/_monolith_snapshot.py` |
 | 1313 | `apps/api/src/ai_hub_api/services/chat.py` |
-| 1248 | `apps/vscode-extension/src/chatPanel.ts` |
-| 1233 | `packages/agents/src/ai_hub_agents/doc_tool.py` |
+| ~870 | `apps/vscode-extension/src/chatPanel.ts` (HTML extracted) |
+| ~1300 | `packages/agents/.../doc_tool.py` (legacy OOXML + thin factory facade; TD-007) |
 | 1148 | `apps/bot/src/ai_hub_bot/main.py` |
 | 1042 | `apps/api/src/ai_hub_api/routers/telegram.py` |
-| 654 | `apps/vscode-extension/src/extension.ts` |
+| ~400 | `apps/vscode-extension/src/extension.ts` (+ `bridge.ts` / `localTools.ts`) |
 | 629 | `packages/agents/src/ai_hub_agents/ssh_tool.py` |
 | 597 | `apps/web/app/chat/page.tsx` |
 | 587 | `packages/llm/src/ai_hub_llm/router.py` |
@@ -182,47 +191,38 @@ Status labels: `implemented` | `partial` | `experimental` | `stub/unimplemented`
 
 ## 6. Doc ↔ code mismatches (high signal)
 
-| Doc | Code |
-|-----|------|
-| Architecture “LiteLLM” / pgvector | No `litellm` / no pgvector in models/migrations |
-| Architecture localMcp sidecar | Real path: device poll + in-extension FS/shell |
-| `tenant_id` wording | Code uses `hub_id` |
-| Health checks LiteLLM/Telegram | `/health` = DB + Redis (+ honesty fields) |
-| Backup restore tarball story | `backup.sh` = SQL dump; restore semantics differ |
-| Remote project “index on worker” | Index runs in API thread |
-| Extension `0.4.9` vs `EXT_VERSION 0.4.8` | `package.json` vs `extension.ts` |
+| Doc | Code | Launch pass (2026-12-18) |
+|-----|------|--------------------------|
+| Architecture “LiteLLM” / pgvector | ModelRouter; no pgvector migrations | README + architecture EN/RU scrubbed |
+| `tenant_id` wording | `hub_id` | Fixed in architecture |
+| Health LiteLLM/Telegram | `/livez` `/readyz` `/health` = DB+Redis | deploy.md / deploy.ru.md fixed |
+| Backup tarball vs pg_dump | `backup.sh` / `restore.sh` | operations + deploy aligned |
+| Extension version drift | `package.json` `0.5.1` | Prefer package.json as source |
 
-Aligned (good): MCP experimental / not in chat — `docs/request-flow.md` matches code.
+Public honesty page: [docs/features.md](../features.md).
 
 ---
 
 ## 7. Dependency / SDK notes
 
-- `ai-hub-mcp-manager` depends on `ai-hub-core`, `httpx`, `pydantic` — **not** official `mcp` SDK.
-- `ai-hub-llm` depends on `httpx` + `pydantic` — OpenAI-compatible HTTP, **not** LiteLLM library.
-- Before adopting MCP SDK v2 or LiteLLM: read migration guides; pin major; add characterization tests. **Not done in this audit** (research-only).
+- `ai-hub-mcp-manager` — MCP **SDK v2** path used for chat when granted (`tests/test_mcp_chat_loop.py`); still **beta** (pool/OAuth/sandbox incomplete).
+- `ai-hub-llm` — OpenAI-compatible HTTP ModelRouter; optional Compose LiteLLM *gateway* config is not the same as depending on the `litellm` Python package.
 
 ---
 
-## 8. Answers required by the audit brief
+## 8. MCP can / cannot (updated)
 
-### What MCP can / cannot do
+**Can (beta):** register servers; discover; grants; merge granted tools into chat tool loop; server-side grant re-check; audit; STDIO when enabled.
 
-**Can:** register servers; grants; REST invoke; templates; optional STDIO when `enabled_runtime`; honest unimplemented default; audit deny/invoke.
-
-**Cannot:** appear as LLM tools in chat; discover tools via Hub API; keep sessions; HTTP/SSE transports; worker-driven MCP; Web invoke UI; use agent `mcp_grants` in chat.
-
-### Why discovery/invocation skip the chat loop
-
-`chat.py` builds a fixed Hub `tools_full` list and dispatches only via `execute_tool_call`. No import of `McpManager`, no merge of MCP schemas into `ModelRouter.chat(..., tools=)`, no `mcp.*` branch in the tool executor. Policy anticipates `mcp.*` for a future path. Product decision/docs also treat MCP as separate admin surface.
+**Cannot / not GA:** claim MCP GA; durable session pool; full OAuth MCP UX; treat MCP servers as trusted; worker-driven MCP as primary path.
 
 ### Why docs/decks can be poor despite presentation skill
 
 Skills are **non-executable prompt text**. Gates count `doc_create` / fetch calls, not visual quality. Renderer is hand-rolled OOXML with limited layouts. No PDF/image QA. Planner may truncate skill text; model payload quality varies.
 
-### Why VS Code UI suffers / what to split
+### VS Code extension (0.5.1)
 
-`chatPanel.ts` mixes host logic + ~482-line inline HTML/CSS/JS; `textContent` (no Markdown); blocking chat POST; version drift; pending-edit UX vs immediate writes. Split: ChatViewProvider, slash/admin/send modules, `media/chat.js` (+ CSS), `localTools` / `jobPolling` from `extension.ts`.
+Host split: `bridge.ts`, `localTools.ts`, `messages.ts`, `markdown.ts`, `version.ts`, `statusBar.ts`. Webview assets in `media/webview/` with CSP nonce (no inline scripts). Agent select + attachment chip + overflow toolbar. Remaining: `@vscode/test-electron` smoke, SSE streaming when Hub exposes it, optional TreeViews.
 
 ### God modules / safe split strategy
 

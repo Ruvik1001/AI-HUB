@@ -1,0 +1,42 @@
+id: architecture-adr
+name: Architecture review and ADR authoring
+version: 1.0.0
+category: engineering
+summary: Review architecture trade-offs and write ADRs.
+triggers:
+  include:
+  - архитектур
+  - adr
+  - architecture
+  - trade-off
+  - модульн
+  exclude: []
+intents:
+- plan
+- document
+- review
+required_tools: []
+optional_tools: []
+allowed_modes:
+- ask
+- plan
+- agent
+risk_level: read_only
+model_capabilities:
+- tool_calling
+context_budget_tokens: 3500
+dependencies: []
+outputs: []
+trust_level: first_party
+status: approved
+license: MIT
+owner: ai-hub
+author: ai-hub
+source: first_party
+permissions:
+- prompt
+priority_sections:
+- Process
+- Forbidden
+- Bar
+- QA

@@ -1,0 +1,38 @@
+id: frontend-engineering
+name: Frontend engineering
+version: 1.0.0
+category: product
+summary: React/Next UI implementation matching existing design system.
+triggers:
+  include:
+  - react
+  - next.js
+  - frontend
+  - компонент ui
+  exclude: []
+intents:
+- implement
+required_tools: []
+optional_tools: []
+allowed_modes:
+- agent
+- plan
+risk_level: write_reversible
+model_capabilities:
+- tool_calling
+context_budget_tokens: 3500
+dependencies: []
+outputs: []
+trust_level: first_party
+status: approved
+license: MIT
+owner: ai-hub
+author: ai-hub
+source: first_party
+permissions:
+- prompt
+priority_sections:
+- Process
+- Forbidden
+- Bar
+- QA

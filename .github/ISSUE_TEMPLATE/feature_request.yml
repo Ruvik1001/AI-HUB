@@ -1,0 +1,38 @@
+name: Feature request
+description: Propose a focused improvement (not a rewrite)
+title: "[feat] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: Who is blocked and why? Prefer linking TECHNICAL_DEBT or roadmap items.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: Smallest useful change. Modular monolith — no new microservice by default.
+    validations:
+      required: true
+  - type: dropdown
+    id: autonomy
+    attributes:
+      label: Action level impact
+      options:
+        - none / docs only
+        - read-only
+        - reversible automation (L1)
+        - needs human approval (L2+)
+        - security / tenancy boundary
+    validations:
+      required: true
+  - type: checkboxes
+    id: honesty
+    attributes:
+      label: Honesty
+      options:
+        - label: I checked docs/features.md — this is not already marked ready/GA incorrectly
+          required: true

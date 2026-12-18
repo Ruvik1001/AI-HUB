@@ -1,0 +1,20 @@
+skill_id: requirements-to-plan
+cases:
+- id: n1
+  kind: normal
+  message: спланируй реализацию skills platform по требованиям
+  mode: plan
+  expect_include:
+  - requirements-to-plan
+- id: neg1
+  kind: negative
+  message: погода
+  expect_exclude:
+  - requirements-to-plan
+expected_tools: []
+expected_permissions:
+- prompt
+expected_output_shape:
+- instructions
+compatibility:
+- tool_calling

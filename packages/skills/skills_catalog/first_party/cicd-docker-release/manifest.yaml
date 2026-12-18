@@ -1,0 +1,42 @@
+id: cicd-docker-release
+name: CI/CD, Docker, release and rollback
+version: 1.0.0
+category: engineering
+summary: Pipelines, images, release checklist, rollback.
+triggers:
+  include:
+  - ci/cd
+  - github actions
+  - docker
+  - rollback
+  - релиз
+  - deploy
+  exclude: []
+intents:
+- deploy
+- plan
+required_tools: []
+optional_tools: []
+allowed_modes:
+- plan
+- agent
+- ask
+risk_level: execute
+model_capabilities:
+- tool_calling
+context_budget_tokens: 3500
+dependencies: []
+outputs: []
+trust_level: first_party
+status: approved
+license: MIT
+owner: ai-hub
+author: ai-hub
+source: first_party
+permissions:
+- prompt
+priority_sections:
+- Process
+- Forbidden
+- Bar
+- QA

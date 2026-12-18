@@ -1,0 +1,20 @@
+skill_id: prd-user-stories
+cases:
+- id: n1
+  kind: normal
+  message: write a PRD with acceptance criteria for skills platform
+  mode: plan
+  expect_include:
+  - prd-user-stories
+- id: neg1
+  kind: negative
+  message: fix typo in README
+  expect_exclude:
+  - prd-user-stories
+expected_tools: []
+expected_permissions:
+- prompt
+expected_output_shape:
+- instructions
+compatibility:
+- tool_calling

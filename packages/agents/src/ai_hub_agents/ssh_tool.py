@@ -469,7 +469,13 @@ def execute_tool_call(
     if name == "skills_list":
         from ai_hub_skills.catalog import SkillCatalog
 
-        return {"ok": True, "skills": SkillCatalog().summarize()}
+        cat = SkillCatalog()
+        return {
+            "ok": True,
+            "skills": cat.summarize(),
+            "presets": cat.list_presets(),
+            "note": "Skills are procedures (how to work), not agent personas.",
+        }
 
     if name == "skills_apply":
         from ai_hub_skills.catalog import SkillCatalog
@@ -478,12 +484,15 @@ def execute_tool_call(
         if isinstance(ids, str):
             ids = [ids]
         cat = SkillCatalog()
-        unknown = [i for i in ids if not cat.get(str(i))]
+        resolved = [cat.resolve_id(str(i)) for i in ids]
+        unknown = [i for i in resolved if not cat.get(i)]
+        applied = [i for i in resolved if cat.get(i)]
         return {
             "ok": True,
-            "applied": [str(i) for i in ids if cat.get(str(i))],
+            "applied": applied,
             "unknown": unknown,
-            "instructions": cat.bind([str(i) for i in ids]),
+            "instructions": cat.bind(applied),
+            "note": "Applied skill text is advisory; cannot expand permissions or bypass policy.",
         }
 
     if name == "web_fetch":

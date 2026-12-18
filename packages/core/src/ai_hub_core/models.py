@@ -230,3 +230,121 @@ class DeviceSession(Base):
     last_seen: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     meta: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class IntegrationConnection(Base):
+    """SaaS OAuth/PAT connection — secret_blob is Fernet-encrypted JSON (never plaintext)."""
+
+    __tablename__ = "integration_connections"
+    __table_args__ = (
+        UniqueConstraint(
+            "hub_id", "user_id", "provider", "external_account_id", name="uq_integration_conn_account"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    hub_id: Mapped[str] = mapped_column(String(64), index=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), index=True)
+    provider: Mapped[str] = mapped_column(String(64), index=True)
+    status: Mapped[str] = mapped_column(String(32), default="pending")  # pending|connected|revoked|reauth_required
+    scopes: Mapped[list] = mapped_column(JSON, default=list)
+    external_account_id: Mapped[str] = mapped_column(String(200), default="")
+    secret_blob: Mapped[str] = mapped_column(Text, default="")  # encrypted
+    project_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True, index=True)
+    meta: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class WebhookEvent(Base):
+    __tablename__ = "webhook_events"
+    __table_args__ = (
+        UniqueConstraint("hub_id", "delivery_fingerprint", name="uq_webhook_delivery"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    hub_id: Mapped[str] = mapped_column(String(64), index=True)
+    provider: Mapped[str] = mapped_column(String(64), index=True)
+    connection_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    delivery_id: Mapped[str] = mapped_column(String(200), default="")
+    delivery_fingerprint: Mapped[str] = mapped_column(String(64), index=True)
+    event_type: Mapped[str] = mapped_column(String(128), default="")
+    status: Mapped[str] = mapped_column(String(32), default="received")  # received|processed|ignored|failed
+    payload_meta: Mapped[dict] = mapped_column(JSON, default=dict)  # no secrets / truncated
+    task_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SyncCursor(Base):
+    __tablename__ = "sync_cursors"
+    __table_args__ = (
+        UniqueConstraint("connection_id", "resource", name="uq_sync_cursor_resource"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    hub_id: Mapped[str] = mapped_column(String(64), index=True)
+    connection_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), index=True)
+    resource: Mapped[str] = mapped_column(String(128))
+    cursor: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class OpsIncident(Base):
+    """Persisted ops incident — public fields only; secrets never stored."""
+
+    __tablename__ = "ops_incidents"
+    __table_args__ = (
+        UniqueConstraint("hub_id", "correlation_key", "open_slot", name="uq_ops_incident_open"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    hub_id: Mapped[str] = mapped_column(String(64), index=True)
+    service: Mapped[str] = mapped_column(String(128), index=True)
+    environment: Mapped[str] = mapped_column(String(64), index=True)
+    status: Mapped[str] = mapped_column(String(32), default="received", index=True)
+    severity: Mapped[str] = mapped_column(String(32), default="info")
+    title: Mapped[str] = mapped_column(String(400), default="")
+    correlation_key: Mapped[str] = mapped_column(String(64), index=True)
+    # open_slot is "" while open; set to id hex when closed so unique allows re-open
+    open_slot: Mapped[str] = mapped_column(String(64), default="")
+    timeline: Mapped[list] = mapped_column(JSON, default=list)
+    evidence: Mapped[list] = mapped_column(JSON, default=list)
+    hypotheses: Mapped[list] = mapped_column(JSON, default=list)
+    allowed_action_level: Mapped[str] = mapped_column(String(8), default="L0")
+    runbook_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    runbook_attempts: Mapped[int] = mapped_column(Integer, default=0)
+    verification: Mapped[dict] = mapped_column(JSON, default=dict)
+    audit: Mapped[list] = mapped_column(JSON, default=list)
+    task_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    kill_switch: Mapped[bool] = mapped_column(Boolean, default=False)
+    meta: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class OpsTelemetryEvent(Base):
+    """Normalized telemetry ingest log (deduped by delivery fingerprint)."""
+
+    __tablename__ = "ops_telemetry_events"
+    __table_args__ = (
+        UniqueConstraint("hub_id", "delivery_fingerprint", name="uq_ops_telemetry_delivery"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    hub_id: Mapped[str] = mapped_column(String(64), index=True)
+    source: Mapped[str] = mapped_column(String(64), index=True)
+    delivery_id: Mapped[str] = mapped_column(String(200), default="")
+    delivery_fingerprint: Mapped[str] = mapped_column(String(64), index=True)
+    event_type: Mapped[str] = mapped_column(String(128), default="")
+    service: Mapped[str] = mapped_column(String(128), default="")
+    environment: Mapped[str] = mapped_column(String(64), default="")
+    incident_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True, index=True)
+    payload_meta: Mapped[dict] = mapped_column(JSON, default=dict)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+

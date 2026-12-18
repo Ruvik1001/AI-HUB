@@ -1,0 +1,39 @@
+id: safe-remediation
+name: Safe remediation runbooks
+version: 1.0.0
+category: sre
+summary: Controlled remediations with approval and verification.
+triggers:
+  include:
+  - remediation
+  - runbook
+  - исправь прод
+  - mitigat
+  exclude: []
+intents:
+- deploy
+- diagnose
+required_tools: []
+optional_tools: []
+allowed_modes:
+- plan
+- agent
+risk_level: production_change
+model_capabilities:
+- tool_calling
+context_budget_tokens: 3500
+dependencies: []
+outputs: []
+trust_level: first_party
+status: approved
+license: MIT
+owner: ai-hub
+author: ai-hub
+source: first_party
+permissions:
+- prompt
+priority_sections:
+- Process
+- Forbidden
+- Bar
+- QA

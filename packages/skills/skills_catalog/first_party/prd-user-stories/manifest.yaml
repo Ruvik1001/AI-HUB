@@ -1,0 +1,40 @@
+id: prd-user-stories
+name: PRD, user stories and acceptance criteria
+version: 1.0.0
+category: product
+summary: Write PRDs and testable acceptance criteria.
+triggers:
+  include:
+  - prd
+  - user story
+  - acceptance criteria
+  - бэклог
+  - приоритет
+  exclude: []
+intents:
+- plan
+- document
+required_tools: []
+optional_tools: []
+allowed_modes:
+- ask
+- plan
+risk_level: read_only
+model_capabilities:
+- tool_calling
+context_budget_tokens: 3500
+dependencies: []
+outputs: []
+trust_level: first_party
+status: approved
+license: MIT
+owner: ai-hub
+author: ai-hub
+source: first_party
+permissions:
+- prompt
+priority_sections:
+- Process
+- Forbidden
+- Bar
+- QA

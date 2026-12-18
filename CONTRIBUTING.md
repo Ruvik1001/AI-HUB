@@ -36,8 +36,10 @@ cd apps/web && npm install && npm run lint
 ## Discussions
 
 - Use **GitHub Discussions** for design questions, RFCs, and “should we…?” threads
-- Use **Issues** for concrete bugs and accepted work items
-- Security vulnerabilities: private advisory / maintainer contact — never public exploit detail
+- Use **Issues** (templates under `.github/ISSUE_TEMPLATE/`) for concrete bugs and accepted work items
+- Security vulnerabilities: [SECURITY.md](SECURITY.md) — never public exploit detail
+- Release / maintainer SOP: [docs/engineering/RELEASE.md](docs/engineering/RELEASE.md)
+- Before claiming a feature is “ready”, check [docs/features.md](docs/features.md)
 
 ## Commit style
 

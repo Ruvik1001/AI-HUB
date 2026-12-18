@@ -1,0 +1,30 @@
+# Project / team skill presets — referenced by id without editing core.
+presets:
+  engineering-default:
+    name: Engineering default
+    skills:
+      - codebase-navigation
+      - coding-implementation
+      - tdd-test-strategy
+      - code-review
+      - dod_checklist
+  sre-oncall:
+    name: SRE on-call
+    skills:
+      - incident-triage-5xx
+      - observability-analysis
+      - safe-remediation
+      - slo-postmortem
+  docs-delivery:
+    name: Docs and decks
+    skills:
+      - technical-writing
+      - document-writing
+      - presentation-narrative
+      - visual-slide-qa
+  product-discovery:
+    name: Product discovery
+    skills:
+      - prd-user-stories
+      - ux-accessibility
+      - requirements-to-plan

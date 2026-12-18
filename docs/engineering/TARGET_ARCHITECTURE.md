@@ -13,7 +13,7 @@
 | **Model Gateway** | Tiers, providers, tool calling, budget, telemetry | `packages/llm` | Provider-neutral adapters; capability matrix; optional LiteLLM *adapter* only if justified |
 | **Tool Execution Plane** | Unified registry: native + MCP + local bridge + connectors | `ssh_tool.execute_tool_call`, `mcp_manager`, `local_jobs` | Namespaced tool IDs, JSON Schema I/O, risk class, approval, audit, server re-authz |
 | **Skills Platform** | Curated playbooks, metadata, trust, eval | `packages/skills` | Manifest required; keyword filter + optional ranking; no remote exec |
-| **Artifact Factory** | Typed content → render adapters → preview QA → store | `doc_tool.py`, files store | Separate OOXML/DOCX engines; visual QA worker |
+| **Artifact Factory** | Typed content → render adapters → preview QA → store | `packages/artifact_factory` (+ thin `doc_create`) | LO thumbnail/PDF worker; drop legacy OOXML |
 | **IDE Experience** | VS Code host, webview app, bridge, diffs | `vscode-extension`, `local-bridge` | Thin host; asset bundle; Markdown; capability-scoped local tools |
 | **Project & Task Workflows** | Durable FSM, handlers, artifacts | `packages/tasks`, `projects` | Expand handlers; honest status; worker-owned heavy jobs |
 | **Integration & Event Plane** | OAuth, webhooks, sync (future) | thin / absent | Idempotent events; not MCP-only |

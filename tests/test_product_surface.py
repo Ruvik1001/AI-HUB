@@ -58,7 +58,12 @@ async def test_capabilities_and_dashboard(client):
     body = caps.json()
     assert body["features"]["mcp"]["status"] == "beta"
     assert body["features"]["usage"]["status"] == "ready"
+    assert body["features"]["artifacts"]["status"] == "beta"
+    assert body["features"]["integrations"]["status"] == "beta"
+    assert body["features"]["ops"]["status"] == "beta"
     assert "chat" in body["features"]
+    # Never claim MCP GA via capabilities
+    assert body["features"]["mcp"]["status"] != "ready"
 
     dash = await client.get("/api/v1/product/dashboard", headers=h)
     assert dash.status_code == 200, dash.text

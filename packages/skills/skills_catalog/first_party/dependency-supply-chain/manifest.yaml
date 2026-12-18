@@ -1,0 +1,39 @@
+id: dependency-supply-chain
+name: Dependency and supply-chain review
+version: 1.0.0
+category: engineering
+summary: Review dependencies for risk and license issues.
+triggers:
+  include:
+  - dependency
+  - supply chain
+  - pip-audit
+  - cve
+  exclude: []
+intents:
+- secure
+- review
+required_tools: []
+optional_tools: []
+allowed_modes:
+- ask
+- plan
+risk_level: read_only
+model_capabilities:
+- tool_calling
+context_budget_tokens: 3500
+dependencies: []
+outputs: []
+trust_level: first_party
+status: approved
+license: MIT
+owner: ai-hub
+author: ai-hub
+source: first_party
+permissions:
+- prompt
+priority_sections:
+- Process
+- Forbidden
+- Bar
+- QA

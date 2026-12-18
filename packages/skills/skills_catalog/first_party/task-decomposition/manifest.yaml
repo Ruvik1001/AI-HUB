@@ -1,0 +1,40 @@
+id: task-decomposition
+name: Task decomposition and execution
+version: 1.0.0
+category: team
+summary: Break work into durable tasks with clear DoD.
+triggers:
+  include:
+  - разбей задач
+  - decompos
+  - multitask
+  - раздели на задач
+  exclude: []
+intents:
+- plan
+- implement
+required_tools: []
+optional_tools: []
+allowed_modes:
+- plan
+- multitask
+- agent
+risk_level: read_only
+model_capabilities:
+- tool_calling
+context_budget_tokens: 3500
+dependencies: []
+outputs: []
+trust_level: first_party
+status: approved
+license: MIT
+owner: ai-hub
+author: ai-hub
+source: first_party
+permissions:
+- prompt
+priority_sections:
+- Process
+- Forbidden
+- Bar
+- QA

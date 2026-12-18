@@ -1,0 +1,47 @@
+id: codebase-navigation
+name: Repository discovery / codebase navigation
+version: 1.0.0
+category: engineering
+summary: Locate real files and symbols before editing.
+triggers:
+  include:
+  - найди
+  - 'где '
+  - where
+  - репо
+  - repo
+  - файл
+  - path
+  - module
+  - класс
+  exclude: []
+intents:
+- debug
+- implement
+- refactor
+required_tools:
+- local_grep
+- local_glob
+optional_tools: []
+allowed_modes:
+- ask
+- plan
+- agent
+- debug
+risk_level: read_only
+model_capabilities:
+- tool_calling
+context_budget_tokens: 3500
+dependencies: []
+outputs: []
+trust_level: first_party
+status: approved
+license: MIT
+owner: ai-hub
+author: ai-hub
+source: first_party
+permissions:
+- prompt
+priority_sections:
+- Process
+- Forbidden

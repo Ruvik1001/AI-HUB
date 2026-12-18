@@ -1,0 +1,19 @@
+skill_id: meeting-prep-summary
+cases:
+- id: n1
+  kind: normal
+  message: summarize meeting transcript and extract action items
+  expect_include:
+  - meeting-prep-summary
+- id: neg1
+  kind: negative
+  message: deploy docker image
+  expect_exclude:
+  - meeting-prep-summary
+expected_tools: []
+expected_permissions:
+- prompt
+expected_output_shape:
+- instructions
+compatibility:
+- tool_calling

@@ -1,0 +1,48 @@
+id: incident-triage-5xx
+name: Incident triage for HTTP 5xx
+version: 1.0.0
+category: sre
+summary: Diagnose 5xx with evidence from logs/metrics/traces.
+triggers:
+  include:
+  - 5xx
+  - '500'
+  - '502'
+  - '503'
+  - '504'
+  - incident
+  - outage
+  exclude:
+  - explain what HTTP 500 means
+  - что такое http 500
+intents:
+- diagnose
+required_tools: []
+optional_tools: []
+allowed_modes:
+- ask
+- plan
+- debug
+- agent
+risk_level: read_only
+model_capabilities:
+- tool_calling
+context_budget_tokens: 3500
+dependencies: []
+outputs:
+- incident_summary
+- evidence
+- next_actions
+trust_level: first_party
+status: approved
+license: MIT
+owner: ai-hub
+author: ai-hub
+source: first_party
+permissions:
+- prompt
+priority_sections:
+- Process
+- Forbidden
+- Bar
+- QA

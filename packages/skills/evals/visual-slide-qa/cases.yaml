@@ -1,0 +1,19 @@
+skill_id: visual-slide-qa
+cases:
+- id: n1
+  kind: normal
+  message: проверь презентацию slide qa
+  expect_include:
+  - visual-slide-qa
+- id: neg1
+  kind: negative
+  message: hi
+  expect_exclude:
+  - visual-slide-qa
+expected_tools: []
+expected_permissions:
+- prompt
+expected_output_shape:
+- instructions
+compatibility:
+- tool_calling

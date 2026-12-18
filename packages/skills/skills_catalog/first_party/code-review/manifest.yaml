@@ -1,0 +1,39 @@
+id: code-review
+name: Code / PR review
+version: 1.0.0
+category: engineering
+summary: Review for correctness, security, and maintainability.
+triggers:
+  include:
+  - review
+  - ревью
+  - проверь pr
+  - code review
+  exclude: []
+intents:
+- review
+required_tools: []
+optional_tools: []
+allowed_modes:
+- ask
+- plan
+- agent
+risk_level: read_only
+model_capabilities:
+- tool_calling
+context_budget_tokens: 3500
+dependencies: []
+outputs: []
+trust_level: first_party
+status: approved
+license: MIT
+owner: ai-hub
+author: ai-hub
+source: first_party
+permissions:
+- prompt
+priority_sections:
+- Process
+- Forbidden
+- Bar
+- QA

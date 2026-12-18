@@ -18,7 +18,8 @@
 | gitleaks | not run locally | **NOT RUN** (CI job exists) |
 | CI Postgres+Redis integration subset | not re-run locally | **NOT RUN here** (defined in `.github/workflows/ci.yml`) |
 | `docker-compose.prod.yml` config | not run | **NOT RUN** |
-| Bot tests / chat E2E / doc_tool tests | n/a | **NO SUITE** |
+| Bot tests / chat E2E | n/a | **NO SUITE** |
+| Artifact factory / golden OOXML | structural | `tests/test_artifact_factory.py` (LO optional) |
 | Official `mcp` / `litellm` import | `importlib.util.find_spec` | Both **False** |
 
 ## CI reference (expected on GitHub)
@@ -29,7 +30,7 @@ From `.github/workflows/ci.yml`:
 - compose: dev compose config only  
 - web: npm ci, lint, build  
 
-**Not in CI:** vscode-extension, bot, local-bridge beyond unit privacy, RLS behavioral tests, E2E, prod compose.
+**Launch CI expansion (2026-12-18):** vscode-extension typecheck+test, prod compose config, wider Postgres integration subset (MCP/product/integrations/ops/artifacts/tenancy), migration smoke, SBOM/Trivy/npm-audit as **report-only** (`continue-on-error`). Still absent: bot E2E, full RLS behavioral suite, signed releases, published performance numbers.
 
 ## Security / UX / artifact quality (baseline judgment)
 
@@ -39,7 +40,7 @@ From `.github/workflows/ci.yml`:
 | Tool policy | default-deny allowlist | test_policy_engine, test_ssh_security |
 | MCP | experimental; deny without grant; no fake runtime success | test_mcp_and_memory |
 | Product honesty API | capabilities statuses | test_product_surface |
-| Artifact QA | tool-count gates only | chat.py; **no** visual QA |
+| Artifact QA | structural OOXML + typed models; LO PDF optional | `artifact_factory`; call-count gates interim |
 | VS Code UX | plain text bubbles | chatPanel.ts textContent |
 | Tenancy tests | SQLite hub filters | test_tenancy_leak; **not** RLS |
 

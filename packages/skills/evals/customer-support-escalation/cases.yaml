@@ -1,0 +1,19 @@
+skill_id: customer-support-escalation
+cases:
+- id: n1
+  kind: normal
+  message: customer issue тикет escalation в поддержку
+  expect_include:
+  - customer-support-escalation
+- id: neg1
+  kind: negative
+  message: refactor css
+  expect_exclude:
+  - customer-support-escalation
+expected_tools: []
+expected_permissions:
+- prompt
+expected_output_shape:
+- instructions
+compatibility:
+- tool_calling

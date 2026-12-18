@@ -1,0 +1,19 @@
+skill_id: performance-profiling
+cases:
+- id: n1
+  kind: normal
+  message: 'performance: latency spike in chat endpoint'
+  expect_include:
+  - performance-profiling
+- id: neg1
+  kind: negative
+  message: hi
+  expect_exclude:
+  - performance-profiling
+expected_tools: []
+expected_permissions:
+- prompt
+expected_output_shape:
+- instructions
+compatibility:
+- tool_calling

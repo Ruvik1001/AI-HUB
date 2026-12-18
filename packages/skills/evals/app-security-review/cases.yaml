@@ -1,0 +1,19 @@
+skill_id: app-security-review
+cases:
+- id: n1
+  kind: normal
+  message: threat model and security review for chat API
+  expect_include:
+  - app-security-review
+- id: neg1
+  kind: negative
+  message: draw a cat
+  expect_exclude:
+  - app-security-review
+expected_tools: []
+expected_permissions:
+- prompt
+expected_output_shape:
+- instructions
+compatibility:
+- tool_calling

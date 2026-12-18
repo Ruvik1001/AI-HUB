@@ -15,6 +15,9 @@ dependencies = [
   "ai-hub-channels",
   "ai-hub-privacy",
   "ai-hub-skills",
+  "ai-hub-artifact-factory",
+  "ai-hub-integrations",
+  "ai-hub-ops",
   "ai-hub-voice",
   "python-multipart>=0.0.9",
 ]

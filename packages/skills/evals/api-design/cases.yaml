@@ -1,0 +1,20 @@
+skill_id: api-design
+cases:
+- id: n1
+  kind: normal
+  message: api design for skills list endpoint openapi
+  mode: plan
+  expect_include:
+  - api-design
+- id: neg1
+  kind: negative
+  message: привет
+  expect_exclude:
+  - api-design
+expected_tools: []
+expected_permissions:
+- prompt
+expected_output_shape:
+- instructions
+compatibility:
+- tool_calling

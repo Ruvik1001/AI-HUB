@@ -1,0 +1,111 @@
+"""Normalize external items → Hub Tasks (idempotent by source provider/id)."""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+from ai_hub_core.models import Task
+from ai_hub_tasks.service import TaskService, TaskStatus
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ai_hub_integrations.contracts import NormalizedExternalItem
+from ai_hub_integrations.webhook_security import idempotency_key_for_item
+
+# Lifecycle steps stored in checkpoint.plan (durable across worker restarts)
+DEFAULT_PLAN = [
+    "intake",
+    "normalize",
+    "triage",
+    "plan",
+    "approval",
+    "isolated_execution",
+    "tests",
+    "pr_or_artifact",
+    "review",
+    "merge_deploy_policy",
+    "verification",
+    "close",
+]
+
+
+async def intake_external_item(
+    session: AsyncSession,
+    *,
+    hub_id: str,
+    user_id: uuid.UUID,
+    item: NormalizedExternalItem,
+    connection_id: uuid.UUID | None = None,
+) -> dict[str, Any]:
+    key = idempotency_key_for_item(item.provider, item.external_id, item.kind)
+    # Dedup: find existing task with same idempotency in checkpoint
+    q = await session.execute(select(Task).where(Task.hub_id == hub_id, Task.user_id == user_id))
+    for t in q.scalars().all():
+        cp = t.checkpoint or {}
+        src = cp.get("source") or {}
+        if cp.get("idempotency_key") == key or (
+            src.get("provider") == item.provider and src.get("external_id") == item.external_id
+        ):
+            return {
+                "task_id": str(t.id),
+                "deduped": True,
+                "status": t.status,
+                "idempotency_key": key,
+            }
+
+    needs_approval = item.risk in {"external_send", "production_change", "write_reversible"} and item.kind in {
+        "pr",
+        "issue",
+    }
+    # Issues from webhooks are triage (usually no auto side-effect)
+    if item.kind in {"issue", "notification", "event"}:
+        needs_approval = False
+
+    svc = TaskService(session, hub_id, user_id)
+    task = await svc.create(
+        title=f"[{item.provider}] {item.title}"[:300],
+        needs_confirmation=needs_approval,
+        handler="echo",
+        payload={
+            "message": item.title,
+            "body_preview": (item.body or "")[:500],
+        },
+        idempotency_key=key,
+    )
+    # Enrich checkpoint with integration lifecycle fields
+    cp = dict(task.checkpoint or {})
+    cp.update(
+        {
+            "idempotency_key": key,
+            "source": {
+                "provider": item.provider,
+                "external_id": item.external_id,
+                "kind": item.kind,
+                "url": item.url,
+                "connection_id": str(connection_id) if connection_id else None,
+            },
+            "scope": {"project_hint": item.project_hint, "owner": item.owner},
+            "acceptance_criteria": list(item.acceptance or []),
+            "risk": item.risk,
+            "execution_plan": list(DEFAULT_PLAN),
+            "plan_step": "triage",
+            "run_ids": [],
+            "artifacts": [],
+            "pr_links": [item.url] if item.kind == "pr" and item.url else [],
+            "approvals": [],
+            "retries": 0,
+            "raw_refs": dict(item.raw_refs or {}),
+        }
+    )
+    task.checkpoint = cp
+    if needs_approval:
+        task.status = TaskStatus.WAITING_APPROVAL.value
+    await session.flush()
+    return {
+        "task_id": str(task.id),
+        "deduped": False,
+        "status": task.status,
+        "idempotency_key": key,
+        "plan_step": cp["plan_step"],
+    }

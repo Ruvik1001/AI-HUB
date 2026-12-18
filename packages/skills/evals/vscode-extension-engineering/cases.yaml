@@ -1,0 +1,20 @@
+skill_id: vscode-extension-engineering
+cases:
+- id: n1
+  kind: normal
+  message: vscode extension webview chatPanel message protocol
+  mode: agent
+  expect_include:
+  - vscode-extension-engineering
+- id: neg1
+  kind: negative
+  message: weather
+  expect_exclude:
+  - vscode-extension-engineering
+expected_tools: []
+expected_permissions:
+- prompt
+expected_output_shape:
+- instructions
+compatibility:
+- tool_calling

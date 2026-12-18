@@ -1,0 +1,83 @@
+# Golden DOCX tasks — structural constraints (GOST profile ≠ compliance claim)
+cases:
+  - id: technical_report
+    title: Technical report
+    profile: technical_spec
+    constraints: {min_sections: 3, require_heading: true}
+    sections:
+      - {heading: Scope, paragraphs: [This report describes the Artifact Factory pipeline.]}
+      - {heading: Design, paragraphs: [Typed models precede rendering. QA is deterministic first.]}
+      - {heading: Risks, paragraphs: [LibreOffice is optional in CI.]}
+  - id: implementation_guide
+    title: Implementation guide
+    profile: technical_spec
+    constraints: {min_sections: 3}
+    sections:
+      - {heading: Prerequisites, paragraphs: [Python 3.11+, uv workspace.]}
+      - {heading: Steps, paragraphs: [Add package, wire doc_create, run golden tests.]}
+      - {heading: Verify, paragraphs: [pytest tests/test_artifact_factory.py]}
+  - id: incident_postmortem
+    title: Incident postmortem
+    profile: runbook
+    constraints: {min_sections: 4}
+    sections:
+      - {heading: Summary, paragraphs: [Brief outage on chat path.]}
+      - {heading: Impact, paragraphs: [Elevated 5xx for 12 minutes.]}
+      - {heading: Root cause, paragraphs: [Timeout misconfig.]}
+      - {heading: Actions, paragraphs: [Fix timeout, add probe, update runbook.]}
+  - id: quarterly_report
+    title: Quarterly business report
+    profile: business_report
+    constraints: {min_sections: 3}
+    sections:
+      - {heading: Highlights, paragraphs: [Skills platform shipped. MCP grants in chat.]}
+      - {heading: Metrics note, paragraphs: [No invented KPIs — attach sources when available.]}
+      - {heading: Outlook, paragraphs: [Artifact QA and IDE UX next.]}
+  - id: project_plan
+    title: Project plan
+    profile: proposal
+    constraints: {min_sections: 3}
+    sections:
+      - {heading: Goals, paragraphs: [Replace hand OOXML with factory.]}
+      - {heading: Milestones, paragraphs: [Models, Renderers, Golden evals, LO job.]}
+      - {heading: Owners, paragraphs: [Platform engineering.]}
+  - id: api_specification
+    title: API specification outline
+    profile: technical_spec
+    constraints: {min_sections: 3}
+    sections:
+      - {heading: Endpoints, paragraphs: [POST /api/v1/chat, GET /api/v1/skills.]}
+      - {heading: Auth, paragraphs: [Session cookie / bearer.]}
+      - {heading: Errors, paragraphs: [Typed error codes preferred.]}
+  - id: runbook_doc
+    title: Safe remediation runbook
+    profile: runbook
+    constraints: {min_sections: 3}
+    sections:
+      - {heading: Symptoms, paragraphs: [Rising 5xx, queue pool saturation.]}
+      - {heading: Diagnosis, paragraphs: [Check health, logs, DB connections.]}
+      - {heading: Mitigation, paragraphs: [Approval required for production changes.]}
+  - id: proposal_doc
+    title: Commercial proposal
+    profile: proposal
+    constraints: {min_sections: 3}
+    sections:
+      - {heading: Problem, paragraphs: [Document quality gated by prompts only.]}
+      - {heading: Solution, paragraphs: [Artifact Factory with QA.]}
+      - {heading: Offer, paragraphs: [Phased rollout with golden tests.]}
+  - id: gost_oriented_note
+    title: Пояснительная записка
+    profile: gost_oriented
+    meta: {org: Example Org, city: Москва, year: "2026"}
+    constraints: {min_sections: 2, gost_compliance_claimed: false}
+    sections:
+      - {heading: Введение, paragraphs: [Документ использует gost_oriented профиль.]}
+      - {heading: Ограничение, paragraphs: [Не заявлять полное соответствие ГОСТ без golden-тестов.]}
+  - id: training_handout
+    title: Training handout
+    profile: general
+    constraints: {min_sections: 3}
+    sections:
+      - {heading: Modes, paragraphs: [Ask, Plan, Agent, Debug, Multitask.]}
+      - {heading: Artifacts, paragraphs: [doc_create returns QA report companions.]}
+      - {heading: Exercise, paragraphs: [Produce a 5-slide deck and pass structural QA.]}

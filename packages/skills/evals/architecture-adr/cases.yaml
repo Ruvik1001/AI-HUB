@@ -1,0 +1,20 @@
+skill_id: architecture-adr
+cases:
+- id: n1
+  kind: normal
+  message: write an ADR for skills vs agents separation
+  mode: plan
+  expect_include:
+  - architecture-adr
+- id: neg1
+  kind: negative
+  message: 2+2
+  expect_exclude:
+  - architecture-adr
+expected_tools: []
+expected_permissions:
+- prompt
+expected_output_shape:
+- instructions
+compatibility:
+- tool_calling

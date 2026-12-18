@@ -9,16 +9,16 @@ Severity: `P0` blocker / security-critical · `P1` product correctness · `P2` m
 | TD-002 | P0 | `local_run` = shell string + regex deny; copies process env | Arbitrary command exec on user PC for Agent modes | Argv-based ops, capability split, sandbox/worktree, approval for exec, scrub env | Extension + policy integration tests |
 | TD-003 | P1 | MCP not in chat tool loop | “MCP product” expectation vs REST-only | Tool registry + discovery → schema → ModelRouter tools → server-side grant re-check | Contract tests list/call + chat with mock STDIO |
 | TD-004 | P1 | Hand-rolled MCP STDIO (no official SDK); process-per-call; stderr PIPE risk | Fragile runtime; future protocol drift | Evaluate MCP Python SDK (read v2 migration guide first); session lifecycle | STDIO e2e against reference server |
-| TD-005 | P1 | Doc/PPTX quality gates are call counters | Weak decks despite skills | Artifact pipeline: typed content → renderer → preview → visual QA | Golden OOXML + optional render QA |
-| TD-006 | P1 | `chat.py` god module (~1313) | High regression risk | Extract: prefs/skills bind, tool matrix, orchestration runner, gates | Characterization tests around `POST /chat` |
-| TD-007 | P1 | `doc_tool.py` god module (~1233) | Hard to evolve formats | Split specs / pptx / docx / store adapters | Unit tests per format |
-| TD-008 | P1 | VS Code `chatPanel.ts` (~1248) + inline webview | No Markdown, poor UX, hard CSP/tests | Split host vs `media/` assets; Markdown sanitize; sync version | Extension host tests + message protocol |
+| TD-005 | P2 | Call-count gates still interim alongside factory QA | Weak decks if model ignores repair_hints | Keep structural QA mandatory; LO PDF job in CI; demote count gates when LO green | `pytest -m libreoffice` job |
+| TD-006 | P1 | `chat.py` still orchestration-heavy (~1300 after mode/matrix extract) | High regression risk | Next: tool_exec loop, planner/worker phases, reply finalize | `test_chat_session_mode` + `test_chat_tool_matrix`; extend `/chat` char. |
+| TD-007 | P2 | `doc_tool.py` still holds legacy OOXML + tool facade | Dual paths until legacy removed | Delete hand OOXML when golden parity proven; keep thin `doc_create` adapter | `AIHUB_ARTIFACT_LEGACY` off in CI |
+| TD-008 | P2 | Extension host / visual snapshot tests thin | Regressions in activate/bridge | Add `@vscode/test-electron` smoke + theme snapshots | CI job on win/linux |
 | TD-009 | P1 | Pending edits write before Accept | Misleading Cursor-like UX | Soft staging or clear UI copy; keep rollback | editReview unit tests |
 | TD-010 | P1 | Backup/restore docs ≠ scripts | Ops failure on restore | Align scripts + docs; one supported path | Script dry-run in CI |
 | TD-011 | P1 | CI gaps: no extension/bot/chat E2E; most tests SQLite | False confidence | Add tsc job; Postgres RLS; chat smoke | Expand CI matrix |
 | TD-012 | P2 | `_monolith_snapshot.py` dead (~2046) | Noise, drift | Delete after confirm unused | Import graph check |
 | TD-013 | P2 | `ssh_tool.py` monolithic dispatcher | Coupling | Split registries per tool family | Existing policy tests + more |
-| TD-014 | P2 | SkillManifest not enforced at load | Untrusted skill text | Validate on load; trust metadata | Loader tests |
+| TD-014 | P3 | ~~SkillManifest not enforced at load~~ | Done: loader validates + trust review | Keep evals green on catalog changes | `test_skills_platform.py` |
 | TD-015 | P2 | Builtin agents `skills=[agent_id]` often invalid | Dead skill binds | Map to real skill ids or empty | Catalog consistency test |
 | TD-016 | P2 | Audit write-only | No ops visibility | Read API + retention policy | Authz tests |
 | TD-017 | P2 | Secrets “test” stub; vault WIP | Fake validation | Real probe or remove | — |
@@ -29,6 +29,8 @@ Severity: `P0` blocker / security-critical · `P1` product correctness · `P2` m
 | TD-022 | P3 | Web chat page large; hook lint warnings | Maintainability | Split components | — |
 | TD-023 | P3 | Open shared registration | Abuse surface | Invite-only flag | Auth tests |
 | TD-024 | P3 | Default JWT/seed secrets in compose | Dev leak → prod | Fail startup if defaults in production | env_safety tests |
+| TD-025 | P2 | Ops workflow primarily in-memory; DB upsert optional | Multi-process / restart loses open incidents | Wire `store.upsert_incident` on every transition; worker reclaim | Postgres incident lifecycle tests |
+| TD-026 | P2 | Ops runbooks are simulated handlers | Real restart/deploy not executed | Bind L1 to vetted automation adapters with blast-radius caps | Contract tests per runbook + dry-run |
 
 ## Hypotheses (not measured)
 

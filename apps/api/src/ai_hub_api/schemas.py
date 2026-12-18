@@ -107,6 +107,11 @@ class ChatRequest(BaseModel):
     boost: bool = False
     channel: str = "web"
     auto_route: bool = True
+    # Skills: manual pin / disable / preset (procedures, not agents)
+    skill_ids: list[str] | None = None
+    disabled_skills: list[str] | None = None
+    disable_auto_skills: bool = False
+    skill_preset: str | None = None
     # Multimodal / files
     image_base64: str | None = None
     image_mime: str | None = "image/jpeg"
@@ -136,6 +141,8 @@ class ChatResponse(BaseModel):
     request_id: str | None = None
     suggested_mode: str | None = None
     suggested_mode_reason: str | None = None
+    applied_skills: list[dict] | None = None
+    skill_intents: list[str] | None = None
 
 
 class MemoryUpsert(BaseModel):

@@ -11,6 +11,9 @@ dependencies = [
   "ai-hub-memory",
   "ai-hub-mcp-manager",
   "ai-hub-skills",
+  "ai-hub-artifact-factory",
+  "ai-hub-integrations",
+  "ai-hub-ops",
   "ai-hub-agents",
   "ai-hub-projects",
   "ai-hub-tasks",
@@ -47,6 +50,9 @@ members = [
   "packages/memory",
   "packages/mcp_manager",
   "packages/skills",
+  "packages/artifact_factory",
+  "packages/integrations",
+  "packages/ops",
   "packages/agents",
   "packages/projects",
   "packages/tasks",
@@ -61,6 +67,9 @@ ai-hub-llm = { workspace = true }
 ai-hub-memory = { workspace = true }
 ai-hub-mcp-manager = { workspace = true }
 ai-hub-skills = { workspace = true }
+ai-hub-artifact-factory = { workspace = true }
+ai-hub-integrations = { workspace = true }
+ai-hub-ops = { workspace = true }
 ai-hub-agents = { workspace = true }
 ai-hub-projects = { workspace = true }
 ai-hub-tasks = { workspace = true }
@@ -80,9 +89,19 @@ extend-exclude = ["scripts", "**/_monolith_snapshot.py"]
 [tool.ruff.lint]
 select = ["E", "F", "I"]
 ignore = ["E501"]
+# Soft complexity: not in default select (would block gods). Review with:
+#   uv run ruff check --select C90 apps/api packages/agents
+#   uv run python scripts/complexity_soft_check.py
+# Guideline: warn ~McCabe 40 / ~250 lines per function; split by SoC (ADR-005).
+
+[tool.ruff.lint.mccabe]
+max-complexity = 40
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = [
+  "libreoffice: optional LibreOffice headless PDF/preview QA (requires soffice on PATH)",
+]

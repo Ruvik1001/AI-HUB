@@ -3,8 +3,6 @@ from __future__ import annotations
 
 import asyncio
 import os
-import re
-from dataclasses import replace as _dc_replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -40,6 +38,7 @@ from ai_hub_agents.phase_plan import (
 from ai_hub_agents.ssh_tool import SSH_TOOL_SPECS, execute_tool_call, ssh_allowlist
 from ai_hub_agents.telegram_notify import TELEGRAM_SEND_SPEC
 from ai_hub_agents.web_tool import WEB_FETCH_SPEC
+from ai_hub_artifact_factory.gates import DeckDocGateState, evaluate_delivery_gate
 from ai_hub_channels.continuum import ConversationService
 from ai_hub_core.config import Settings
 from ai_hub_core.hub_control import HUB_CONTROL
@@ -60,93 +59,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_hub_api.deps import AuthContext
 from ai_hub_api.schemas import ChatRequest, ChatResponse
+from ai_hub_api.services.chat_craft_intent import classify_craft_intent
+from ai_hub_api.services.chat_pass_merge import merge_chat_pass
+from ai_hub_api.services.chat_session_mode import suggest_session_mode
+from ai_hub_api.services.chat_tool_matrix import select_tools_for_turn
 from ai_hub_api.services.text_safety import looks_like_ops_request, redact_inline_secrets
 from ai_hub_api.state import AGENT_CATALOG, SKILL_CATALOG
 
-
-def suggest_session_mode(
-    message: str,
-    *,
-    current: str,
-    tool_trace: list[dict] | None = None,
-) -> tuple[str | None, str | None]:
-    """Heuristic mode CTA — no extra LLM call."""
-    low = (message or "").lower()
-    cur = (current or "ask").lower()
-    write_intent = any(
-        k in low
-        for k in (
-            "implement",
-            "почини",
-            "исправ",
-            "правь",
-            "поправ",
-            "сделай",
-            "создай файл",
-            "напиши код",
-            "apply",
-            "commit",
-            "закоммить",
-            "отрефактор",
-            "refactor",
-            "добавь",
-            "удали файл",
-            "fix",
-            "patch",
-            "патч",
-        )
-    )
-    debug_intent = any(
-        k in low
-        for k in (
-            "отладь",
-            "debug",
-            "stacktrace",
-            "traceback",
-            "почему падает",
-            "reproduce",
-            "не работает",
-            "падает с",
-        )
-    )
-    execute_plan = any(
-        k in low
-        for k in (
-            "делай",
-            "выполняй",
-            "выполни план",
-            "go ahead",
-            "implement the plan",
-            "примени план",
-        )
-    )
-    ask_intent = bool(
-        re.search(r"\b(что такое|объясни|сравни|what is|explain|compare)\b", low)
-    ) and not write_intent and not debug_intent
-
-    had_writes = False
-    for step in tool_trace or []:
-        if not isinstance(step, dict):
-            continue
-        name = str(step.get("tool") or "")
-        if name in {"local_write", "local_apply_patch", "local_run", "hub_file_write", "doc_create"}:
-            had_writes = True
-            break
-
-    suggested: str | None = None
-    reason: str | None = None
-    if cur in {"ask", "plan"} and debug_intent:
-        suggested, reason = "debug", "похоже на отладку — Debug удобнее"
-    elif cur in {"ask", "plan"} and (write_intent or execute_plan):
-        suggested, reason = "agent", "нужны правки в репо — переключись в Agent"
-    elif cur == "plan" and execute_plan:
-        suggested, reason = "agent", "пора выполнять план"
-    elif cur in {"agent", "debug"} and ask_intent and not had_writes:
-        suggested, reason = "ask", "вопрос без правок — Ask дешевле"
-
-    if not suggested or suggested == cur:
-        return None, None
-    return suggested, reason
+# Public re-export (stable import path for callers/tests).
+__all__ = ["chat", "suggest_session_mode"]
 
 
 async def chat(
@@ -204,24 +125,51 @@ async def chat(
 
     mem = MemoryService(session, ctx.hub_id, ctx.user.id)
     profile_block = await mem.profile_prompt()
-    base_skills = list(agent.skills if agent else ["cost_aware"])
-    auto_skills = SKILL_CATALOG.suggest(body.message or "")
-    for sid in auto_skills:
-        if sid not in base_skills:
-            base_skills.append(sid)
-    # VS Code coding / find-in-repo always get navigation (+ craft when writing)
+    # Skills = procedures (not Agent personas). Pin agent defaults + explicit request pins.
+    pinned_skills: list[str] = []
+    for sid in list(agent.skills if agent else ["cost_aware"]):
+        if sid and sid not in pinned_skills:
+            pinned_skills.append(sid)
+    for sid in body.skill_ids or []:
+        if sid and sid not in pinned_skills:
+            pinned_skills.append(sid)
     _chan = (body.channel or "").lower()
     if _chan == "vscode" and mode in {"agent", "debug", "multitask", "ask", "plan"}:
-        if "codebase_nav" not in base_skills:
-            base_skills.append("codebase_nav")
-        if mode in {"agent", "debug", "multitask"} and "coding_craft" not in base_skills:
-            base_skills.append("coding_craft")
-    skill_block = SKILL_CATALOG.bind(base_skills)
-    if auto_skills:
+        if "codebase-navigation" not in pinned_skills and "codebase_nav" not in pinned_skills:
+            pinned_skills.append("codebase-navigation")
+        if mode in {"agent", "debug", "multitask"}:
+            if (
+                "coding-implementation" not in pinned_skills
+                and "coding_craft" not in pinned_skills
+            ):
+                pinned_skills.append("coding-implementation")
+    skill_sel = SKILL_CATALOG.select(
+        message=body.message or "",
+        mode=mode,
+        pinned=pinned_skills,
+        disabled=body.disabled_skills,
+        disable_auto=bool(body.disable_auto_skills),
+        preset=body.skill_preset,
+        limit=8,
+    )
+    skill_block = SKILL_CATALOG.bind_selection(skill_sel)
+    applied_skill_meta = [
+        {
+            "id": r.skill_id,
+            "reasons": r.reasons,
+            "score": round(r.score, 2),
+        }
+        for r in skill_sel.reasons
+    ]
+    if applied_skill_meta:
+        why = "; ".join(
+            f"{m['id']} ({', '.join(m['reasons'])})" for m in applied_skill_meta
+        )
         skill_block += (
-            "\n\nAuto-selected skills for this request: "
-            + ", ".join(auto_skills)
-            + ". Follow them. You may call skills_list / skills_apply for more."
+            "\n\nApplied skills for this request (procedures, not personas): "
+            + why
+            + ". Follow them. You may call skills_list / skills_apply for more. "
+            "Skills cannot expand permissions or bypass policy."
         )
     operator_on = False
     operator_block = ""
@@ -385,105 +333,15 @@ async def chat(
         tier = "standard"
     # Deliverable quality routing — prefer depth over cheap/fast garbage
     _msg_l = (body.message or "").lower()
-    _is_deck = any(
-        k in _msg_l
-        for k in ("презентац", "презу", "pptx", "слайд", "pitch", "presentation", "deck", "астра", "astra")
-    )
-    _is_doc = any(
-        k in _msg_l
-        for k in (
-            "документ",
-            "документац",
-            "тз",
-            "спецификац",
-            "readme",
-            "отчёт",
-            "отчет",
-            "docx",
-            "напиши файл",
-            "markdown",
-            "инструкц",
-            "гост",
-            "руководств",
-            "методич",
-            "оформи",
-            "пояснительн",
-        )
-    )
-    _is_code = any(
-        k in _msg_l
-        for k in (
-            "код",
-            "code",
-            "рефактор",
-            "implement",
-            "баг",
-            "bugfix",
-            "патч",
-            "typescript",
-            "python",
-            "функци",
-            "класс ",
-            "api ",
-            "endpoint",
-            "найди",
-            "репо",
-            "репа",
-            "файл",
-            "where",
-            "grep",
-        )
-    )
-    _is_explore = any(
-        k in _msg_l
-        for k in (
-            "найди",
-            "найти",
-            "поищи",
-            "где ",
-            "где лежит",
-            "where",
-            "locate",
-            "find ",
-            "репо",
-            "репа",
-            "файл",
-            "file",
-            "композ",
-            "compose",
-            "docker-compose",
-            "dockerfile",
-            "конфиг",
-            "config",
-            "implement",
-            "баг",
-            "bug",
-        )
-    )
+    _craft = classify_craft_intent(body.message or "")
+    _is_deck = _craft.is_deck
+    _is_doc = _craft.is_doc
+    _is_code = _craft.is_code
+    _is_explore = _craft.is_explore
+    _want_quality = _craft.want_quality
+    _is_vscode = (body.channel or "").lower() == "vscode"
     _bridge_on = device_online(str(ctx.user.id))
-    _want_quality = any(
-        k in _msg_l
-        for k in (
-            "постарайся",
-            "качеств",
-            "деловом",
-            "как у",
-            "астра",
-            "astra",
-            "gamma",
-            "beautiful",
-            "премиум",
-            "production",
-            "не говно",
-            "нормальн",
-            "logo",
-            "лого",
-            "бренд",
-            "sysforge",
-            "стилист",
-        )
-    )
-    _craft_mode = _is_deck or _is_doc or (_is_code and (mode in {"agent", "debug", "multitask"} or _want_quality))
+    _craft_mode = _craft.craft_mode(mode)
     if _is_deck or (_is_doc and _want_quality):
         # Astra-bar decks: strong + high think; time is fine
         if (tier or "cheap") in {"nano", "cheap", "standard"}:
@@ -752,22 +610,14 @@ async def chat(
 
     outbound_files: list[dict] = []
     pending_memory_saves: list[dict] = []
-    deck_gate = {"creates": 0, "fetches": 0, "docs": 0}
+    delivery_gate = DeckDocGateState()
 
     # MCP tools granted for this turn (namespaced ids) — filled below before tool loop
     mcp_granted_ids: list[str] = []
 
     async def _tool_exec(name: str, args: dict) -> dict:
         call_args = dict(args or {})
-        if name in {"web_fetch", "http_request"}:
-            deck_gate["fetches"] += 1
-        if name in {"media_fetch", "brand_extract", "media_search"}:
-            deck_gate["fetches"] += 1
-        if name == "doc_create":
-            fmt = str(call_args.get("format") or "").lower()
-            deck_gate["docs"] += 1
-            if _is_deck and fmt == "pptx":
-                deck_gate["creates"] += 1
+        delivery_gate.note_tool(name, call_args)
         if name == "memory_save":
             content = str((args or {}).get("content") or "").strip()
             if len(content) < 3:
@@ -841,24 +691,32 @@ async def chat(
             operator_mode=operator_on,
             granted_tools=mcp_granted_ids,
         )
+        if isinstance(result, dict) and name == "doc_create":
+            delivery_gate.note_qa(result.get("qa") if isinstance(result.get("qa"), dict) else None)
         if (
             _is_deck
             and name == "doc_create"
             and str(call_args.get("format") or "").lower() == "pptx"
-            and deck_gate["creates"] == 1
+            and delivery_gate.pptx_creates == 1
             and isinstance(result, dict)
             and result.get("ok")
         ):
+            qa = result.get("qa") if isinstance(result.get("qa"), dict) else {}
             result = {
                 **result,
                 "deck_pass": "draft",
                 "next_required": (
-                    "CRITICAL: This was only the DRAFT. Run QA, then call doc_create(pptx) AGAIN "
-                    "with improved slides (varied layouts, real facts, theme.logo_file_id from "
-                    "brand_extract / user photo, image_file_id on content slides). "
-                    "Do not end the turn after a single pptx."
+                    "CRITICAL: This was only the DRAFT. Review QA "
+                    f"(passed={qa.get('passed')}, score={qa.get('score')}), apply repair_hints, "
+                    "then call doc_create(pptx) AGAIN as FINAL. "
+                    "Varied layouts, real facts, theme.logo_file_id. "
+                    "File presence / call counts are NOT quality proof."
                 ),
             }
+        # Factory path may omit attach_to_reply — still attach primary file
+        if isinstance(result, dict) and result.get("ok") and result.get("file_id"):
+            if not result.get("attach_to_reply") and name == "doc_create":
+                result = {**result, "attach_to_reply": True}
         if result.get("attach_to_reply") and result.get("file_id"):
             packed = load_bytes(ctx.hub_id, str(ctx.user.id), str(result["file_id"]))
             if packed:
@@ -918,13 +776,6 @@ async def chat(
     except Exception:  # noqa: BLE001 — MCP must not break chat
         mcp_granted_ids.clear()
 
-    tools_fast = filter_tool_specs(
-        tools_full, {"web_fetch", "http_request", "hub_file_read", "memory_save"}
-    )
-    tools_doc = filter_tool_specs(
-        tools_full,
-        {"web_fetch", "http_request", "hub_file_read", "hub_file_write", "doc_create"},
-    )
     tools_research = filter_tool_specs(
         tools_full, {"web_fetch", "http_request", "hub_file_read"}
     )
@@ -953,82 +804,18 @@ async def chat(
     )
     _want_gost = "гост" in _msg_l or "gost" in _msg_l
 
-    # Fast-path toolset: weather/simple → research-ish; docs without orchestration → doc tools
-    # VS Code channel always gets local_* so the model can drive the PC bridge (not dump fake calls).
-    _is_vscode = (body.channel or "").lower() == "vscode"
-    tools_vscode = filter_tool_specs(
+    tools = select_tools_for_turn(
         tools_full,
-        {
-            "web_fetch",
-            "http_request",
-            "hub_file_read",
-            "hub_file_write",
-            "doc_create",
-            "memory_save",
-            "skills_list",
-            "skills_apply",
-            "local_read",
-            "local_write",
-            "local_list",
-            "local_run",
-            "local_grep",
-            "local_glob",
-            "local_tree",
-            "local_apply_patch",
-            "device_deliver",
-            "telegram_send",
-        },
+        mode=mode,
+        channel=body.channel or "web",
+        operator_on=operator_on,
+        is_deck=_is_deck,
+        is_doc=_is_doc,
+        tier=tier,
+        depth_tier=_depth_tier,
+        orchestrate=_orchestrate,
+        bridge_online=device_online(str(ctx.user.id)),
     )
-    if _is_deck:
-        tools = tools_full
-    elif _is_doc:
-        tools = tools_doc
-    elif _is_vscode:
-        if operator_on or mode in {"agent", "debug", "multitask"}:
-            tools = tools_full if operator_on else tools_vscode
-        elif mode == "ask":
-            tools = filter_tool_specs(
-                tools_full,
-                {
-                    "web_fetch",
-                    "http_request",
-                    "hub_file_read",
-                    "memory_save",
-                    "skills_list",
-                    "skills_apply",
-                    "local_read",
-                    "local_list",
-                    "local_grep",
-                    "local_glob",
-                    "local_tree",
-                    "telegram_send",
-                },
-            )
-        else:
-            tools = tools_vscode
-    elif (tier or _depth_tier) in {"nano", "cheap"} and not _orchestrate:
-        tools = tools_fast
-    else:
-        tools = tools_full
-
-    # Any channel: if VS Code bridge is online, expose local_* so TG/Web can inspect the PC repo.
-    if device_online(str(ctx.user.id)) and not operator_on:
-        local_names = {
-            "local_read",
-            "local_list",
-            "local_grep",
-            "local_glob",
-            "local_tree",
-            "device_deliver",
-        }
-        if mode in {"agent", "debug", "multitask", "plan"}:
-            local_names |= {"local_write", "local_run", "local_apply_patch"}
-        have = {
-            str(((t.get("function") or {}).get("name") if isinstance(t, dict) else "") or "")
-            for t in (tools or [])
-        }
-        if not local_names.issubset(have):
-            tools = filter_tool_specs(tools_full, have | local_names) or tools
 
     active = HUB_CONTROL.start(
         hub_id=ctx.hub_id,
@@ -1063,18 +850,7 @@ async def chat(
     try:
         session_mode_eff = mode if not operator_on else "agent"
 
-        def _merge_pass(prev, nxt):
-            prev_trace = list(prev.tool_trace or [])
-            next_trace = list(nxt.tool_trace or [])
-            reasoning_parts = [x for x in [prev.reasoning, nxt.reasoning] if x]
-            return _dc_replace(
-                nxt,
-                prompt_tokens=(prev.prompt_tokens or 0) + (nxt.prompt_tokens or 0),
-                completion_tokens=(prev.completion_tokens or 0) + (nxt.completion_tokens or 0),
-                cost_usd=(prev.cost_usd or 0.0) + (nxt.cost_usd or 0.0),
-                tool_trace=(prev_trace + next_trace) or None,
-                reasoning=("\n\n".join(reasoning_parts)[:12000] if reasoning_parts else None),
-            )
+        _merge_pass = merge_chat_pass
 
         async def _run_chat(
             *,
@@ -1254,25 +1030,7 @@ async def chat(
             operator_mode=operator_on,
         )
 
-        # Hard gate: models often dump one shallow pptx in <30s and stop
-        if _is_deck and (deck_gate["creates"] < 2 or deck_gate["fetches"] < 1):
-            gate = (
-                "DECK QUALITY GATE FAILED — you stopped too early "
-                f"(doc_create={deck_gate['creates']}, research/media tools={deck_gate['fetches']}). "
-                "Continue NOW: brand_extract if needed, then doc_create(pptx) FINAL. "
-                "Do not end with text-only."
-            )
-            result2 = await router.chat(
-                messages=[
-                    {"role": "user", "content": safe_user_text or ""},
-                    {"role": "assistant", "content": (result.content or "")[:2500]},
-                    {"role": "user", "content": gate},
-                ],
-                **{**chat_kwargs_gate, "tools": tools_full, "max_tool_rounds": 12, "tier": "standard"},
-            )
-            result = _merge_pass(result, result2)
-
-        # Doc gate: models narrate «Creating doc…» and never call the tool
+        # Delivery gates live in artifact_factory (call counts = interim safety, not visual proof)
         _reply_l = (result.content or "").lower()
         _claimed_doc = any(
             k in _reply_l
@@ -1287,22 +1045,30 @@ async def chat(
                 "ниже документ",
             )
         )
-        if (_is_doc or _claimed_doc) and not _is_deck and (deck_gate["docs"] < 1 or not outbound_files):
-            gost_hint = (
-                "format=gost_docx with meta and sections"
-                if _want_gost
-                else "format=md or docx with full content/sections"
-            )
-            gate = (
-                "DOC DELIVERABLE GATE FAILED — no attached file. "
-                f"doc_create calls={deck_gate['docs']}, attachments={len(outbound_files)}. "
-                f"Call doc_create NOW ({gost_hint}). Do not apologize — produce the file."
-            )
+        gate_verdict = evaluate_delivery_gate(
+            delivery_gate,
+            is_deck=_is_deck,
+            is_doc=_is_doc,
+            claimed_doc=_claimed_doc,
+            has_attachments=bool(outbound_files),
+            want_gost=_want_gost,
+        )
+        if not gate_verdict.ok and gate_verdict.kind == "deck":
             result2 = await router.chat(
                 messages=[
                     {"role": "user", "content": safe_user_text or ""},
                     {"role": "assistant", "content": (result.content or "")[:2500]},
-                    {"role": "user", "content": gate},
+                    {"role": "user", "content": gate_verdict.message},
+                ],
+                **{**chat_kwargs_gate, "tools": tools_full, "max_tool_rounds": 12, "tier": "standard"},
+            )
+            result = _merge_pass(result, result2)
+        elif not gate_verdict.ok and gate_verdict.kind == "doc":
+            result2 = await router.chat(
+                messages=[
+                    {"role": "user", "content": safe_user_text or ""},
+                    {"role": "assistant", "content": (result.content or "")[:2500]},
+                    {"role": "user", "content": gate_verdict.message},
                 ],
                 **{**chat_kwargs_gate, "tools": tools_doc, "max_tool_rounds": 4, "tier": "cheap"},
             )
@@ -1421,5 +1187,7 @@ async def chat(
         request_id=active.id,
         suggested_mode=sug_mode,
         suggested_mode_reason=sug_reason,
+        applied_skills=applied_skill_meta or None,
+        skill_intents=skill_sel.intents or None,
     )
 

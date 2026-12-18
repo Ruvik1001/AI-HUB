@@ -1,0 +1,38 @@
+id: visual-slide-qa
+name: Visual slide QA
+version: 1.0.0
+category: documents
+summary: Check deck structure and common visual defects.
+triggers:
+  include:
+  - qa презы
+  - slide qa
+  - проверь презентац
+  exclude: []
+intents:
+- review
+- present
+required_tools: []
+optional_tools: []
+allowed_modes:
+- ask
+- agent
+risk_level: read_only
+model_capabilities:
+- tool_calling
+context_budget_tokens: 3500
+dependencies: []
+outputs: []
+trust_level: first_party
+status: approved
+license: MIT
+owner: ai-hub
+author: ai-hub
+source: first_party
+permissions:
+- prompt
+priority_sections:
+- Process
+- Forbidden
+- Bar
+- QA

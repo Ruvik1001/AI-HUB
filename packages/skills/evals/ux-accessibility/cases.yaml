@@ -1,0 +1,19 @@
+skill_id: ux-accessibility
+cases:
+- id: n1
+  kind: normal
+  message: ux accessibility a11y review of settings page
+  expect_include:
+  - ux-accessibility
+- id: neg1
+  kind: negative
+  message: docker ps
+  expect_exclude:
+  - ux-accessibility
+expected_tools: []
+expected_permissions:
+- prompt
+expected_output_shape:
+- instructions
+compatibility:
+- tool_calling

@@ -1,19 +1,12 @@
 # Безопасность
 
-## Основные угрозы и контроли
+Self-hosted хаб для небольшой команды. Сообщения об уязвимостях — только через корневой [SECURITY.md](../SECURITY.md).
 
-| Область | Контроль |
-|------|---------|
-| Секреты в git / чате | `.gitignore`, SecretStorage / `secrets.env`, redaction |
-| Утечки между хабами | Hub-scoped запросы + Postgres RLS |
-| Злоупотребление SSH | Allowlist (не-owner), structured ops, free-form off, approvals, known_hosts |
-| Утечка локального кода | Allowlist путей bridge, режимы upload |
-| Supply chain | CI: ruff, pytest, gitleaks, pip-audit |
+## Кратко
 
-## Operator Mode
+- Изоляция: Compose-на-хаб + фильтры `hub_id` + **частичный** Postgres RLS (риск worker GUC — TD-001)
+- Tools: policy default-deny; SSH structured; MCP только с grant
+- Ops: только versioned allowlisted runbooks; kill switch
+- Нет заявлений о SOC2/ISO/сертификациях
 
-Аутентифицированное повышение с TTL и audit. Не отключает изоляцию и redaction. **Owner** в Operator Mode может ходить на любой хост; остальные — только `SSH_ALLOWLIST`.
-
-## Сообщения об уязвимостях
-
-Private advisory или контакт maintainers — без публичных деталей эксплойта.
+Полная threat-модель и residual risks: [security.md](security.md). Долг: [engineering/TECHNICAL_DEBT.md](engineering/TECHNICAL_DEBT.md).

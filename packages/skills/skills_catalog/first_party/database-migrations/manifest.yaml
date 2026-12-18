@@ -1,0 +1,40 @@
+id: database-migrations
+name: Database design and safe migrations
+version: 1.0.0
+category: engineering
+summary: Schema design with backward-compatible migrations.
+triggers:
+  include:
+  - миграц
+  - migration
+  - schema
+  - alembic
+  - postgres
+  exclude: []
+intents:
+- implement
+- plan
+required_tools: []
+optional_tools: []
+allowed_modes:
+- plan
+- agent
+risk_level: write_reversible
+model_capabilities:
+- tool_calling
+context_budget_tokens: 3500
+dependencies: []
+outputs: []
+trust_level: first_party
+status: approved
+license: MIT
+owner: ai-hub
+author: ai-hub
+source: first_party
+permissions:
+- prompt
+priority_sections:
+- Process
+- Forbidden
+- Bar
+- QA

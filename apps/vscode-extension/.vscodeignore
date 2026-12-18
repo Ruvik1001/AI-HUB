@@ -1,0 +1,16 @@
+.vscode/**
+.vscode-test/**
+src/**
+test/**
+node_modules/**
+out/test/**
+out/src/**
+**/*.ts
+**/*.map
+**/.gitignore
+**/tsconfig.json
+**/*.vsix
+ai-hub-factory-*.vsix
+.git/**
+*.md
+!README.md

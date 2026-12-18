@@ -1,0 +1,20 @@
+skill_id: safe-refactoring
+cases:
+- id: n1
+  kind: normal
+  message: рефактор SkillCatalog без смены поведения
+  mode: agent
+  expect_include:
+  - safe-refactoring
+- id: neg1
+  kind: negative
+  message: что такое HTTP?
+  expect_exclude:
+  - safe-refactoring
+expected_tools: []
+expected_permissions:
+- prompt
+expected_output_shape:
+- instructions
+compatibility:
+- tool_calling

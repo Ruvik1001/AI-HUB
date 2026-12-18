@@ -1,0 +1,20 @@
+skill_id: proposal-pitch
+cases:
+- id: n1
+  kind: normal
+  message: коммерческое предложение pitch proposal
+  mode: plan
+  expect_include:
+  - proposal-pitch
+- id: neg1
+  kind: negative
+  message: pytest
+  expect_exclude:
+  - proposal-pitch
+expected_tools: []
+expected_permissions:
+- prompt
+expected_output_shape:
+- instructions
+compatibility:
+- tool_calling

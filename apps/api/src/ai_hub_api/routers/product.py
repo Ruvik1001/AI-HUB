@@ -71,6 +71,21 @@ async def product_capabilities(
             "usage": _cap("ready", label="Usage & budgets"),
             "memory": _cap("beta", label="Memory"),
             "skills": _cap("beta", label="Skills"),
+            "artifacts": _cap(
+                "beta",
+                label="Artifact Factory",
+                detail="DOCX/PPTX structural QA; LibreOffice visual QA optional",
+            ),
+            "integrations": _cap(
+                "beta",
+                label="Integrations",
+                detail="GitHub/Linear/Calendar/Meeting; mockable",
+            ),
+            "ops": _cap(
+                "beta",
+                label="Ops / Incidents",
+                detail="Allowlisted runbooks L0–L4; L1 handlers simulated",
+            ),
             "models": _cap(
                 "config_required" if not any_provider else "beta",
                 label="Models",

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://aka.ms/github-security-advisories
+    about: Prefer Private vulnerability reporting on this repo (Security → Advisories). See SECURITY.md — do not file public exploit issues.
+  - name: Design discussion
+    url: https://github.com/features/discussions
+    about: Enable GitHub Discussions on the repository for RFCs; use Issues for accepted work items.

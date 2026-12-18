@@ -29,12 +29,12 @@ flowchart TD
 | 2 | Беседа | Sticky continuum или новый тред | `ConversationService` |
 | 3 | Режим | Ask / Plan / Agent / Debug / Multitask | запрос или default беседы |
 | 4 | Агент | Явный `agent_id`, иначе keyword `route_agent`, иначе sticky | `packages/agents` |
-| 5 | Skills | Дефолты агента + keyword `suggest` + extras для VS Code → блоки в system prompt | `packages/skills` |
+| 5 | Skills | Pin агента/запроса + keyword/intent `select` (без LLM на каждый короткий вопрос) + progressive bind; в ответе `applied_skills` | `packages/skills` |
 | 6 | Контекст | Working Profile, Operator, политика режима, шпаргалка tools, превью файлов | memory + chat |
 | 7 | Модель / tools | Auto depth; allowlist tools по режиму/каналу/ops | `estimate_auto_depth`, фильтры |
 | 8a | Fast path | Один LLM-цикл с tools | `should_orchestrate` = false |
 | 8b | Оркестрация | Planner → воркеры фаз → assemble | `phase_plan.py` |
-| 9 | Gates | Доп. проход, если преза/док «пообещали», а tool не вызвали | deck / doc gates |
+| 9 | Gates | Delivery/QA через Artifact Factory (счётчики вызовов — interim; структурный QA в doc_create) | `artifact_factory.gates` |
 | 10 | Persist | Ответ ассистента, usage, иногда Task (Multitask) | БД |
 
 **Multitask** ещё создаёт durable Task; первый ответ всё равно идёт через этот chat-путь.
@@ -43,12 +43,12 @@ flowchart TD
 
 | | **Агенты** | **Skills** |
 |---|------------|------------|
-| Роль | Персона (тир, цель, system prompt) | Плейбуки в промпте |
-| Где | Список в `packages/agents/.../catalog.py` + опционально YAML в `agents_catalog/` | Markdown/YAML в `packages/skills/skills_catalog/` + встроенные в `SkillCatalog` |
-| Выбор | UI, sticky или keyword-роутер | Ключевые слова (`SKILL_TRIGGERS`) + `skills` агента + tools `skills_list` / `skills_apply` |
-| Эффект | «Кем» отвечаем | «Как» работать (DoD, coding craft, презентации, …) |
+| Роль | Персона (тир, цель, system prompt) | Версионируемые процедуры (`manifest.yaml` + `SKILL.md`) |
+| Где | `packages/agents/.../catalog.py` + `agents_catalog/*.yaml` | `skills_catalog/first_party/<id>/` (+ team/user/imported) |
+| Выбор | UI, sticky или keyword-роутер | Keywords → intents → pins/presets → mode/risk/budget; tools `skills_list` / `skills_apply` |
+| Эффект | «Кем» отвечаем | «Как» работать — **не** расширяет authz |
 
-Файлы skills сейчас: `coding_craft`, `codebase_nav`, `document_writing`, `presentation`, `revision_loop`, `dod_checklist`, плюс встроенные `cost_aware`, `security_basics`.
+Примеры первой волны: `coding-implementation`, `codebase-navigation`, `incident-triage-5xx`, … Статусы: `GET /api/v1/skills`. Evals: `GET /api/v1/skills/evals/dashboard`.
 
 ## Fast path vs оркестрация
 

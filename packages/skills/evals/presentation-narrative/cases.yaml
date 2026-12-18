@@ -1,0 +1,20 @@
+skill_id: presentation-narrative
+cases:
+- id: n1
+  kind: normal
+  message: сделай презентацию pitch deck на 8 слайдов
+  mode: agent
+  expect_include:
+  - presentation-narrative
+- id: neg1
+  kind: negative
+  message: сколько будет 2+2?
+  expect_exclude:
+  - presentation-narrative
+expected_tools: []
+expected_permissions:
+- prompt
+expected_output_shape:
+- instructions
+compatibility:
+- tool_calling

@@ -1,8 +1,8 @@
-"""Skill permission declarations — skills must not silently gain FS/secrets access."""
+"""Skill permission declarations — advisory only; never expand runtime authz."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from ai_hub_skills.manifest import SkillManifest
 
 ALLOWED_PERMISSIONS = frozenset(
     {
@@ -19,39 +19,30 @@ ALLOWED_PERMISSIONS = frozenset(
 )
 
 
-@dataclass
-class SkillManifest:
-    id: str
-    name: str
-    version: str = "0.1.0"
-    permissions: list[str] = field(default_factory=lambda: ["prompt"])
-    requires_tools: list[str] = field(default_factory=list)
-
-
-def validate_manifest(data: dict) -> tuple[SkillManifest | None, list[str]]:
+def validate_permissions(perms: list[str]) -> list[str]:
     errors: list[str] = []
-    sid = str(data.get("id") or "").strip()
-    name = str(data.get("name") or "").strip()
-    if not sid:
-        errors.append("missing id")
-    if not name:
-        errors.append("missing name")
-    perms = list(data.get("permissions") or ["prompt"])
     for p in perms:
         if p not in ALLOWED_PERMISSIONS:
             errors.append(f"unknown permission: {p}")
-    # Dangerous combo checks
     if "ssh.run" in perms and "prompt" not in perms:
         errors.append("ssh.run requires prompt permission declared")
-    if errors:
-        return None, errors
-    return (
-        SkillManifest(
-            id=sid,
-            name=name,
-            version=str(data.get("version") or "0.1.0"),
-            permissions=perms,
-            requires_tools=list(data.get("requires_tools") or []),
-        ),
-        [],
-    )
+    return errors
+
+
+def validate_manifest(data: dict) -> tuple[SkillManifest | None, list[str]]:
+    """Backward-compatible helper used by tests."""
+    errors: list[str] = []
+    try:
+        perms = list(data.get("permissions") or ["prompt"])
+        errors.extend(validate_permissions(perms))
+        if errors:
+            return None, errors
+        # normalize triggers list → TriggerSpec
+        raw = dict(data)
+        tr = raw.get("triggers")
+        if isinstance(tr, list):
+            raw["triggers"] = {"include": tr, "exclude": []}
+        m = SkillManifest.model_validate(raw)
+        return m, []
+    except Exception as exc:  # noqa: BLE001
+        return None, [str(exc)]

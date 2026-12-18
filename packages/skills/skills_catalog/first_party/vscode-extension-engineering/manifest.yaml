@@ -1,0 +1,38 @@
+id: vscode-extension-engineering
+name: VS Code extension engineering
+version: 1.0.0
+category: product
+summary: Extension host vs webview separation, CSP, message protocol.
+triggers:
+  include:
+  - vscode extension
+  - webview
+  - chatPanel
+  exclude: []
+intents:
+- implement
+- refactor
+required_tools: []
+optional_tools: []
+allowed_modes:
+- agent
+- plan
+risk_level: write_reversible
+model_capabilities:
+- tool_calling
+context_budget_tokens: 3500
+dependencies: []
+outputs: []
+trust_level: first_party
+status: approved
+license: MIT
+owner: ai-hub
+author: ai-hub
+source: first_party
+permissions:
+- prompt
+priority_sections:
+- Process
+- Forbidden
+- Bar
+- QA

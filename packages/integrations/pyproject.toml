@@ -1,0 +1,18 @@
+[project]
+name = "ai-hub-integrations"
+version = "0.1.0"
+requires-python = ">=3.11"
+description = "SaaS connector framework (OAuth, webhooks, sync) — not agent orchestration"
+dependencies = [
+  "ai-hub-core",
+  "ai-hub-tasks",
+  "cryptography>=42.0",
+  "httpx>=0.27",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ai_hub_integrations"]

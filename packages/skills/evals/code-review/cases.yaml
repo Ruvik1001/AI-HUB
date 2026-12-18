@@ -1,0 +1,19 @@
+skill_id: code-review
+cases:
+- id: n1
+  kind: normal
+  message: code review этого PR по security и тестам
+  expect_include:
+  - code-review
+- id: neg1
+  kind: negative
+  message: сколько времени?
+  expect_exclude:
+  - code-review
+expected_tools: []
+expected_permissions:
+- prompt
+expected_output_shape:
+- instructions
+compatibility:
+- tool_calling

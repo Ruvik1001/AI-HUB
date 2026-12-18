@@ -1,6 +1,6 @@
 # Architecture
 
-AI Hub Factory is a **modular monolith**: one Compose stack per hub instance, Python packages for domain boundaries, separate processes only where needed (API, worker, bot, web, LiteLLM).
+AI Hub Factory is a **modular monolith**: one Compose stack per hub instance, Python packages for domain boundaries, separate processes only where needed (API, worker, bot, web; optional OpenAI-compatible gateway).
 
 ## High-level
 
@@ -14,7 +14,7 @@ flowchart TB
 
   subgraph localMachine [User_Machine]
     vscode[VSCode_Extension]
-    localMcp[Local_Workspace_MCP]
+    localBridge[Local_PC_Bridge]
     localCode[Local_Project_Files]
   end
 
@@ -23,25 +23,25 @@ flowchart TB
     api[FastAPI_API]
     worker[ARQ_Worker]
     tg[aiogram_Bot]
-    litellm[LiteLLM_Gateway]
-    pg[(PostgreSQL_pgvector)]
+    gateway[Optional_OpenAI_Compatible_Gateway]
+    pg[(PostgreSQL)]
     redis[(Redis)]
-    mcp[MCP_manager_experimental]
+    mcp[MCP_manager_beta]
   end
 
   factory -->|"install.sh / ansible"| instance
   vscode -->|"HTTPS_API_minimal_context"| api
-  localMcp --> localCode
-  vscode --> localMcp
-  api -->|"tool_call_via_user_session"| localMcp
+  localBridge --> localCode
+  vscode --> localBridge
+  api -->|"tool_call_via_user_session"| localBridge
   web --> api
   tg --> api
-  api --> litellm
+  api --> gateway
   api --> pg
   api --> redis
   worker --> pg
   worker --> redis
-  worker --> litellm
+  worker --> gateway
   api --> mcp
   worker --> mcp
 ```
@@ -70,20 +70,25 @@ flowchart LR
 | Level | Mechanism |
 |---|---|
 | Hub instance | Separate Compose project, volumes, `.env`, ports |
-| Shared users | `tenant_id` = hub + user; repository filters / RLS |
+| Shared users | `hub_id` + user; repository filters / **partial** Postgres RLS |
 | Dedicated | `HUB_MODE=dedicated`, single owner |
 | Secrets | `instances/<id>/secrets.env` — never in Git |
 | Local code | Stays on user machine; Hub gets minimal context only |
+
+Honest feature statuses: [features.md](features.md).
 
 ## Packages
 
 | Package | Responsibility |
 |---|---|
-| `core` | config, db, auth, tenancy, audit |
-| `llm` | LiteLLM client, tiers, budgets, usage |
+| `core` | config, db, auth, hub scoping, audit |
+| `llm` | ModelRouter (OpenAI-compatible), tiers, budgets, usage |
 | `memory` | memory items + Working Profile |
-| `mcp_manager` | servers/grants/invoke API; STDIO runtime opt-in (`experimental`) |
+| `mcp_manager` | servers/grants; SDK v2 in chat when granted (**beta**) |
 | `skills` / `agents` | catalogs, tools (web/http/docs/ssh/local), playbooks |
+| `artifact_factory` | DOCX/PPTX generation + structural QA |
+| `integrations` | GitHub/Linear/Calendar/Meeting connectors |
+| `ops` | telemetry ingest, incidents, allowlisted remediation |
 | `projects` / `tasks` | project modes + task FSM |
 | `channels` | web ↔ telegram ↔ vscode continuum |
 | `privacy` | redaction, path allowlists |

@@ -1,0 +1,20 @@
+skill_id: research-with-citations
+cases:
+- id: n1
+  kind: normal
+  message: research MCP Python SDK with citations
+  expect_include:
+  - research-with-citations
+- id: neg1
+  kind: negative
+  message: refactor this function
+  mode: agent
+  expect_exclude:
+  - research-with-citations
+expected_tools: []
+expected_permissions:
+- prompt
+expected_output_shape:
+- instructions
+compatibility:
+- tool_calling

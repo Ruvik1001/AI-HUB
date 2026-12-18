@@ -1,0 +1,38 @@
+id: presentation-narrative
+name: Presentation narrative and slide design
+version: 1.0.0
+category: documents
+summary: Multipass decks with brand research and QA checklist.
+triggers:
+  include:
+  - презентац
+  - pptx
+  - слайд
+  - pitch
+  - deck
+  exclude: []
+intents:
+- present
+required_tools:
+- doc_create
+optional_tools: []
+allowed_modes:
+- agent
+- plan
+risk_level: write_reversible
+model_capabilities:
+- tool_calling
+context_budget_tokens: 3500
+dependencies: []
+outputs: []
+trust_level: first_party
+status: approved
+license: MIT
+owner: ai-hub
+author: ai-hub
+source: first_party
+permissions:
+- prompt
+priority_sections:
+- Process
+- QA
