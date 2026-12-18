@@ -37,6 +37,8 @@ out/
 .vscode/
 !.vscode/extensions.json
 .cursor/
+!.cursor/rules/
+!.cursor/rules/**
 *.swp
 .DS_Store
 Thumbs.db
