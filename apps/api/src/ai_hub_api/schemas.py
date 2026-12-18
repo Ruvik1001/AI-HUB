@@ -179,6 +179,7 @@ class TaskCreate(BaseModel):
     needs_confirmation: bool = False
     handler: str = "echo"
     payload: dict[str, Any] | None = None
+    idempotency_key: str | None = None
 
 
 class McpRegister(BaseModel):

@@ -99,7 +99,9 @@ jobs:
             tests/test_ops_incidents.py \
             tests/test_artifact_factory.py \
             tests/test_skills_platform.py \
-            tests/test_skills_execution_evals.py
+            tests/test_skills_execution_evals.py \
+            tests/test_jobs_durable_faults.py \
+            tests/test_claim_recovery.py
         env:
           LLM_MOCK: "1"
           REDIS_URL: redis://localhost:6379/0

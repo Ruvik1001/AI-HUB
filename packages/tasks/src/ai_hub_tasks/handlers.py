@@ -37,13 +37,43 @@ async def handle_http_health(payload: dict[str, Any]) -> dict[str, Any]:
 
 async def handle_fail(payload: dict[str, Any]) -> dict[str, Any]:
     _ = payload
-    return {"ok": False, "error": "forced_fail"}
+    return {"ok": False, "error": "forced_fail", "retryable": False}
+
+
+async def handle_transient(payload: dict[str, Any]) -> dict[str, Any]:
+    """Simulates 429/5xx — retryable until caller flips succeed_after_attempt."""
+    attempt = int(payload.get("attempt_hint") or 0)
+    succeed_after = payload.get("succeed_after_attempt")
+    if succeed_after is not None and attempt >= int(succeed_after):
+        return {"ok": True, "recovered": True}
+    code = str(payload.get("error_code") or "429")
+    return {
+        "ok": False,
+        "error": "rate_limited" if code == "429" else "provider_5xx",
+        "http_status": int(code) if code.isdigit() else 503,
+        "retryable": True,
+    }
+
+
+async def handle_poison(payload: dict[str, Any]) -> dict[str, Any]:
+    """Always fails terminal — must not block the queue (other jobs continue)."""
+    _ = payload
+    return {"ok": False, "error": "poison", "retryable": False}
+
+
+async def handle_cancel_aware(payload: dict[str, Any]) -> dict[str, Any]:
+    if payload.get("_cancel_requested"):
+        return {"ok": False, "error": "cancelled", "retryable": False, "cancel_honored": True}
+    return {"ok": True, "echo": str(payload.get("message") or "ok")}
 
 
 HANDLERS: dict[str, HandlerFn] = {
     "echo": handle_echo,
     "http_health": handle_http_health,
     "fail": handle_fail,
+    "transient": handle_transient,
+    "poison": handle_poison,
+    "cancel_aware": handle_cancel_aware,
 }
 
 

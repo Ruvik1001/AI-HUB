@@ -89,9 +89,11 @@ async def test_stale_lease_reclaim(session_user):
         session, task_id=task.id, hub_id="test", user_id=u.id, worker_id="w-old"
     )
     assert claimed is not None
+    expired = time.time() - 10
     cp = dict(claimed.checkpoint or {})
-    cp["lease_until"] = time.time() - 10
+    cp["lease_until"] = expired
     claimed.checkpoint = cp
+    claimed.lease_until = expired
     claimed.status = TaskStatus.RUNNING.value
     await session.flush()
     reclaimed = await TaskService.claim(

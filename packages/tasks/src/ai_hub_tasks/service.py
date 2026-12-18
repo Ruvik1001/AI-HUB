@@ -1,32 +1,34 @@
+"""Durable task service — claim/lease, cancel, retry, outbox, idempotency."""
+
 from __future__ import annotations
 
 import os
 import time
 import uuid
-from enum import Enum
+from typing import Any
 
 from ai_hub_core.models import Task
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ai_hub_tasks.backoff import next_run_at
+from ai_hub_tasks.concurrency import can_claim_for_tenant
+from ai_hub_tasks.errors import classify_result
 from ai_hub_tasks.handlers import HANDLERS, run_handler
+from ai_hub_tasks.outbox import enqueue_outbox
+from ai_hub_tasks.state_machine import CLAIMABLE, TERMINAL, TaskStatus, assert_transition
 
 LEASE_SEC = int(os.getenv("AIHUB_TASK_LEASE_SEC", "120"))
 MAX_ATTEMPTS = int(os.getenv("AIHUB_TASK_MAX_ATTEMPTS", "5"))
 
 
-class TaskStatus(str, Enum):
-    PENDING = "pending"
-    QUEUED = "queued"
-    RUNNING = "running"
-    WAITING_CONFIRMATION = "waiting_confirmation"
-    WAITING_APPROVAL = "waiting_approval"
-    PAUSED = "paused"
-    RETRY = "retry"
-    COMPLETED = "completed"
-    FAILED = "failed"
-    CANCELLED = "cancelled"
-    EXPIRED = "expired"
+def _sync_lease_columns(task: Task, cp: dict[str, Any]) -> None:
+    task.lease_owner = cp.get("lease_owner")
+    lu = cp.get("lease_until")
+    task.lease_until = float(lu) if lu is not None else None
+    task.attempts = int(cp.get("attempts") or task.attempts or 0)
+    if cp.get("idempotency_key") and not task.idempotency_key:
+        task.idempotency_key = str(cp["idempotency_key"])
 
 
 class TaskService:
@@ -45,9 +47,19 @@ class TaskService:
         handler: str = "echo",
         payload: dict | None = None,
         idempotency_key: str | None = None,
+        deadline_at: float | None = None,
+        max_attempts: int | None = None,
     ) -> Task:
         if handler not in HANDLERS:
             raise ValueError(f"unknown_handler:{handler}; registered={sorted(HANDLERS)}")
+        key = idempotency_key or str(uuid.uuid4())
+        # Dedup create by hub + idempotency_key
+        existing = await self.session.execute(
+            select(Task).where(Task.hub_id == self.hub_id, Task.idempotency_key == key)
+        )
+        prior = existing.scalar_one_or_none()
+        if prior:
+            return prior
         task = Task(
             hub_id=self.hub_id,
             user_id=self.user_id,
@@ -60,16 +72,32 @@ class TaskService:
                 else TaskStatus.PENDING.value
             ),
             needs_confirmation=needs_confirmation,
+            idempotency_key=key,
+            max_attempts=int(max_attempts or MAX_ATTEMPTS),
+            deadline_at=deadline_at,
             checkpoint={
                 "step": 0,
                 "attempts": 0,
                 "handler": handler,
                 "payload": payload or {"message": title},
-                "idempotency_key": idempotency_key or str(uuid.uuid4()),
+                "idempotency_key": key,
+                "resume_safe": True,
             },
         )
         self.session.add(task)
         await self.session.flush()
+        await enqueue_outbox(
+            self.session,
+            hub_id=self.hub_id,
+            aggregate_id=str(task.id),
+            event_type="task.created",
+            payload={
+                "task_id": str(task.id),
+                "hub_id": self.hub_id,
+                "user_id": str(self.user_id),
+                "status": task.status,
+            },
+        )
         return task
 
     async def get(self, task_id: uuid.UUID) -> Task | None:
@@ -90,6 +118,7 @@ class TaskService:
         task = await self.get(task_id)
         if not task:
             return None
+        assert_transition(task.status, status.value)
         task.status = status.value
         if "checkpoint" in extra:
             task.checkpoint = extra["checkpoint"]
@@ -104,43 +133,90 @@ class TaskService:
             return None
         task.status = TaskStatus.QUEUED.value
         task.needs_confirmation = False
+        task.queued_at = time.time()
         await self.session.flush()
+        await self._outbox_enqueue_run(task)
         return task
 
     async def queue(self, task_id: uuid.UUID) -> Task | None:
-        """Mark pending/retry/paused as queued for worker pickup."""
         task = await self.get(task_id)
         if not task:
             return None
-        if task.status in {
-            TaskStatus.COMPLETED.value,
-            TaskStatus.CANCELLED.value,
-            TaskStatus.EXPIRED.value,
-            TaskStatus.RUNNING.value,
-        }:
+        if task.status in TERMINAL | {TaskStatus.RUNNING.value}:
             return None
         if task.status == TaskStatus.WAITING_CONFIRMATION.value:
             return None
+        assert_transition(task.status, TaskStatus.QUEUED.value)
         task.status = TaskStatus.QUEUED.value
+        task.queued_at = time.time()
+        task.next_run_at = time.time()
         await self.session.flush()
+        await self._outbox_enqueue_run(task)
         return task
 
     async def resume_from_checkpoint(self, task_id: uuid.UUID) -> Task | None:
         task = await self.get(task_id)
         if not task:
             return None
-        if task.status in {
-            TaskStatus.COMPLETED.value,
-            TaskStatus.CANCELLED.value,
-            TaskStatus.EXPIRED.value,
-        }:
+        if task.status in TERMINAL:
             return None
         cp = dict(task.checkpoint or {})
+        if cp.get("resume_safe") is False and cp.get("side_effect_pending"):
+            # Non-idempotent mid-flight: operator must ack or reset cursor
+            raise ValueError("resume_blocked_pending_side_effect")
         cp["resumed"] = True
         task.checkpoint = cp
         task.status = TaskStatus.QUEUED.value
+        task.queued_at = time.time()
+        await self.session.flush()
+        await self._outbox_enqueue_run(task)
+        return task
+
+    async def request_cancel(
+        self,
+        task_id: uuid.UUID,
+        *,
+        mode: str = "best_effort",
+        reason: str = "cancelled_by_user",
+    ) -> Task | None:
+        """Cancel immediately if not running; else set cancel_requested for worker propagation."""
+        task = await self.get(task_id)
+        if not task:
+            return None
+        if task.status in TERMINAL:
+            return None
+        if task.status != TaskStatus.RUNNING.value:
+            assert_transition(task.status, TaskStatus.CANCELLED.value)
+            task.status = TaskStatus.CANCELLED.value
+            task.cancel_requested = True
+            task.cancel_mode = mode
+            task.result = {"ok": False, "error": "cancelled", "reason": reason, "cancel_mode": mode}
+            task.lease_owner = None
+            task.lease_until = None
+            await self.session.flush()
+            return task
+        # Soft cancel while running — preserve state; worker checks flag
+        task.cancel_requested = True
+        task.cancel_mode = mode if mode in {"hard", "best_effort"} else "best_effort"
+        cp = dict(task.checkpoint or {})
+        cp["cancel_requested"] = True
+        cp["cancel_mode"] = task.cancel_mode
+        task.checkpoint = cp
         await self.session.flush()
         return task
+
+    async def _outbox_enqueue_run(self, task: Task) -> None:
+        await enqueue_outbox(
+            self.session,
+            hub_id=self.hub_id,
+            aggregate_id=str(task.id),
+            event_type="task.enqueue",
+            payload={
+                "task_id": str(task.id),
+                "hub_id": self.hub_id,
+                "user_id": str(self.user_id),
+            },
+        )
 
     @staticmethod
     async def claim(
@@ -150,8 +226,9 @@ class TaskService:
         hub_id: str,
         user_id: uuid.UUID | None,
         worker_id: str,
+        respect_tenant_limits: bool = True,
     ) -> Task | None:
-        """Atomic claim: only QUEUED/RETRY (or expired RUNNING lease) → RUNNING."""
+        """Atomic claim: QUEUED/RETRY/PENDING or expired RUNNING lease → RUNNING."""
         if user_id is None:
             raise ValueError("user_id_required")
         now = time.time()
@@ -163,34 +240,63 @@ class TaskService:
         task = result.scalar_one_or_none()
         if not task:
             return None
-        # Idempotency: already completed for this key → do not re-execute
         if task.status == TaskStatus.COMPLETED.value:
             return None
-        cp = dict(task.checkpoint or {})
-        lease_until = float(cp.get("lease_until") or 0)
-        if task.status == TaskStatus.RUNNING.value and lease_until > now:
-            return None  # still leased
-        if task.status not in {
-            TaskStatus.QUEUED.value,
-            TaskStatus.RETRY.value,
-            TaskStatus.PENDING.value,
-            TaskStatus.RUNNING.value,  # only if lease expired
-        }:
+        if task.status == TaskStatus.CANCELLED.value or (
+            task.cancel_requested and task.status != TaskStatus.RUNNING.value
+        ):
+            if task.status != TaskStatus.CANCELLED.value:
+                task.status = TaskStatus.CANCELLED.value
+                await session.flush()
             return None
+
+        cp = dict(task.checkpoint or {})
+        lease_until = float(
+            task.lease_until if task.lease_until is not None else (cp.get("lease_until") or 0)
+        )
+        if task.status == TaskStatus.RUNNING.value and lease_until > now:
+            return None
+        if task.status not in CLAIMABLE:
+            return None
+        if task.next_run_at is not None and float(task.next_run_at) > now:
+            return None
+        if task.deadline_at is not None and float(task.deadline_at) < now:
+            task.status = TaskStatus.EXPIRED.value
+            task.result = {"ok": False, "error": "deadline_exceeded"}
+            await session.flush()
+            return None
+
+        if respect_tenant_limits:
+            ok, reason = await can_claim_for_tenant(session, hub_id=hub_id)
+            if not ok:
+                cp["defer_reason"] = reason
+                task.checkpoint = cp
+                await session.flush()
+                return None
+
         if task.status == TaskStatus.RUNNING.value and lease_until <= now:
             cp["recovered_stale_lease"] = True
-        attempts = int(cp.get("attempts") or 0) + 1
-        if attempts > MAX_ATTEMPTS:
-            task.status = TaskStatus.FAILED.value
+
+        attempts = int(task.attempts or cp.get("attempts") or 0) + 1
+        max_a = int(task.max_attempts or MAX_ATTEMPTS)
+        if attempts > max_a:
+            task.status = TaskStatus.DEAD_LETTER.value
+            task.dead_letter_reason = "max_attempts_exceeded"
             task.result = {"ok": False, "error": "max_attempts_exceeded", "attempts": attempts}
+            task.attempts = attempts
+            cp["attempts"] = attempts
             task.checkpoint = cp
             await session.flush()
             return None
+
         cp["attempts"] = attempts
         cp["lease_owner"] = worker_id
         cp["lease_until"] = now + LEASE_SEC
         cp["heartbeat_at"] = now
         task.checkpoint = cp
+        task.attempts = attempts
+        task.lease_owner = worker_id
+        task.lease_until = now + LEASE_SEC
         task.status = TaskStatus.RUNNING.value
         await session.flush()
         return task
@@ -198,39 +304,132 @@ class TaskService:
     @staticmethod
     async def heartbeat(session: AsyncSession, task: Task, *, worker_id: str) -> bool:
         cp = dict(task.checkpoint or {})
-        if cp.get("lease_owner") != worker_id:
+        if (task.lease_owner or cp.get("lease_owner")) != worker_id:
             return False
         now = time.time()
         cp["heartbeat_at"] = now
         cp["lease_until"] = now + LEASE_SEC
         task.checkpoint = cp
+        task.lease_until = now + LEASE_SEC
+        task.lease_owner = worker_id
         await session.flush()
         return True
+
+    @staticmethod
+    async def release_lease(session: AsyncSession, task: Task, *, worker_id: str) -> None:
+        cp = dict(task.checkpoint or {})
+        if (task.lease_owner or cp.get("lease_owner")) != worker_id:
+            return
+        cp.pop("lease_until", None)
+        cp.pop("lease_owner", None)
+        task.checkpoint = cp
+        task.lease_owner = None
+        task.lease_until = None
+        await session.flush()
 
     @staticmethod
     async def execute_claimed(session: AsyncSession, task: Task, *, worker_id: str) -> Task:
         """Run registered handler for an already-claimed task. Same path for worker/inline."""
         cp = dict(task.checkpoint or {})
-        if cp.get("lease_owner") != worker_id:
+        if (task.lease_owner or cp.get("lease_owner")) != worker_id:
             raise PermissionError("lease_mismatch")
+
+        # Propagate cancel — provider cancel is best-effort
+        if task.cancel_requested or cp.get("cancel_requested"):
+            mode = task.cancel_mode or cp.get("cancel_mode") or "best_effort"
+            task.status = TaskStatus.CANCELLED.value
+            task.result = {
+                "ok": False,
+                "error": "cancelled",
+                "cancel_mode": mode,
+                "cancel_propagation": "best_effort",
+            }
+            await TaskService.release_lease(session, task, worker_id=worker_id)
+            await session.flush()
+            return task
+
+        if task.deadline_at is not None and float(task.deadline_at) < time.time():
+            task.status = TaskStatus.EXPIRED.value
+            task.result = {"ok": False, "error": "deadline_exceeded"}
+            await TaskService.release_lease(session, task, worker_id=worker_id)
+            await session.flush()
+            return task
+
         handler = cp.get("handler")
         payload = dict(cp.get("payload") or {})
         payload.setdefault("title", task.title)
+        # Expose cancel flag + attempt to handlers that can check mid-flight
+        payload["_cancel_requested"] = bool(task.cancel_requested)
+        payload["attempt_hint"] = int(task.attempts or cp.get("attempts") or 0)
         try:
             result = await run_handler(handler if isinstance(handler, str) else None, payload)
         except Exception as exc:  # noqa: BLE001
-            result = {"ok": False, "error": f"handler_exception:{type(exc).__name__}", "detail": str(exc)}
+            result = {
+                "ok": False,
+                "error": f"handler_exception:{type(exc).__name__}",
+                "detail": str(exc),
+                "retryable": True,
+            }
+
+        # Re-check cancel after work (best-effort if provider ignored cancel)
+        if task.cancel_requested:
+            result = {
+                **result,
+                "cancel_mode": task.cancel_mode or "best_effort",
+                "cancel_propagation": "best_effort",
+                "note": "cancel_observed_after_handler",
+            }
+            if not result.get("ok"):
+                task.status = TaskStatus.CANCELLED.value
+                task.result = {**result, "error": result.get("error") or "cancelled"}
+                cp["step"] = int(cp.get("step") or 0) + 1
+                task.checkpoint = cp
+                await TaskService.release_lease(session, task, worker_id=worker_id)
+                await session.flush()
+                return task
+
         cp["step"] = int(cp.get("step") or 0) + 1
         cp["worker"] = worker_id
-        cp.pop("lease_until", None)
-        task.checkpoint = cp
-        task.result = result
+        classified = classify_result(result)
+        attempts = int(task.attempts or cp.get("attempts") or 0)
+        max_a = int(task.max_attempts or MAX_ATTEMPTS)
+
         if result.get("ok"):
             task.status = TaskStatus.COMPLETED.value
+            task.result = result
+            await TaskService.release_lease(session, task, worker_id=worker_id)
+        elif classified.retryable and attempts < max_a:
+            delay_at = next_run_at(time.time(), attempts)
+            task.status = TaskStatus.RETRY.value
+            task.next_run_at = delay_at
+            task.queued_at = time.time()
+            task.result = {**result, "retryable": True, "error": classified.code}
+            cp["next_run_at"] = delay_at
+            await TaskService.release_lease(session, task, worker_id=worker_id)
+            await enqueue_outbox(
+                session,
+                hub_id=task.hub_id,
+                aggregate_id=str(task.id),
+                event_type="task.enqueue",
+                payload={
+                    "task_id": str(task.id),
+                    "hub_id": task.hub_id,
+                    "user_id": str(task.user_id),
+                    "delayed_until": delay_at,
+                },
+            )
+        elif attempts >= max_a:
+            task.status = TaskStatus.DEAD_LETTER.value
+            task.dead_letter_reason = classified.code
+            task.result = {**result, "retryable": False, "error": classified.code}
+            await TaskService.release_lease(session, task, worker_id=worker_id)
         else:
-            attempts = int(cp.get("attempts") or 0)
-            retryable = result.get("retryable") is True and attempts < MAX_ATTEMPTS
-            task.status = TaskStatus.RETRY.value if retryable else TaskStatus.FAILED.value
+            task.status = TaskStatus.FAILED.value
+            task.result = {**result, "retryable": False, "error": classified.code}
+            await TaskService.release_lease(session, task, worker_id=worker_id)
+
+        task.checkpoint = cp
+        _sync_lease_columns(task, cp)
         await session.flush()
         return task
 
@@ -242,6 +441,7 @@ class TaskService:
             hub_id=self.hub_id,
             user_id=self.user_id,
             worker_id=worker_id,
+            respect_tenant_limits=False,
         )
         if not task:
             return None
@@ -269,7 +469,7 @@ async def enqueue_task_job(*, task_id: str, hub_id: str, user_id: str) -> dict:
         await pool.aclose()
         return {"ok": True, "job_id": job.job_id if job else None}
     except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "error": str(exc)}
+        return {"ok": False, "error": str(exc), "code": "broker_unavailable"}
 
 
 def allow_inline_execution() -> bool:

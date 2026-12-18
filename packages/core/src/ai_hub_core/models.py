@@ -174,22 +174,74 @@ class Project(Base):
 
 
 class Task(Base):
+    """Durable job row — Postgres is source of truth; Redis/ARQ is delivery only."""
+
     __tablename__ = "tasks"
+    __table_args__ = (
+        UniqueConstraint("hub_id", "idempotency_key", name="uq_tasks_hub_idempotency"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     hub_id: Mapped[str] = mapped_column(String(64), index=True)
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), index=True)
     conversation_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
     title: Mapped[str] = mapped_column(String(300))
-    status: Mapped[str] = mapped_column(String(64), default="pending")
+    status: Mapped[str] = mapped_column(String(64), default="pending", index=True)
     agent_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     checkpoint: Mapped[dict] = mapped_column(JSON, default=dict)
     result: Mapped[dict] = mapped_column(JSON, default=dict)
     needs_confirmation: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Expand (0007): claim/lease + scheduling columns (also mirrored in checkpoint JSON)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
+    lease_owner: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    lease_until: Mapped[float | None] = mapped_column(Float, nullable=True, index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=5)
+    next_run_at: Mapped[float | None] = mapped_column(Float, nullable=True, index=True)
+    deadline_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    cancel_requested: Mapped[bool] = mapped_column(Boolean, default=False)
+    cancel_mode: Mapped[str | None] = mapped_column(String(32), nullable=True)  # hard|best_effort
+    dead_letter_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    side_effect_cursor: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    queued_at: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class TaskOutbox(Base):
+    """Transactional outbox — events written in same DB txn as task state changes."""
+
+    __tablename__ = "task_outbox"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    hub_id: Mapped[str] = mapped_column(String(64), index=True)
+    aggregate_type: Mapped[str] = mapped_column(String(64), default="task")
+    aggregate_id: Mapped[str] = mapped_column(String(64), index=True)
+    event_type: Mapped[str] = mapped_column(String(64), index=True)
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    last_error: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+
+class TaskInbox(Base):
+    """Inbox for idempotent command/webhook/side-effect acknowledgements."""
+
+    __tablename__ = "task_inbox"
+    __table_args__ = (
+        UniqueConstraint("hub_id", "idempotency_key", name="uq_task_inbox_hub_key"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    hub_id: Mapped[str] = mapped_column(String(64), index=True)
+    idempotency_key: Mapped[str] = mapped_column(String(200))
+    source: Mapped[str] = mapped_column(String(64), default="side_effect")
+    payload_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    result: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class McpServer(Base):

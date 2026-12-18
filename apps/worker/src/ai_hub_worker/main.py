@@ -1,11 +1,17 @@
 from __future__ import annotations
 
 import os
+import time
 import uuid
 from typing import Any
 
 from ai_hub_core.models import Task
-from ai_hub_tasks.service import TaskService, TaskStatus
+from ai_hub_tasks.concurrency import fair_pick_queued
+from ai_hub_tasks.metrics import collect_job_metrics
+from ai_hub_tasks.outbox import dispatch_outbox_to_arq
+from ai_hub_tasks.reconciliation import recover_expired_leases, scan_anomalies
+from ai_hub_tasks.service import TaskService, TaskStatus, enqueue_task_job
+from ai_hub_tasks.shutdown import SHUTDOWN
 from arq import cron
 from arq.connections import RedisSettings
 from sqlalchemy import select
@@ -25,6 +31,14 @@ async def run_task(
     user_id: str | None = None,
 ) -> dict[str, Any]:
     """Claim + execute via shared TaskService registry. Invalid user_id → fail closed."""
+    if not SHUTDOWN.accept_intake():
+        return {
+            "task_id": task_id,
+            "hub_id": hub_id,
+            "status": "deferred",
+            "error": "worker_shutting_down",
+            "retryable": True,
+        }
     worker_id = f"arq:{ctx.get('job_id') or uuid.uuid4().hex[:8]}"
     if not user_id:
         return {
@@ -44,6 +58,7 @@ async def run_task(
             "error": "invalid_ids",
         }
 
+    SHUTDOWN.track(task_id)
     engine, factory = _session_factory()
     try:
         async with factory() as session:
@@ -51,11 +66,11 @@ async def run_task(
                 session, task_id=tid, hub_id=hub_id, user_id=uid, worker_id=worker_id
             )
             if not claimed:
-                # Already completed / leased / missing
                 result = await session.execute(
                     select(Task).where(Task.id == tid, Task.hub_id == hub_id, Task.user_id == uid)
                 )
                 existing = result.scalar_one_or_none()
+                await session.commit()
                 return {
                     "task_id": task_id,
                     "hub_id": hub_id,
@@ -74,16 +89,22 @@ async def run_task(
                 "status": done.status,
                 "checkpoint": done.checkpoint,
                 "result": done.result,
+                "cancel_requested": bool(done.cancel_requested),
+                "cancel_mode": done.cancel_mode,
             }
     except Exception as exc:  # noqa: BLE001
+        # Leave lease; reconciliation recovers after expiry — do not fake COMPLETED
         return {
             "task_id": task_id,
             "hub_id": hub_id,
             "status": "failed",
             "error": f"worker_error:{type(exc).__name__}",
             "detail": str(exc),
+            "retryable": True,
+            "note": "lease_preserved_until_expiry",
         }
     finally:
+        SHUTDOWN.untrack(task_id)
         await engine.dispose()
 
 
@@ -101,29 +122,69 @@ async def extract_memory(ctx: dict[str, Any], conversation_id: str, hub_id: str)
 
 
 async def recover_stale_tasks(ctx: dict[str, Any]) -> dict[str, Any]:
-    """Re-queue RUNNING tasks whose lease expired."""
+    """Re-queue RUNNING tasks whose lease expired + dispatch outbox + anomaly scan."""
     _ = ctx
-    import time
-
     engine, factory = _session_factory()
-    recovered = 0
     try:
         async with factory() as session:
-            result = await session.execute(
-                select(Task).where(Task.status == TaskStatus.RUNNING.value).limit(100)
-            )
-            now = time.time()
-            for task in result.scalars().all():
-                cp = dict(task.checkpoint or {})
-                if float(cp.get("lease_until") or 0) <= now:
-                    task.status = TaskStatus.RETRY.value
-                    cp["stale_requeued"] = True
-                    task.checkpoint = cp
-                    recovered += 1
+            recovered = await recover_expired_leases(session)
+            # Re-enqueue via outbox so RETRY is not stranded without ARQ message
+            for task in recovered:
+                if task.status == TaskStatus.RETRY.value:
+                    from ai_hub_tasks.outbox import enqueue_outbox
+
+                    await enqueue_outbox(
+                        session,
+                        hub_id=task.hub_id,
+                        aggregate_id=str(task.id),
+                        event_type="task.enqueue",
+                        payload={
+                            "task_id": str(task.id),
+                            "hub_id": task.hub_id,
+                            "user_id": str(task.user_id),
+                        },
+                    )
             await session.commit()
+
+            async with factory() as session2:
+                dispatch = await dispatch_outbox_to_arq(session2, enqueue_fn=enqueue_task_job)
+                await session2.commit()
+
+            async with factory() as session3:
+                anomalies = await scan_anomalies(session3)
+                metrics = await collect_job_metrics(session3)
+
+            # Fair scheduler: nudge due queued/retry jobs into outbox if stranded
+            async with factory() as session4:
+                due = await fair_pick_queued(session4, limit=20, now=time.time())
+                nudged = 0
+                for task in due:
+                    from ai_hub_tasks.outbox import enqueue_outbox
+
+                    await enqueue_outbox(
+                        session4,
+                        hub_id=task.hub_id,
+                        aggregate_id=str(task.id),
+                        event_type="task.enqueue",
+                        payload={
+                            "task_id": str(task.id),
+                            "hub_id": task.hub_id,
+                            "user_id": str(task.user_id),
+                        },
+                    )
+                    nudged += 1
+                await session4.commit()
+
+            return {
+                "ok": True,
+                "recovered": len(recovered),
+                "dispatch": dispatch,
+                "anomalies": anomalies,
+                "metrics": metrics,
+                "fair_nudged": nudged,
+            }
     finally:
         await engine.dispose()
-    return {"ok": True, "recovered": recovered}
 
 
 async def startup(ctx: dict[str, Any]) -> None:
@@ -132,6 +193,8 @@ async def startup(ctx: dict[str, Any]) -> None:
         "run_task": True,
         "extract_memory": False,
         "recover_stale_tasks": True,
+        "outbox_dispatch": True,
+        "reconciliation": True,
     }
     try:
         from ai_hub_core.redis_store import get_redis
@@ -143,9 +206,15 @@ async def startup(ctx: dict[str, Any]) -> None:
         pass
 
 
+async def shutdown(ctx: dict[str, Any]) -> None:
+    _ = ctx
+    await SHUTDOWN.drain(timeout_sec=float(os.getenv("AIHUB_WORKER_DRAIN_SEC", "30")))
+
+
 class WorkerSettings:
     functions = [run_task, extract_memory, recover_stale_tasks]
     on_startup = startup
+    on_shutdown = shutdown
     redis_settings = RedisSettings.from_dsn(os.getenv("REDIS_URL", "redis://localhost:6379/0"))
     cron_jobs = [
         cron(recover_stale_tasks, minute={0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55}, unique=True),  # type: ignore[arg-type]

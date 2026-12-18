@@ -3,6 +3,9 @@ from __future__ import annotations
 import uuid
 
 from ai_hub_core.audit import write_audit
+from ai_hub_core.models import Role
+from ai_hub_tasks.metrics import collect_job_metrics
+from ai_hub_tasks.reconciliation import scan_anomalies
 from ai_hub_tasks.service import (
     TaskService,
     TaskStatus,
@@ -16,6 +19,19 @@ from ai_hub_api.deps import AuthContext, get_current_user, get_db
 from ai_hub_api.schemas import TaskCreate
 
 router = APIRouter(tags=["tasks"])
+
+
+@router.get("/api/v1/tasks/ops/reconciliation")
+async def tasks_reconciliation(
+    ctx: AuthContext = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> dict:
+    """Operator view of stuck / expired-lease / dead-letter jobs."""
+    if ctx.user.role not in {Role.OWNER, Role.ADMIN}:
+        raise HTTPException(403, "owner_or_admin_required")
+    anomalies = await scan_anomalies(session)
+    metrics = await collect_job_metrics(session)
+    return {"hub_id": ctx.hub_id, "anomalies": anomalies, "metrics": metrics}
 
 
 @router.post("/api/v1/tasks")
@@ -35,6 +51,7 @@ async def create_task(
             needs_confirmation=body.needs_confirmation,
             handler=handler,
             payload=payload,
+            idempotency_key=getattr(body, "idempotency_key", None),
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -95,7 +112,10 @@ async def resume_task(
     session: AsyncSession = Depends(get_db),
 ) -> dict:
     svc = TaskService(session, ctx.hub_id, ctx.user.id)
-    task = await svc.resume_from_checkpoint(task_id)
+    try:
+        task = await svc.resume_from_checkpoint(task_id)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
     if not task:
         raise HTTPException(404, "Task not found or not resumable")
     await session.commit()
@@ -176,8 +196,12 @@ def _task_public(t) -> dict:
         "conversation_id": str(t.conversation_id) if t.conversation_id else None,
         "needs_confirmation": t.needs_confirmation,
         "handler": cp.get("handler"),
-        "attempts": cp.get("attempts"),
-        "lease_until": cp.get("lease_until"),
+        "attempts": getattr(t, "attempts", None) or cp.get("attempts"),
+        "lease_until": getattr(t, "lease_until", None) or cp.get("lease_until"),
+        "cancel_requested": bool(getattr(t, "cancel_requested", False)),
+        "cancel_mode": getattr(t, "cancel_mode", None),
+        "dead_letter_reason": getattr(t, "dead_letter_reason", None),
+        "idempotency_key": getattr(t, "idempotency_key", None) or cp.get("idempotency_key"),
         "checkpoint": t.checkpoint,
         "result": t.result,
         "created_at": t.created_at.isoformat() if t.created_at else None,
@@ -214,20 +238,21 @@ async def cancel_task(
     session: AsyncSession = Depends(get_db),
 ) -> dict:
     svc = TaskService(session, ctx.hub_id, ctx.user.id)
-    task = await svc.get(task_id)
+    task = await svc.request_cancel(task_id, mode="best_effort", reason="cancelled_by_user")
     if not task:
-        raise HTTPException(404, "Task not found")
-    if task.status in {
-        TaskStatus.COMPLETED.value,
-        TaskStatus.CANCELLED.value,
-        TaskStatus.EXPIRED.value,
-    }:
-        raise HTTPException(400, f"Cannot cancel status={task.status}")
-    task = await svc.set_status(task_id, TaskStatus.CANCELLED, result={"ok": False, "error": "cancelled_by_user"})
+        existing = await svc.get(task_id)
+        if not existing:
+            raise HTTPException(404, "Task not found")
+        raise HTTPException(400, f"Cannot cancel status={existing.status}")
     await write_audit(
         session, hub_id=ctx.hub_id, user_id=ctx.user.id, action="task.cancel", resource=str(task_id)
     )
     await session.commit()
-    assert task
     await session.refresh(task)
-    return _task_public(task)
+    body = _task_public(task)
+    body["cancel_requested"] = bool(task.cancel_requested)
+    body["cancel_mode"] = task.cancel_mode
+    if task.status == TaskStatus.RUNNING.value and task.cancel_requested:
+        body["cancel_propagation"] = "best_effort"
+        body["message"] = "Cancel requested; worker will stop or mark best_effort after current step"
+    return body
