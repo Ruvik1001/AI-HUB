@@ -3,9 +3,6 @@
 from __future__ import annotations
 
 import pytest
-
-pytestmark = pytest.mark.regression
-
 from ai_hub_worker.roles import (
     ROLE_AGENT,
     ROLE_ARTIFACT,
@@ -14,6 +11,8 @@ from ai_hub_worker.roles import (
     ROLE_TOOLS,
     handler_allowed,
 )
+
+pytestmark = pytest.mark.regression
 
 
 @pytest.mark.parametrize(

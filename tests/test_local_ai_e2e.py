@@ -6,7 +6,7 @@ import socket
 
 import httpx
 import pytest
-from ai_hub_agents.device_gateway.gateway import ClientDeviceGateway, reset_gateway_for_tests
+from ai_hub_agents.device_gateway.gateway import reset_gateway_for_tests
 from ai_hub_core.config import Settings
 from ai_hub_llm.cost_optimizer import CostOptimizer
 from ai_hub_llm.privacy_policies import InferencePrivacyPolicy

@@ -4,13 +4,12 @@ from __future__ import annotations
 
 from typing import Callable
 
+from ai_hub_core.rate_limit import check_rate_limit
 from fastapi import HTTPException, Request
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse, Response
 
-from ai_hub_core.rate_limit import check_rate_limit
 from ai_hub_local_runtime.auth import verify_token
-
 
 PUBLIC_PATHS = frozenset({"/health", "/ready", "/v1/version", "/v1/auth/token"})
 

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from ai_hub_mcp_manager.sdk_runtime import MCP_SDK_VERSION
 from ai_hub_mcp_manager.sandbox.profiles import ExecutionProfile, resolve_execution_profile
+from ai_hub_mcp_manager.sdk_runtime import MCP_SDK_VERSION
 
 
 def mcp_capability_report(*, sandbox_e2e_verified: bool = False) -> dict[str, Any]:

@@ -4,9 +4,9 @@ from ai_hub_local_runtime.registry.registry import ModelRegistry
 from ai_hub_local_runtime.registry.security import RegistrySecurityError
 from ai_hub_local_runtime.registry.types import (
     CatalogEntry,
+    InstalledModel,
     InstallJob,
     InstallPreview,
-    InstalledModel,
     StorageInfo,
 )
 

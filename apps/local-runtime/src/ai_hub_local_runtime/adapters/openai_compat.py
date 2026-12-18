@@ -6,7 +6,6 @@ import json
 from typing import Any, AsyncIterator
 
 import httpx
-
 from ai_hub_llm.contracts import ModelCapabilities
 from ai_hub_llm.inference.provider import ChatMessage, GenerateRequest, GenerateResult, HealthStatus
 

@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import pytest
+from ai_hub_mcp_manager.capabilities import mcp_capability_report
 
 pytestmark = pytest.mark.regression
-
-from ai_hub_mcp_manager.capabilities import mcp_capability_report
 
 
 def test_mcp_capability_report_never_raises():

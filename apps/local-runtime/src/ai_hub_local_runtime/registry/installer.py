@@ -27,10 +27,10 @@ from ai_hub_local_runtime.registry.security import (
 from ai_hub_local_runtime.registry.storage import ModelStorage
 from ai_hub_local_runtime.registry.types import (
     CatalogEntry,
+    InstalledModel,
     InstallJob,
     InstallPreview,
     InstallState,
-    InstalledModel,
 )
 
 log = logging.getLogger("ai_hub_local_runtime.registry.installer")
@@ -82,7 +82,7 @@ class ModelInstaller:
             limitations = [*limitations, "missing_source_url"]
         if entry.id == "catalog/fixture-tiny":
             ok = True
-            limitations = [l for l in limitations if "missing_source" not in l]
+            limitations = [lim for lim in limitations if "missing_source" not in lim]
             warnings = [w for w in warnings if w != "no_source_url_metadata_only"]
         return InstallPreview(
             entry_id=entry.id,

@@ -1,0 +1,134 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-19T00:00:00Z",
+  "models": [
+    {
+      "id": "catalog/fixture-tiny",
+      "name": "Fixture Tiny",
+      "version": "1.0.0",
+      "categories": ["recommended", "compact", "general"],
+      "size_bytes": 0,
+      "quantization": null,
+      "weight_format": "remote_api",
+      "supported_runtimes": ["fixture"],
+      "context_window": 2048,
+      "capabilities": {
+        "tools": false,
+        "streaming": true,
+        "structured_output": false,
+        "reasoning": false,
+        "privacy_local": true
+      },
+      "ram_mb_estimate": 64,
+      "vram_mb_estimate": 0,
+      "cpu_requirements": "any",
+      "quality_by_task": {
+        "classification": 0.3,
+        "coding": 0.2,
+        "general_reasoning": 0.2
+      },
+      "license": "MIT",
+      "license_url": null,
+      "requires_license_accept": false,
+      "source_url": null,
+      "checksum_sha256": null,
+      "notes": ["Built-in fixture engine model for CI — no weight download"],
+      "recommended": true
+    },
+    {
+      "id": "catalog/example-gguf-tiny",
+      "name": "Example GGUF Tiny (catalog placeholder)",
+      "version": "0.1.0",
+      "categories": ["compact", "coding"],
+      "size_bytes": 128,
+      "quantization": "Q4_0",
+      "weight_format": "gguf",
+      "supported_runtimes": ["llamacpp"],
+      "context_window": 4096,
+      "capabilities": {
+        "tools": false,
+        "streaming": true,
+        "structured_output": false,
+        "reasoning": false,
+        "privacy_local": true
+      },
+      "ram_mb_estimate": 512,
+      "vram_mb_estimate": 0,
+      "cpu_requirements": "avx2_recommended",
+      "quality_by_task": {
+        "coding": 0.4,
+        "classification": 0.35,
+        "structured_generation": 0.3
+      },
+      "license": "Apache-2.0",
+      "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
+      "requires_license_accept": true,
+      "source_url": "https://127.0.0.1/placeholder-not-used-in-ci.gguf",
+      "checksum_sha256": null,
+      "notes": [
+        "Placeholder catalog row — real installs use HTTPS fixture servers in tests or user-supplied URLs",
+        "Do not hardcode production model names beyond this updatable JSON catalog"
+      ],
+      "recommended": false
+    },
+    {
+      "id": "catalog/reasoning-compact",
+      "name": "Reasoning Compact (catalog metadata)",
+      "version": "0.1.0",
+      "categories": ["reasoning", "recommended"],
+      "size_bytes": 256,
+      "quantization": "Q5_K_M",
+      "weight_format": "gguf",
+      "supported_runtimes": ["llamacpp"],
+      "context_window": 8192,
+      "capabilities": {
+        "tools": false,
+        "streaming": true,
+        "reasoning": true,
+        "privacy_local": true
+      },
+      "ram_mb_estimate": 4096,
+      "vram_mb_estimate": null,
+      "cpu_requirements": "8_threads_recommended",
+      "quality_by_task": {
+        "general_reasoning": 0.55,
+        "planning": 0.5,
+        "code_reasoning": 0.45
+      },
+      "license": "Apache-2.0",
+      "requires_license_accept": true,
+      "source_url": null,
+      "checksum_sha256": null,
+      "notes": ["Metadata-only until operator supplies allowlisted HTTPS source"],
+      "recommended": true
+    },
+    {
+      "id": "catalog/structured-extract",
+      "name": "Structured Extraction Compact",
+      "version": "0.1.0",
+      "categories": ["structured", "extraction", "classification"],
+      "size_bytes": 200,
+      "quantization": "Q4_K_M",
+      "weight_format": "gguf",
+      "supported_runtimes": ["llamacpp"],
+      "context_window": 8192,
+      "capabilities": {
+        "structured_output": true,
+        "streaming": true,
+        "privacy_local": true
+      },
+      "ram_mb_estimate": 3072,
+      "quality_by_task": {
+        "extraction": 0.5,
+        "classification": 0.5,
+        "structured_generation": 0.55
+      },
+      "license": "Apache-2.0",
+      "requires_license_accept": true,
+      "source_url": null,
+      "checksum_sha256": null,
+      "notes": ["Structured output requires adapter+model support; flag is aspirational until probed"],
+      "recommended": false
+    }
+  ]
+}

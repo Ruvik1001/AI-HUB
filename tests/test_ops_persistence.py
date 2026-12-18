@@ -10,7 +10,12 @@ from ai_hub_ops.ingest import normalize_simulation
 from ai_hub_ops.policy import ServicePolicy, clear_policy_overlays, register_policy
 from ai_hub_ops.schema import ActionLevel, IncidentStatus
 from ai_hub_ops.security import SEEN_DELIVERIES
-from ai_hub_ops.store import list_incidents_db, load_open_incidents, try_mark_delivery, upsert_incident
+from ai_hub_ops.store import (
+    list_incidents_db,
+    load_open_incidents,
+    try_mark_delivery,
+    upsert_incident,
+)
 from ai_hub_ops.workflow import IncidentWorkflow, verify_recovery
 
 

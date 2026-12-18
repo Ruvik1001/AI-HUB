@@ -278,8 +278,6 @@ SwapFree:              0 kB
     import sys
 
     if not sys.platform.startswith("linux"):
-        # Simulate via profiler snapshot mutation path
-        p = HardwareProfiler(read_text=lambda path: files.get(path))
         # On Windows profiler uses GlobalMemoryStatusEx; force post-check by calling snapshot
         # and manually verifying clamp logic with a crafted snapshot
         from ai_hub_local_runtime.profiler.profiler import HardwareProfiler as HP

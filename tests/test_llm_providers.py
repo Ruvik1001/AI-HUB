@@ -12,9 +12,8 @@ from ai_hub_llm.providers import (
     circuit_failure,
     circuit_success,
     list_providers_status,
-    provider_configured,
 )
-from ai_hub_llm.reservation import commit, release, reserve, reserved_total
+from ai_hub_llm.reservation import commit, reserved_total
 from ai_hub_llm.router import BudgetExceeded, BudgetGuard, ModelRouter, ModelTier
 from ai_hub_llm.safety import redact_secrets, validate_provider_base_url
 
@@ -83,14 +82,13 @@ def test_wrong_capability_rejects_provider(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_budget_reservation_prevents_race():
-    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-    from sqlalchemy.pool import StaticPool
-
     import ai_hub_core.db as db_mod
     from ai_hub_core.auth import hash_password
     from ai_hub_core.db import Base
     from ai_hub_core.models import Role, User
     from ai_hub_llm.router import UsageLedger
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from sqlalchemy.pool import StaticPool
 
     eng = create_async_engine(
         "sqlite+aiosqlite://",

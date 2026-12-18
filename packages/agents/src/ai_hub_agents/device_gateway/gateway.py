@@ -5,7 +5,11 @@ from __future__ import annotations
 from typing import Any
 
 from ai_hub_agents.device_gateway.assignment import DeviceJobQueue
-from ai_hub_agents.device_gateway.registry import DeviceRegistry, get_registry, reset_registry_for_tests
+from ai_hub_agents.device_gateway.registry import (
+    DeviceRegistry,
+    get_registry,
+    reset_registry_for_tests,
+)
 from ai_hub_agents.device_gateway.types import DeviceRecord, InferenceLease, ResourcePolicy
 
 

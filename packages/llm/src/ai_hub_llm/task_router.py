@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from typing import Any
 
 from ai_hub_llm.contracts import RoutingDecision
@@ -12,7 +12,6 @@ from ai_hub_llm.inference.task_requirements import (
     CostPreference,
     FallbackPolicy,
     LatencyPreference,
-    PrivacyClass,
     TaskRequirements,
 )
 from ai_hub_llm.privacy_policies import (

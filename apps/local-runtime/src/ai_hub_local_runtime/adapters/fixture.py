@@ -7,9 +7,9 @@ import sys
 from typing import Any, AsyncIterator
 
 import httpx
-
 from ai_hub_llm.contracts import ModelCapabilities
 from ai_hub_llm.inference.provider import GenerateRequest, GenerateResult, HealthStatus
+
 from ai_hub_local_runtime.adapters.base import AdapterStatus, InferenceAdapter
 from ai_hub_local_runtime.adapters.openai_compat import OpenAICompatClient
 from ai_hub_local_runtime.config import RuntimeConfig

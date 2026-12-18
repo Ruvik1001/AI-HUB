@@ -172,8 +172,8 @@ async def test_calendar_idempotent_create(session):
 @pytest.mark.asyncio
 async def test_telegram_notify_mock_health(session):
     s, u1, _ = session
-    from ai_hub_integrations.secret_box import encrypt_token_blob
     from ai_hub_core.models import IntegrationConnection
+    from ai_hub_integrations.secret_box import encrypt_token_blob
 
     row = IntegrationConnection(
         hub_id="hub-test",

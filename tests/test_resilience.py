@@ -3,9 +3,6 @@
 from __future__ import annotations
 
 import pytest
-
-pytestmark = pytest.mark.unit
-
 from ai_hub_core.resilience import (
     CircuitBreaker,
     CircuitState,
@@ -13,6 +10,8 @@ from ai_hub_core.resilience import (
     call_with_breaker,
     reset_breakers_for_tests,
 )
+
+pytestmark = pytest.mark.unit
 
 
 def setup_function() -> None:

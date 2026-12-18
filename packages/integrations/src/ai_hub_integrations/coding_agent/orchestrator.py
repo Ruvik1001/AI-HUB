@@ -134,7 +134,7 @@ async def run_coding_agent_workflow(
         from ai_hub_integrations.coding_agent.policy import classify_paths
 
         risky = classify_paths(changed)
-        if risky and not (os.getenv("AIHUB_CODING_ALLOW_HIGH_RISK") or "").lower() in {
+        if risky and (os.getenv("AIHUB_CODING_ALLOW_HIGH_RISK") or "").lower() not in {
             "1",
             "true",
             "yes",

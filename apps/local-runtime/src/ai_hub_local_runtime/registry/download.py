@@ -11,7 +11,6 @@ import httpx
 from ai_hub_local_runtime.registry.security import (
     RegistrySecurityError,
     assert_https_url,
-    sha256_file,
     verify_checksum,
 )
 

@@ -19,7 +19,10 @@ from ai_hub_local_runtime.hardening.isolation import (
     validate_chat_input,
 )
 from ai_hub_local_runtime.hardening.metrics import get_metrics, reset_metrics_for_tests
-from ai_hub_local_runtime.hardening.privilege import PrivilegeError, assert_no_runtime_tool_execution
+from ai_hub_local_runtime.hardening.privilege import (
+    PrivilegeError,
+    assert_no_runtime_tool_execution,
+)
 from ai_hub_local_runtime.hardening.safe_log import redact_value, safe_extra
 from ai_hub_local_runtime.process_manager import ProcessManager, ProcessPolicyError
 from ai_hub_local_runtime.residency import ResidencyManager
@@ -128,8 +131,9 @@ def test_process_manager_max_children(tmp_path):
     # Spawn fixture-like python -m is allowlisted; use a quick exiting process
     # First child: python -c is NOT allowlisted args — use fixture module would hang.
     # Instead verify the cap raises before spawn when a fake alive child exists.
-    from ai_hub_local_runtime.process_manager import ManagedProcess
     import time
+
+    from ai_hub_local_runtime.process_manager import ManagedProcess
 
     fake = ManagedProcess(name="fake", argv=["python"], pid=1, started_at=time.time())
 
@@ -335,8 +339,8 @@ async def test_soak_serial_inferences(runtime_env):
 
 
 def test_cli_diagnose_runs(runtime_env, monkeypatch):
-    from typer.testing import CliRunner
     from ai_hub_local_runtime.cli import app
+    from typer.testing import CliRunner
 
     monkeypatch.setenv("AIHUB_LR_DATA_DIR", str(runtime_env.data_dir))
     monkeypatch.setenv("AIHUB_LR_HOST", "127.0.0.1")

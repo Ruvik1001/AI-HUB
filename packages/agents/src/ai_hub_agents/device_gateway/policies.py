@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import time
 from datetime import UTC, datetime
-from typing import Any
 
 from ai_hub_agents.device_gateway.types import DeviceAvailability, DeviceRecord, ResourcePolicy
 

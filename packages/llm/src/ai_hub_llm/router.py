@@ -584,7 +584,11 @@ class ModelRouter:
         import json
 
         from ai_hub_llm.contracts import classify_provider_error, is_retryable
-        from ai_hub_llm.fallback import FallbackOrchestrator, FallbackReason, map_error_to_fallback_reason
+        from ai_hub_llm.fallback import (
+            FallbackOrchestrator,
+            FallbackReason,
+            map_error_to_fallback_reason,
+        )
         from ai_hub_llm.privacy_policies import (
             InferencePrivacyPolicy,
             cloud_inference_allowed,

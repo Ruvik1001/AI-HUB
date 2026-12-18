@@ -6,7 +6,8 @@ from pathlib import Path
 from typing import Any
 
 from ai_hub_local_runtime.profiler.profiler import HardwareProfiler
-from ai_hub_local_runtime.profiler.types import DiskInfo, ResourceSnapshot as FullSnapshot
+from ai_hub_local_runtime.profiler.types import DiskInfo
+from ai_hub_local_runtime.profiler.types import ResourceSnapshot as FullSnapshot
 
 
 # Legacy Stage-3 disk-only snapshot shape kept for existing imports/tests.

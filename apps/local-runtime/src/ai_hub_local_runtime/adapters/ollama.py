@@ -11,12 +11,16 @@ import socket
 from typing import Any, AsyncIterator
 
 import httpx
-
 from ai_hub_llm.contracts import ModelCapabilities
 from ai_hub_llm.inference.provider import ChatMessage, GenerateRequest, GenerateResult, HealthStatus
+
 from ai_hub_local_runtime.adapters.base import AdapterStatus, InferenceAdapter
 from ai_hub_local_runtime.config import RuntimeConfig
-from ai_hub_local_runtime.process_manager import ProcessManager, ProcessPolicyError, find_listening_pids
+from ai_hub_local_runtime.process_manager import (
+    ProcessManager,
+    ProcessPolicyError,
+    find_listening_pids,
+)
 
 
 def _port_open(host: str, port: int) -> bool:

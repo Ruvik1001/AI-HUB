@@ -11,9 +11,10 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-
 from ai_hub_core.config import Settings
+
 from ai_hub_llm.router import ModelRouter
+
 
 def _eval_dir() -> Path:
     here = Path(__file__).resolve().parent

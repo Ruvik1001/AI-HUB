@@ -120,7 +120,6 @@ def evaluate_slo_snapshot(snap: dict[str, Any] | None = None) -> list[SloCheck]:
         )
 
     integ = data.get("integration_sync") or {}
-    integ_total = _sum_counter(integ, key_pred=lambda _: True)
     # success + deduped count as delivered; fail burns budget; ignored excluded from denom
     integ_ok = _sum_counter(
         integ,

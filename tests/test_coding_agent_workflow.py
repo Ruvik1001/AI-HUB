@@ -12,7 +12,11 @@ import pytest
 from ai_hub_core.db import Base, get_engine
 from ai_hub_core.models import Role, Task, User
 from ai_hub_integrations.coding_agent.orchestrator import run_coding_agent_workflow
-from ai_hub_integrations.coding_agent.policy import evaluate_issue_policy, repo_allowed, scrub_untrusted_text
+from ai_hub_integrations.coding_agent.policy import (
+    evaluate_issue_policy,
+    repo_allowed,
+    scrub_untrusted_text,
+)
 from ai_hub_integrations.coding_agent.sandbox import (
     assert_no_github_token_in_env,
     create_workspace_from_fixture,

@@ -9,9 +9,9 @@ from ai_hub_local_runtime.registry.installer import ModelInstaller
 from ai_hub_local_runtime.registry.storage import ModelStorage
 from ai_hub_local_runtime.registry.types import (
     CatalogEntry,
+    InstalledModel,
     InstallJob,
     InstallPreview,
-    InstalledModel,
     StorageInfo,
 )
 

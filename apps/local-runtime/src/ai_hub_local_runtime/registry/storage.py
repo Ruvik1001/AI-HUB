@@ -7,7 +7,11 @@ import os
 import shutil
 from pathlib import Path
 
-from ai_hub_local_runtime.registry.security import RegistrySecurityError, assert_no_symlink, safe_join
+from ai_hub_local_runtime.registry.security import (
+    RegistrySecurityError,
+    assert_no_symlink,
+    safe_join,
+)
 from ai_hub_local_runtime.registry.types import StorageInfo
 
 

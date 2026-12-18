@@ -63,7 +63,10 @@ def test_runtime_optional_ide_survives_offline_loopback_config():
 
 def test_hardening_tools_forbidden_regression():
     """Stage 10 defect guard: tools on Runtime chat stay forbidden."""
-    from ai_hub_local_runtime.hardening.privilege import PrivilegeError, assert_no_runtime_tool_execution
+    from ai_hub_local_runtime.hardening.privilege import (
+        PrivilegeError,
+        assert_no_runtime_tool_execution,
+    )
 
     with pytest.raises(PrivilegeError):
         assert_no_runtime_tool_execution(tools=[{"type": "function"}])

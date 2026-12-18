@@ -16,6 +16,8 @@ from ai_hub_local_runtime.registry.security import (
     safe_extract_zip,
     sha256_file,
 )
+
+
 @pytest.fixture
 def reg_root(tmp_path: Path) -> Path:
     return tmp_path / "lr-data"

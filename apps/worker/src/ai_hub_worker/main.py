@@ -21,11 +21,12 @@ from ai_hub_tasks.outbox import dispatch_outbox_to_arq
 from ai_hub_tasks.reconciliation import recover_expired_leases, scan_anomalies
 from ai_hub_tasks.service import TaskService, TaskStatus, enqueue_task_job
 from ai_hub_tasks.shutdown import SHUTDOWN
-from ai_hub_worker.roles import handler_allowed, resolve_role
 from arq import cron
 from arq.connections import RedisSettings
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from ai_hub_worker.roles import handler_allowed, resolve_role
 
 
 def _session_factory():
@@ -308,7 +309,10 @@ async def recover_stale_tasks(ctx: dict[str, Any]) -> dict[str, Any]:
                 anomalies = await scan_anomalies(session3)
                 metrics = await collect_job_metrics(session3)
                 try:
-                    from ai_hub_core.observability.metrics import set_queue_gauges, set_worker_leases
+                    from ai_hub_core.observability.metrics import (
+                        set_queue_gauges,
+                        set_worker_leases,
+                    )
 
                     by_st = metrics.get("tasks_by_status") or {}
                     set_queue_gauges(

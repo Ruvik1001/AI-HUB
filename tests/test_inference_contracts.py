@@ -28,7 +28,11 @@ from ai_hub_llm.inference import (
     require_capabilities,
 )
 from ai_hub_llm.inference.fixture_provider import FixtureInferenceProvider
-from ai_hub_llm.inference.model_descriptor import MeasuredResources, VerificationStatus, WeightFormat
+from ai_hub_llm.inference.model_descriptor import (
+    MeasuredResources,
+    VerificationStatus,
+    WeightFormat,
+)
 from ai_hub_llm.inference.negotiation import schema_version_compatible
 from ai_hub_llm.providers import executor_for_provider
 from ai_hub_llm.router import ModelRouter

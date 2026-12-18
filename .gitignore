@@ -52,6 +52,11 @@ agent-transcripts/
 
 # Data & logs
 data/
+# Keep Local Runtime seed catalog in the package (ignored by blanket data/ above)
+!apps/local-runtime/data/
+!apps/local-runtime/data/**
+!apps/local-runtime/src/ai_hub_local_runtime/data/
+!apps/local-runtime/src/ai_hub_local_runtime/data/**
 tmp/
 *.log
 *.sqlite

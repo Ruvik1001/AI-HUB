@@ -45,7 +45,8 @@ describe("path boundary", () => {
       fs.writeFileSync(path.join(outside, "secret.txt"), "leak");
       const link = path.join(root, "escape");
       try {
-        fs.symlinkSync(outside, link, "junction");
+        // "junction" is Windows-oriented; use dir symlinks on POSIX CI runners
+        fs.symlinkSync(outside, link, process.platform === "win32" ? "junction" : "dir");
       } catch {
         // Skip if symlink not permitted
         return;

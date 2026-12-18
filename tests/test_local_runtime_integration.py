@@ -20,7 +20,7 @@ from ai_hub_llm.inference.provider import ChatMessage, GenerateRequest
 from ai_hub_local_runtime.adapters.fixture import FixtureAdapter
 from ai_hub_local_runtime.adapters.ollama import OllamaAdapter
 from ai_hub_local_runtime.api.app import create_app
-from ai_hub_local_runtime.auth import ensure_secret, mint_token
+from ai_hub_local_runtime.auth import mint_token
 from ai_hub_local_runtime.config import RuntimeConfig
 from ai_hub_local_runtime.process_manager import ProcessManager
 from ai_hub_local_runtime.residency import ResidencyManager

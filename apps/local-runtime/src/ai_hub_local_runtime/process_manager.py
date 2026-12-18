@@ -81,6 +81,27 @@ class ManagedProcess:
         }
 
 
+def _normalize_exe_key(basename: str) -> str:
+    """Map python3.12 / python3.12.exe → python for allowlist + arg rules."""
+    key = basename.lower().removesuffix(".exe")
+    if key == "python" or key.startswith("python3"):
+        return "python"
+    return key
+
+
+def _exe_allowlisted(basename: str) -> bool:
+    base = basename.lower()
+    if base in ALLOWED_EXECUTABLES:
+        return True
+    # Versioned CPython on Linux CI: python3.12, python3.11, …
+    stem = base.removesuffix(".exe")
+    if stem.startswith("python3") and stem[7:].replace(".", "").isdigit():
+        return True
+    if stem.startswith("python") and stem[6:].replace(".", "").isdigit():
+        return True
+    return False
+
+
 def resolve_executable(candidate: str) -> Path:
     """Resolve and validate basename against allowlist."""
     raw = (candidate or "").strip()
@@ -89,7 +110,7 @@ def resolve_executable(candidate: str) -> Path:
     if os.sep in raw or (os.altsep and os.altsep in raw):
         path = Path(raw).resolve()
         base = path.name.lower()
-        if base not in ALLOWED_EXECUTABLES:
+        if not _exe_allowlisted(base):
             raise ProcessPolicyError(f"executable_not_allowlisted:{base}")
         if not path.is_file():
             raise ProcessPolicyError(f"executable_not_found:{path}")
@@ -98,14 +119,14 @@ def resolve_executable(candidate: str) -> Path:
     if not found:
         raise ProcessPolicyError(f"executable_not_on_path:{raw}")
     path = Path(found).resolve()
-    if path.name.lower() not in ALLOWED_EXECUTABLES:
+    if not _exe_allowlisted(path.name.lower()):
         raise ProcessPolicyError(f"executable_not_allowlisted:{path.name}")
     return path
 
 
 def validate_argv(exe_basename: str, args: list[str]) -> None:
     """Validate argv[1:] against allowlisted tokens — no shell, no `;|&`."""
-    key = exe_basename.lower().removesuffix(".exe")
+    key = _normalize_exe_key(exe_basename)
     allowed = _ARG_RULES.get(key)
     if allowed is None:
         raise ProcessPolicyError(f"no_arg_rules:{key}")

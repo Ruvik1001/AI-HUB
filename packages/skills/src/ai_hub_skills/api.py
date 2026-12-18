@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ai_hub_skills.catalog import LEGACY_ALIASES, Skill, SkillCatalog
+from ai_hub_skills.deps import resolve_dependencies
 from ai_hub_skills.eval_runner import (
     compare_versions,
     run_all_evals,
@@ -15,7 +16,6 @@ from ai_hub_skills.execution_eval import (
     run_all_execution_evals,
     run_execution_evals,
 )
-from ai_hub_skills.deps import resolve_dependencies
 from ai_hub_skills.lifecycle import promote
 from ai_hub_skills.manifest import SkillManifest, SkillRiskLevel, SkillStatus, SkillTrustLevel
 from ai_hub_skills.pinning import ProjectSkillPolicy, rollback_pin

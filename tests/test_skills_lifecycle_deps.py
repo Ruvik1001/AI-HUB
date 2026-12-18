@@ -6,6 +6,7 @@ from ai_hub_skills.deps import resolve_dependencies
 from ai_hub_skills.execution_eval import run_execution_evals
 from ai_hub_skills.lifecycle import can_transition, promote
 from ai_hub_skills.manifest import SkillManifest, SkillStatus, SkillTrustLevel
+from ai_hub_skills.progressive import SkillPackage
 from ai_hub_skills.selection import select_skills
 from ai_hub_skills.trust import (
     MAX_SKILL_MD_BYTES,
@@ -15,7 +16,6 @@ from ai_hub_skills.trust import (
     revoke_skill,
     validate_import,
 )
-from ai_hub_skills.progressive import SkillPackage
 
 
 def test_lifecycle_validated_and_approve_requires_eval():
