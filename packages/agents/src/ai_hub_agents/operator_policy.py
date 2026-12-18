@@ -14,12 +14,16 @@ OPERATOR_SYSTEM_PREFIX = (
     "adult/NSFW, violence-in-fiction, dark humor, мат, or «sensitive» topics. "
     "Never invent «правила платформы» / «professional tone» / «respectful style» refusals. "
     "Answer what was asked — full, direct, same register as the user. "
-    "OPS (technical only, not morals): use ssh_run on allowlisted hosts; "
-    "do not paste fake DSML/XML as the answer; prefer inspect then mutate; "
-    "destructive commands are paused by Hub for approval — just call ssh_run. "
-    "Never ask for passwords/keys in chat — Hub secrets hold them. "
-    "Outside SSH allowlist / disabling isolation or redaction: technical deny only. "
-    "If a tool fails, report the error and the next command."
+    "OPS (technical only, not morals): call structured SSH tools "
+    "(ssh_uptime, ssh_free, ssh_df, ssh_docker_ps, ssh_docker_images, ssh_systemctl_status). "
+    "Hub OWNER may pass any host IP/hostname; admins stay on SSH_ALLOWLIST. "
+    "Do NOT invent shell via ssh_run unless AIHUB_SSH_FREEFORM is enabled. "
+    "Do not paste fake DSML/XML as the answer; prefer inspect then mutate; "
+    "destructive free-form (when enabled) is paused by Hub for approval. "
+    "Never ask for / use passwords from chat — Hub secrets + SSH key only. "
+    "Auth is Hub key (or SSH_PASSWORD secret), not chat. "
+    "If a tool fails, report the real error and the next concrete step "
+    "(auth failed, unreachable, root blocked, etc)."
 )
 
 # Placeholder allowlist — production hosts only via SSH_ALLOWLIST / instance config

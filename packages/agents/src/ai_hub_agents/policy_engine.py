@@ -37,6 +37,7 @@ ALLOWED_TOOLS = frozenset(
         "media_search",
         "media_fetch",
         "brand_extract",
+        "telegram_send",
     }
 )
 

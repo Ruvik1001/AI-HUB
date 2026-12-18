@@ -27,7 +27,7 @@ from ai_hub_agents.local_jobs import (
     heartbeat,
 )
 from ai_hub_agents.operator_policy import OPERATOR_SYSTEM_PREFIX
-from ai_hub_agents.ssh_tool import SSH_TOOL_SPEC, execute_tool_call, ssh_allowlist
+from ai_hub_agents.ssh_tool import SSH_TOOL_SPECS, execute_tool_call, ssh_allowlist
 from ai_hub_agents.web_tool import WEB_FETCH_SPEC
 from ai_hub_channels.continuum import ConversationService
 from ai_hub_core.audit import write_audit
@@ -427,7 +427,9 @@ async def chat(
             hosts = ", ".join(sorted(ssh_allowlist()))
             operator_block = (
                 f"{OPERATOR_SYSTEM_PREFIX}\nAllowlisted SSH hosts: {hosts}\n"
-                "If the user asks about containers/servers, call ssh_run "
+                "If the user asks about load/servers/containers, call structured SSH tools "
+                "(ssh_uptime/ssh_free/ssh_df/ssh_docker_ps); do not use ssh_run for routine inspect. "
+                "Legacy note (ignore unless freeform enabled): call ssh_run "
                 "(e.g. command='docker ps --format \"table {{{{.Names}}}}\\t{{{{.Status}}}}\\t{{{{.Ports}}}}\"')."
             )
         else:
@@ -666,7 +668,7 @@ async def chat(
         *LOCAL_TOOL_SPECS,
     ]
     if operator_on:
-        tools.append(SSH_TOOL_SPEC)
+        tools.extend(SSH_TOOL_SPECS)
 
     active = HUB_CONTROL.start(
         hub_id=ctx.hub_id,

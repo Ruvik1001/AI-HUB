@@ -14,28 +14,39 @@ uv run pytest
 cd apps/web && npm install && npm run lint
 ```
 
-## Процесс
+## Ветки
 
-- Ветка от `main`
-- Маленькие сфокусированные PR
+- Основная ветка: **`main`** (стабильная / к релизу)
+- Работайте в тематической ветке: `feat/…`, `fix/…`, `docs/…`, `chore/…`
+- Ветки короткоживущие; перед PR подтяните актуальный `main`
+- Не пушьте в `main` черновики AI-планов, личные промпты и секреты
+
+## Pull request
+
+- Один сфокусированный набор изменений (лучше маленькие PR)
+- Опишите **зачем** и как проверить
 - Тесты на затронутый срез
-- Перед PR: `ruff check` и `pytest`
-- **Не** коммитьте секреты, реальные `instances/*` и inventory с IP
+- Перед открытием: `ruff check` и `uv run pytest` (и lint web, если трогали `apps/web`)
+- **Не** коммитьте:
+  - секреты, реальные `instances/*`, inventory с IP
+  - AI-черновики (`.cursor/` plans, `*.plan.md`, личные промпты)
+- Ссылайтесь на Issues / Discussions по теме
+- Maintainers могут squash-merge — заголовок PR должен быть понятен в истории
+
+## Обсуждения
+
+- **GitHub Discussions** — дизайн, RFC, вопросы «а стоит ли…?»
+- **Issues** — конкретные баги и принятые задачи (или записи в `docs/audit/`)
+- Уязвимости — только private advisory / контакт maintainers, без публичных деталей эксплойта
 
 ## Коммиты
 
 Кратко, в императиве, с акцентом на *зачем*. Пример: `feat(api): hard-stop chat when daily budget exceeded`.
 
-При парной работе можно добавить:
-
-```
-Co-authored-by: GerardDugal <gerarddugal@users.noreply.github.com>
-```
-
 ## Документация
 
-Пользовательские docs — в `docs/`. Русские зеркала: `README.ru.md`, этот файл. Диаграммы Mermaid в Markdown; SVG/PNG — в `docs/assets/`.
+Docs — в `docs/`. Русские зеркала: `README.ru.md`, этот файл. Диаграммы Mermaid в Markdown; ассеты — в `docs/assets/`. Полный индекс: [README.md](README.md#documentation-index).
 
 ## Поведение
 
-Уважайте участников. Уязвимости — через private advisory, не в публичные issues с деталями эксплойта.
+См. [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Уважайте участников.

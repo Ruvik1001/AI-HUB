@@ -36,9 +36,17 @@ out/
 .idea/
 .vscode/
 !.vscode/extensions.json
+.cursor/
 *.swp
 .DS_Store
 Thumbs.db
+
+# AI agent scratch — plans/prompts must not enter git history
+*.plan.md
+**/*master-prompt*
+.pytest_sprint.txt
+media_deploy.tar
+agent-transcripts/
 
 # Data & logs
 data/

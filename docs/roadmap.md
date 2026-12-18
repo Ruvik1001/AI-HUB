@@ -2,7 +2,7 @@
 
 # Roadmap
 
-Adjusted by Phase 0 audit. Master prompt themes deferred until gates.
+Adjusted by Phase 0 audit. Large backlog themes deferred until gates.
 
 ## Near MVP (next 2–3 cycles)
 

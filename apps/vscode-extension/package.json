@@ -2,7 +2,7 @@
   "name": "ai-hub-factory",
   "displayName": "AI Hub Factory",
   "description": "Hub continuum chat + PC bridge for AI Hub Factory",
-  "version": "0.4.8",
+  "version": "0.4.9",
   "publisher": "ai-hub-factory",
   "engines": { "vscode": "^1.90.0" },
   "os": ["win32", "linux"],
@@ -100,6 +100,11 @@
           "type": "string",
           "default": "",
           "description": "Устарело: используйте «AI Hub: Login». Access/refresh хранятся в SecretStorage."
+        },
+        "aihub.refreshToken": {
+          "type": "string",
+          "default": "",
+          "description": "Устарело: одноразовый bootstrap refresh; мигрирует в SecretStorage при старте."
         },
         "aihub.pollJobs": { "type": "boolean", "default": true },
         "aihub.sessionMode": {

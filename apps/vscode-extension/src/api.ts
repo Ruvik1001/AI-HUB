@@ -34,10 +34,15 @@ export async function loadStoredAuth(): Promise<void> {
   const fromSecret = (await secrets.get(SECRET_ACCESS)) || "";
   const refresh = (await secrets.get(SECRET_REFRESH)) || "";
   const legacy = cfg().get<string>("token") || "";
+  const legacyRefresh = cfg().get<string>("refreshToken") || "";
   cachedAccess = fromSecret || legacy;
-  cachedRefresh = refresh;
-  if (legacy && !fromSecret) {
-    await secrets.store(SECRET_ACCESS, legacy);
+  cachedRefresh = refresh || legacyRefresh;
+  if ((legacy || legacyRefresh) && secrets) {
+    if (legacy && !fromSecret) await secrets.store(SECRET_ACCESS, legacy);
+    if (legacyRefresh && !refresh) await secrets.store(SECRET_REFRESH, legacyRefresh);
+    // Clear plaintext copies once migrated into SecretStorage
+    if (legacy) await cfg().update("token", "", vscode.ConfigurationTarget.Global);
+    if (legacyRefresh) await cfg().update("refreshToken", "", vscode.ConfigurationTarget.Global);
   }
 }
 

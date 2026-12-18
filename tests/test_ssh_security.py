@@ -56,6 +56,63 @@ def test_freeform_ssh_disabled_by_default(monkeypatch):
     assert out.get("error") == "freeform_ssh_disabled"
 
 
+def test_structured_ssh_specs_exposed():
+    from ai_hub_agents.ssh_tool import SSH_TOOL_SPECS, STRUCTURED_SSH_OPS
+
+    names = {s["function"]["name"] for s in SSH_TOOL_SPECS}
+    assert "ssh_uptime" in names
+    assert "ssh_free" in names
+    assert "ssh_run" in names
+    assert set(STRUCTURED_SSH_OPS).issubset(names)
+    # Single-arg ops must be real tuples (not bare strings).
+    assert STRUCTURED_SSH_OPS["ssh_uptime"] == ("uptime",)
+    assert isinstance(STRUCTURED_SSH_OPS["ssh_uptime"], tuple)
+
+
+def test_owner_operator_bypasses_allowlist(monkeypatch):
+    monkeypatch.setenv("SSH_ALLOWLIST", "127.0.0.1")
+    monkeypatch.setenv("SSH_STRICT_HOST_KEY", "0")
+    monkeypatch.delenv("SSH_ALLOW_ROOT", raising=False)
+    monkeypatch.setenv("SSH_DEFAULT_USER", "aihub")
+    out = execute_tool_call(
+        "ssh_uptime",
+        {"host": "203.0.113.9"},
+        user_id="u1",
+        hub_id="h1",
+        role="owner",
+        operator_mode=True,
+    )
+    assert "SSH_ALLOWLIST" not in (out.get("error") or "")
+
+
+def test_admin_cannot_bypass_allowlist(monkeypatch):
+    monkeypatch.setenv("SSH_ALLOWLIST", "127.0.0.1")
+    out = execute_tool_call(
+        "ssh_uptime",
+        {"host": "203.0.113.9"},
+        user_id="u1",
+        hub_id="h1",
+        role="admin",
+        operator_mode=True,
+    )
+    assert out["ok"] is False
+    assert "SSH_ALLOWLIST" in (out.get("error") or "")
+
+
+def test_owner_without_operator_cannot_bypass_allowlist(monkeypatch):
+    monkeypatch.setenv("SSH_ALLOWLIST", "127.0.0.1")
+    out = execute_tool_call(
+        "ssh_uptime",
+        {"host": "203.0.113.9"},
+        user_id="u1",
+        hub_id="h1",
+        role="owner",
+        operator_mode=False,
+    )
+    assert out["ok"] is False
+    assert "SSH_ALLOWLIST" in (out.get("error") or "")
+
+
 def test_execute_dangerous_refuses_without_store(monkeypatch):
     monkeypatch.setenv("AIHUB_SSH_FREEFORM", "1")
     monkeypatch.delenv("AIHUB_APPROVALS_MEMORY", raising=False)

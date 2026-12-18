@@ -32,6 +32,17 @@ def is_host_allowed(host: str) -> bool:
     return h in {x.lower() for x in ssh_allowlist()}
 
 
+def _looks_like_host(host: str) -> bool:
+    """Reject empty / junk; allow IPv4/IPv6/DNS labels only."""
+    h = host.strip()
+    if not h or len(h) > 253:
+        return False
+    if any(c.isspace() or c in "\"'`$;|&<>(){}" for c in h):
+        return False
+    # Minimal charset: letters, digits, dots, dashes, colons (IPv6), underscores rare in DNS
+    return all(c.isalnum() or c in ".-:_" for c in h)
+
+
 def _load_pkey() -> paramiko.PKey | None:
     key_path = os.getenv("SSH_PRIVATE_KEY_PATH", "")
     key_inline = os.getenv("SSH_PRIVATE_KEY", "")
@@ -62,11 +73,28 @@ def _load_pkey() -> paramiko.PKey | None:
     return None
 
 
-def ssh_run(*, host: str, command: str, user: str | None = None, timeout: int = 45) -> dict:
+def ssh_run(
+    *,
+    host: str,
+    command: str,
+    user: str | None = None,
+    timeout: int = 45,
+    allow_unlisted: bool = False,
+) -> dict:
     """Run a remote command. Returns {ok, host, command, stdout, stderr, error?}."""
     host = host.strip()
     command = command.strip()
-    if not is_host_allowed(host):
+    if not _looks_like_host(host):
+        return {
+            "ok": False,
+            "host": host,
+            "command": command,
+            "stdout": "",
+            "stderr": "",
+            "error": "Invalid host",
+        }
+    listed = is_host_allowed(host)
+    if not listed and not allow_unlisted:
         return {
             "ok": False,
             "host": host,
@@ -112,28 +140,31 @@ def ssh_run(*, host: str, command: str, user: str | None = None, timeout: int = 
             }
 
     user = (user or os.getenv("SSH_DEFAULT_USER") or "aihub").strip()
-    if user == "root" and os.getenv("SSH_ALLOW_ROOT", "").strip() not in {"1", "true", "yes"}:
+    if user == "root" and os.getenv("SSH_ALLOW_ROOT", "").strip().lower() not in {"1", "true", "yes"}:
         return {
             "ok": False,
             "host": host,
             "command": command,
             "stdout": "",
             "stderr": "",
-            "error": "SSH as root is disabled; set SSH_DEFAULT_USER or SSH_ALLOW_ROOT=1",
+            "error": "SSH as root is disabled; set SSH_ALLOW_ROOT=1 (with SSH_DEFAULT_USER=root)",
         }
     password = os.getenv("SSH_PASSWORD") or None
     pkey = _load_pkey()
     client = paramiko.SSHClient()
     strict = os.getenv("SSH_STRICT_HOST_KEY", "1").strip().lower() not in {"0", "false", "no"}
     known = os.getenv("SSH_KNOWN_HOSTS", "").strip()
-    if known and Path(known).exists():
-        client.load_host_keys(known)
+    known_path = Path(known) if known else None
+    if known_path and known_path.exists():
+        client.load_host_keys(str(known_path))
     else:
         client.load_system_host_keys()
-    if strict:
+    # Owner targeting a new host: first-seen trust + persist into known_hosts.
+    # Allowlisted / already-known hosts keep RejectPolicy under strict mode.
+    owner_first_seen = bool(allow_unlisted and not listed)
+    if strict and not owner_first_seen:
         client.set_missing_host_key_policy(paramiko.RejectPolicy())
     else:
-        # Dev-only escape hatch — never default in production compose.
         client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
     try:
         client.connect(
@@ -145,11 +176,17 @@ def ssh_run(*, host: str, command: str, user: str | None = None, timeout: int = 
             allow_agent=bool(pkey),
             look_for_keys=False,
         )
+        if owner_first_seen and known_path is not None:
+            try:
+                known_path.parent.mkdir(parents=True, exist_ok=True)
+                client.save_host_keys(str(known_path))
+            except OSError:
+                pass
         _stdin, stdout, stderr = client.exec_command(command, timeout=timeout)
         out = stdout.read().decode("utf-8", errors="replace")
         err = stderr.read().decode("utf-8", errors="replace")
         code = stdout.channel.recv_exit_status()
-        return {
+        result = {
             "ok": code == 0,
             "host": host,
             "command": command,
@@ -157,6 +194,10 @@ def ssh_run(*, host: str, command: str, user: str | None = None, timeout: int = 
             "stdout": out[-12000:],
             "stderr": err[-4000:],
         }
+        if owner_first_seen:
+            result["host_trust"] = "owner_first_seen"
+            result["allowlist"] = "bypassed_owner"
+        return result
     except Exception as exc:  # noqa: BLE001
         return {
             "ok": False,
@@ -175,7 +216,8 @@ STRUCTURED_SSH_OPS: dict[str, tuple[str, ...]] = {
     "ssh_docker_images": ("docker", "images", "--format", "{{.Repository}}:{{.Tag}}\t{{.ID}}"),
     "ssh_df": ("df", "-h"),
     "ssh_free": ("free", "-m"),
-    "ssh_uptime": ("uptime"),
+    # Trailing commas required — ("uptime") is a str, not a 1-tuple.
+    "ssh_uptime": ("uptime",),
     "ssh_systemctl_status": ("systemctl", "status", "--no-pager"),  # + unit arg
 }
 
@@ -185,21 +227,121 @@ def _argv_command(parts: tuple[str, ...]) -> str:
     return " ".join(parts)
 
 
+def _ssh_host_props() -> dict:
+    return {
+                "host": {
+                    "type": "string",
+                    "description": (
+                        "IP or hostname. Hub owner in Operator Mode may use any host; "
+                        "other roles must use SSH_ALLOWLIST."
+                    ),
+                },
+        "user": {
+            "type": "string",
+            "description": "SSH user (default SSH_DEFAULT_USER)",
+        },
+    }
+
+
+STRUCTURED_SSH_TOOL_SPECS: list[dict] = [
+    {
+        "type": "function",
+        "function": {
+            "name": "ssh_uptime",
+            "description": "Read-only: remote uptime / load averages on an allowlisted host.",
+            "parameters": {
+                "type": "object",
+                "properties": _ssh_host_props(),
+                "required": ["host"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "ssh_free",
+            "description": "Read-only: remote memory (free -m) on an allowlisted host.",
+            "parameters": {
+                "type": "object",
+                "properties": _ssh_host_props(),
+                "required": ["host"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "ssh_df",
+            "description": "Read-only: remote disk usage (df -h) on an allowlisted host.",
+            "parameters": {
+                "type": "object",
+                "properties": _ssh_host_props(),
+                "required": ["host"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "ssh_docker_ps",
+            "description": "Read-only: docker ps -a on an allowlisted host.",
+            "parameters": {
+                "type": "object",
+                "properties": _ssh_host_props(),
+                "required": ["host"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "ssh_docker_images",
+            "description": "Read-only: docker images on an allowlisted host.",
+            "parameters": {
+                "type": "object",
+                "properties": _ssh_host_props(),
+                "required": ["host"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "ssh_systemctl_status",
+            "description": "Read-only: systemctl status <unit> on an allowlisted host.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    **_ssh_host_props(),
+                    "unit": {
+                        "type": "string",
+                        "description": "systemd unit name, e.g. nginx.service",
+                    },
+                },
+                "required": ["host", "unit"],
+            },
+        },
+    },
+]
+
 SSH_TOOL_SPEC = {
     "type": "function",
     "function": {
         "name": "ssh_run",
         "description": (
             "LEGACY free-form SSH (disabled unless AIHUB_SSH_FREEFORM=1). "
-            "Prefer structured tools: ssh_docker_ps, ssh_df, ssh_free, ssh_uptime, "
-            "ssh_systemctl_status. Destructive free-form still needs approval."
+            "Prefer structured tools: ssh_uptime, ssh_free, ssh_df, ssh_docker_ps, "
+            "ssh_docker_images, ssh_systemctl_status."
         ),
         "parameters": {
             "type": "object",
             "properties": {
                 "host": {
                     "type": "string",
-                    "description": "IP or hostname from the allowlist",
+                    "description": (
+                        "IP or hostname. Hub owner in Operator Mode may use any host; "
+                        "other roles must use SSH_ALLOWLIST."
+                    ),
                 },
                 "command": {
                     "type": "string",
@@ -207,7 +349,7 @@ SSH_TOOL_SPEC = {
                 },
                 "user": {
                     "type": "string",
-                    "description": "SSH user (default from SSH_DEFAULT_USER, not root)",
+                    "description": "SSH user (default from SSH_DEFAULT_USER)",
                 },
             },
             "required": ["host", "command"],
@@ -215,8 +357,11 @@ SSH_TOOL_SPEC = {
     },
 }
 
+# All SSH function specs to expose when Operator Mode is on.
+SSH_TOOL_SPECS: list[dict] = [*STRUCTURED_SSH_TOOL_SPECS, SSH_TOOL_SPEC]
 
-def _structured_ssh(name: str, arguments: dict) -> dict:
+
+def _structured_ssh(name: str, arguments: dict, *, allow_unlisted: bool = False) -> dict:
     host = str(arguments.get("host") or "")
     user = arguments.get("user")
     base = STRUCTURED_SSH_OPS.get(name)
@@ -229,7 +374,7 @@ def _structured_ssh(name: str, arguments: dict) -> dict:
             return {"ok": False, "error": "invalid_or_missing_unit"}
         parts = ["systemctl", "status", unit, "--no-pager"]
     cmd = _argv_command(tuple(parts))
-    out = ssh_run(host=host, command=cmd, user=user)
+    out = ssh_run(host=host, command=cmd, user=user, allow_unlisted=allow_unlisted)
     out["structured_op"] = name
     out["category"] = "read_only"
     return out
@@ -276,6 +421,17 @@ def execute_tool_call(
             "category": policy.category,
         }
     needs_policy_approval = policy.decision == Decision.REQUIRE_APPROVAL and not approved
+
+    if name == "telegram_send":
+        from ai_hub_agents.telegram_notify import telegram_send
+
+        return telegram_send(
+            text=str(arguments.get("text") or ""),
+            telegram_user_id=str(
+                arguments.get("_telegram_user_id") or arguments.get("telegram_user_id") or ""
+            )
+            or None,
+        )
 
     if name == "doc_create":
         from ai_hub_agents.doc_tool import doc_create
@@ -462,9 +618,12 @@ def execute_tool_call(
             "base64": base64.b64encode(data[: 2_000_000]).decode("ascii"),
         }
 
+    # Hub owner in Operator Mode may target any host; others stay on SSH_ALLOWLIST.
+    allow_unlisted = (role or "").lower() == "owner" and bool(operator_mode)
+
     # Structured SSH ops — fixed argv, no shell interpolation.
     if name in STRUCTURED_SSH_OPS:
-        return _structured_ssh(name, arguments)
+        return _structured_ssh(name, arguments, allow_unlisted=allow_unlisted)
 
     if name != "ssh_run":
         return {"ok": False, "error": f"Unknown tool: {name}"}
@@ -533,6 +692,6 @@ def execute_tool_call(
             "error": "Waiting for user approval",
         }
 
-    result = ssh_run(host=host, command=command, user=user)
+    result = ssh_run(host=host, command=command, user=user, allow_unlisted=allow_unlisted)
     result["category"] = category.value
     return result

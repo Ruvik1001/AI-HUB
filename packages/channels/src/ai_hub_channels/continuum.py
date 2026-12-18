@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, datetime
 
 from ai_hub_core.models import Conversation, Message, User
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -73,6 +73,9 @@ class ConversationService:
         conv = await self.get(conversation_id)
         if not conv:
             return None
+        # Explicit timestamps: Postgres now() is stable inside one transaction, so
+        # user+assistant pairs otherwise share identical created_at and UI order flips.
+        now = datetime.now(UTC)
         msg = Message(
             conversation_id=conversation_id,
             hub_id=self.hub_id,
@@ -81,9 +84,10 @@ class ConversationService:
             content=content,
             channel=channel,
             meta=meta or {},
+            created_at=now,
         )
         self.session.add(msg)
-        conv.updated_at = datetime.now(UTC)
+        conv.updated_at = now
         await self.session.flush()
         return msg
 
@@ -209,13 +213,27 @@ class ConversationService:
             out.append({"role": role, "content": content[:6000]})
         return out[-limit:]
 
+    @staticmethod
+    def _msg_order_desc():
+        """Newest-first with stable tie-break (user before assistant on equal ts)."""
+        role_ord = case(
+            (Message.role == "user", 0),
+            (Message.role == "assistant", 1),
+            else_=2,
+        )
+        return (
+            Message.created_at.desc(),
+            role_ord.desc(),
+            Message.id.desc(),
+        )
+
     async def messages_for_ui(
         self,
         conversation_id: uuid.UUID,
         *,
         limit: int = 80,
     ) -> list[Message]:
-        """Chronological messages for sidebar/web UI (raw Message rows)."""
+        """Chronological messages for sidebar/web/VS UI (raw Message rows)."""
         result = await self.session.execute(
             select(Message)
             .where(
@@ -223,7 +241,7 @@ class ConversationService:
                 Message.hub_id == self.hub_id,
                 Message.user_id == self.user_id,
             )
-            .order_by(Message.created_at.desc())
+            .order_by(*self._msg_order_desc())
             .limit(limit)
         )
         return list(reversed(list(result.scalars().all())))
@@ -241,7 +259,7 @@ class ConversationService:
                 Message.conversation_id == conversation_id,
                 Message.hub_id == self.hub_id,
             )
-            .order_by(Message.created_at.desc())
+            .order_by(*self._msg_order_desc())
             .limit(limit)
         )
         rows = list(reversed(list(result.scalars().all())))
@@ -260,7 +278,7 @@ class ConversationService:
         result = await self.session.execute(
             select(Message)
             .where(Message.hub_id == self.hub_id, Message.user_id == self.user_id)
-            .order_by(Message.created_at.desc())
+            .order_by(*self._msg_order_desc())
             .limit(limit)
         )
         rows = list(reversed(list(result.scalars().all())))

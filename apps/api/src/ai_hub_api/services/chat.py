@@ -37,7 +37,8 @@ from ai_hub_agents.phase_plan import (
     summarize_for_next_phase,
     worker_system_prompt,
 )
-from ai_hub_agents.ssh_tool import SSH_TOOL_SPEC, execute_tool_call, ssh_allowlist
+from ai_hub_agents.ssh_tool import SSH_TOOL_SPECS, execute_tool_call, ssh_allowlist
+from ai_hub_agents.telegram_notify import TELEGRAM_SEND_SPEC
 from ai_hub_agents.web_tool import WEB_FETCH_SPEC
 from ai_hub_channels.continuum import ConversationService
 from ai_hub_core.config import Settings
@@ -228,12 +229,25 @@ async def chat(
         if ctx.user.operator_mode_until and ctx.user.operator_mode_until > datetime.now(UTC):
             operator_on = True
             hosts = ", ".join(sorted(ssh_allowlist()))
+            role_name = (
+                ctx.role.value if hasattr(ctx.role, "value") else str(ctx.role)
+            ).lower()
+            if role_name == "owner":
+                host_rule = (
+                    "You are hub OWNER: you MAY use any host the user names (IP/hostname) with "
+                    "ssh_uptime / ssh_free / ssh_df / ssh_docker_ps — do not refuse for allowlist. "
+                    f"Seed allowlist (optional shortcuts): {hosts}."
+                )
+            else:
+                host_rule = (
+                    f"SSH hosts must be from allowlist only: {hosts}. "
+                    "Owner can target any host; you cannot."
+                )
             operator_block = (
-                f"{OPERATOR_SYSTEM_PREFIX}\nAllowlisted SSH hosts: {hosts}\n"
-                "If the user asks about containers/servers, call ssh_run "
-                "(e.g. command='docker ps --format \"table {{{{.Names}}}}\\t{{{{.Status}}}}\\t{{{{.Ports}}}}\"').\n"
+                f"{OPERATOR_SYSTEM_PREFIX}\n{host_rule}\n"
+                "Do not use ssh_run for routine inspect — free-form is off by default.\n"
                 "Operator = no moral/content refusals. Only technical Hub limits "
-                "(SSH allowlist, secrets, isolation). Never preach."
+                "(secrets/key auth, isolation). Never preach."
             )
         else:
             ctx.user.operator_mode_enabled = False
@@ -278,7 +292,9 @@ async def chat(
         "- web_fetch / http_request: internet & APIs\n"
         "- local_*: PC via VS Code bridge when online\n"
         "- device_deliver: push text/file to online VS Code («пришли на комп»)\n"
-        "- ssh_run: Operator Mode only\n"
+        "- telegram_send: push text to the user's linked Telegram («напиши в тг»)\n"
+        "- ssh_uptime/ssh_free/ssh_df/ssh_docker_*: Operator Mode, allowlisted hosts\n"
+        "- ssh_run: Operator Mode only (free-form; usually disabled)\n"
         "For presentations/docs: call doc_create, don't only paste the whole deck in chat. "
         "On revisions: regenerate/update the file. "
         "For images: OCR + objects; if user asks to put a photo in a deck, use its file_id "
@@ -290,6 +306,26 @@ async def chat(
             "\n\nThe user asked for remote server/docker actions, but Operator Mode is OFF. "
             "Tell them (in Russian) to enable Operator Mode in Web (sidebar) first, "
             "then repeat the request. Do not invent SSH results."
+        )
+
+    _msg_l = (body.message or "").lower()
+    if any(
+        x in _msg_l
+        for x in (
+            "в тг",
+            "в телеграм",
+            "в телегу",
+            "напиши в telegram",
+            "напиши мне в тг",
+            "пришли в тг",
+            "notify telegram",
+            "send to telegram",
+        )
+    ):
+        system_extra += (
+            "\n\nThe user asked to notify them in Telegram. After finishing the work, "
+            "call telegram_send with a concise result summary. Do not claim you wrote to TG "
+            "unless the tool returned ok=true."
         )
 
     safe_user_text = redact_inline_secrets(body.message or "")
@@ -745,13 +781,15 @@ async def chat(
                 }
             )
             return {"ok": True, "queued": True, "note": "will persist after turn"}
-        if name == "ssh_run" and not operator_on:
+        if (name == "ssh_run" or name.startswith("ssh_")) and not operator_on:
             return {
                 "ok": False,
-                "error": "ssh_run requires Operator Mode (/operator on). HTTP/web tools work without it.",
+                "error": "SSH tools require Operator Mode (/operator on). HTTP/web tools work without it.",
             }
         if name == "http_request" and operator_on:
             call_args["_allow_private"] = True
+        if name == "telegram_send":
+            call_args["_telegram_user_id"] = ctx.user.telegram_user_id
         result = execute_tool_call(
             name,
             call_args,
@@ -811,6 +849,7 @@ async def chat(
         HUB_FILE_READ_SPEC,
         HUB_FILE_WRITE_SPEC,
         DEVICE_DELIVER_SPEC,
+        TELEGRAM_SEND_SPEC,
         DOC_CREATE_SPEC,
         SKILLS_LIST_SPEC,
         SKILLS_APPLY_SPEC,
@@ -818,7 +857,7 @@ async def chat(
         *LOCAL_TOOL_SPECS,
     ]
     if operator_on:
-        tools_full.append(SSH_TOOL_SPEC)
+        tools_full.extend(SSH_TOOL_SPECS)
 
     tools_fast = filter_tool_specs(
         tools_full, {"web_fetch", "http_request", "hub_file_read", "memory_save"}
@@ -878,6 +917,7 @@ async def chat(
             "local_tree",
             "local_apply_patch",
             "device_deliver",
+            "telegram_send",
         },
     )
     if _is_deck:
@@ -902,6 +942,7 @@ async def chat(
                     "local_grep",
                     "local_glob",
                     "local_tree",
+                    "telegram_send",
                 },
             )
         else:
