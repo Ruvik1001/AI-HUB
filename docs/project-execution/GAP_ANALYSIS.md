@@ -103,14 +103,12 @@ Priority: P0 blocks safe use or commercial claim; P1 required for the master-con
 
 | Field | Value |
 |-------|--------|
-| Type | defect (ops contract) |
-| Component | `apps/api/.../health.py` |
-| Evidence | readyz fails only on DB |
-| Risk | load balancer sends traffic while jobs cannot run |
-| Fix | production profile: readyz fails if Redis or worker heartbeat missing; keep `/livez` independent |
-| Depends | none |
-| Acceptance | stop Redis; `/readyz` 503; `/livez` 200 |
-| Compat | operators must use `/livez` for restart |
+| Type | defect (ops contract) → **fixed in Prompt 03b** |
+| Component | `apps/api/.../health.py`; `tests/test_readyz_production.py` |
+| Fix | production profile requires Redis + worker heartbeat; `/livez` independent; soft escapes documented |
+| Acceptance | stop Redis; `/readyz` 503; `/livez` 200 — unit tests |
+| Status | IMPLEMENTED — verify VERIFIED on green CI SHA for Prompt 03b |
+| Compat | operators must use `/livez` for restart; set `AIHUB_EXECUTION_PROFILE=dev` for DB-only readiness |
 
 ### G-P1-06 IDE branding assets and Runtime lifecycle
 
@@ -216,12 +214,11 @@ Priority: P0 blocks safe use or commercial claim; P1 required for the master-con
 
 | Field | Value |
 |-------|--------|
-| Type | missing evidence + defect in drill script |
+| Type | missing evidence + defect in drill script → **partially fixed in Prompt 03b** |
 | Component | `deploy/scripts/restore_drill.sh` |
-| Evidence | CI duration 13s; script seeds alembic `0009` |
-| Fix | migrate to head in drill or assert head `0010`; add post-restore API smoke when stack is up |
-| Acceptance | drill asserts current Alembic head |
-| Compat | n/a |
+| Fix | seed/assert alembic head `0010_job_envelope`; evidence text states marker-only limitation |
+| Remaining | full Hub schema dump restore + post-restore API smoke still NOT RUN locally (Docker engine) |
+| Status | PARTIAL — CI compose drill must PASS asserting head; not production DR |
 
 ### G-P2-06 Branch protection absent
 

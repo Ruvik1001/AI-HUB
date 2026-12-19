@@ -1,6 +1,6 @@
 # Backup and restore
 
-**Status:** tooling + CI drill harness exist. Do **not** call backups production-ready until an end-to-end restore drill is **PASS** on your topology (CI `compose` job or staging). Local Windows hosts without a working Docker engine: treat live drill as **NOT RUN**.
+**Status:** tooling + CI **marker** drill harness exist (asserts alembic head `0010_job_envelope` + `drill_marker`). Do **not** call backups production-ready until a **full** dump restore + API smoke is **PASS** on staging. Local Windows hosts without Docker engine: live drill **NOT RUN**.
 
 ## What is backed up
 

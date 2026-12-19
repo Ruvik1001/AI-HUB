@@ -6,7 +6,7 @@
 
 | Область | Ограничение |
 |------|------------|
-| Multi-hub на одном Postgres | RLS может fail-open, если GUC `app.hub_id` не задан — используйте выделенную БД на hub |
+| Multi-hub на одном Postgres | RLS **fail-closed** (пустой `app.hub_id` → 0 строк). Shared multi-hub в одной БД по-прежнему **unsupported** для коммерции — выделенная БД на hub |
 | MCP | Пути STDIO/HTTP — **beta**; OAuth MCP remote lifecycle не принят E2E |
 | Artifact visual QA | Структурный/golden path в CI; визуальный LibreOffice опционален/пропускается |
 | Skills | Execution evals есть в suite; не гарантия качества live chat tool steering |
@@ -34,7 +34,7 @@
 |------|------------|
 | E2E сценарии 1–10 | Исторический FINAL_ACCEPTANCE: 0 полных PASS — не противоречить |
 | Staging / prod digests | Процедуры написаны; этот RC не продвигал digests |
-| Backup SLA | Скрипты есть; drill не выполнен |
+| Backup / restore | Скрипты + CI marker drill есть; drill проверяет alembic head `0010_job_envelope`, но это **не** полный restore схемы Hub. Без Docker: live drill **NOT RUN**. Production DR не заявлять без staging dump + API smoke PASS |
 
 ## Допустимые заявления для пилота
 

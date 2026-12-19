@@ -6,7 +6,7 @@ Honesty constraints for pilots and marketing. Feature statuses in [docs/features
 
 | Area | Limitation |
 |------|------------|
-| Multi-hub on one Postgres | RLS can fail-open if `app.hub_id` GUC unset — use dedicated DB per hub |
+| Multi-hub on one Postgres | RLS is **fail-closed** (empty `app.hub_id` → zero rows). Shared multi-hub in one DB remains **unsupported** for commercial deploy — use dedicated DB per hub |
 | MCP | STDIO/HTTP paths are **beta**; OAuth MCP remote lifecycle not E2E-accepted |
 | Artifact visual QA | Structural/golden path in CI; LibreOffice visual optional/skipped |
 | Skills | Execution evals exist in suite; not a guarantee of live chat tool steering quality |
@@ -34,7 +34,7 @@ Honesty constraints for pilots and marketing. Feature statuses in [docs/features
 |------|------------|
 | E2E scenarios 1–10 | Historical FINAL_ACCEPTANCE: 0 full PASS — do not contradict |
 | Staging / prod digests | Procedures written; this RC did not promote digests |
-| Backup SLA | Scripts exist; drill outstanding |
+| Backup / restore | Scripts + CI marker drill exist; drill asserts alembic head `0010_job_envelope` but is **not** a full Hub schema restore. Local Docker-down hosts: live drill **NOT RUN**. Do not claim production DR until staging dump restore + API smoke PASS |
 
 ## Acceptable pilot claims
 

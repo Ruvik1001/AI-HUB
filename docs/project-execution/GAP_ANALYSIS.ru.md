@@ -24,7 +24,7 @@ SHA: AI-HUB `37fd50f`, AI-HUB-IDE `d760f6f`. Классификация: **де�
 - **G-P1-02** Worker image может не содержать `ai-hub-integrations`. Import error глотается.
 - **G-P1-03** Inbox не на execute path; heartbeat один раз до handler; lease 120s.
 - **G-P1-04** In-memory `LINK_CODES`, device gateway, MCP pool — небезопасно для двух реплик API.
-- **G-P1-05** `/readyz` не падает без worker/Redis.
+- **G-P1-05** `/readyz` — **исправлено в 03b** (production: Redis+worker; `/livez` независим).
 - **G-P1-06** Нет icon pack; IDE не стартует Runtime.
 - **G-P1-07** Нет GitHub Releases, пустой `updateUrl`, Open VSX не опубликован.
 - **G-P1-08** Пробелы тестов: sqlite+mock default, нет Playwright/bot/installer smoke, live LLM skip.

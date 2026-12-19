@@ -41,7 +41,7 @@ Languages: Python 3.11+ (CI/Docker 3.12), TypeScript/JavaScript (Next 14.2.18, R
 | Local bridge | workstation CLI | user PC | n/a | local_* tools | workspace files | per machine | extension tests |
 | Factory extension | VSIX candidate | VS Code | n/a | editor client | SecretStorage | n/a | Hub CI vscode-extension |
 
-`/readyz` requires DB only. Redis and worker heartbeat are informational (`apps/api/src/ai_hub_api/routers/health.py`). Missing workers do **not** fail readiness closed.
+Production profile `/readyz` requires DB + Redis + worker heartbeat (G-P1-05). Dev profile still DB-only. `/livez` stays dependency-free. Soft escapes: `AIHUB_READYZ_SOFT_REDIS` / `AIHUB_READYZ_SOFT_WORKER`.
 
 ## 3. Request-path coupling (failure domains)
 

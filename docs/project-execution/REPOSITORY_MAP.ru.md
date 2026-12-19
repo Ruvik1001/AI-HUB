@@ -37,7 +37,7 @@ deploy/docker         Compose + Dockerfiles
 | Local Runtime | ПК пользователя | `/health` `/ready` | только local inference | `~/.aihub/local-runtime` | на машину | local-ai CI |
 | Factory extension | VS Code | n/a | клиент редактора | SecretStorage | n/a | Hub CI |
 
-`/readyz` требует только БД. Redis и heartbeat worker информационные.
+В production profile `/readyz` требует БД + Redis + worker heartbeat (G-P1-05). Dev — только БД. `/livez` без зависимостей. Soft: `AIHUB_READYZ_SOFT_REDIS` / `AIHUB_READYZ_SOFT_WORKER`.
 
 ## 3. Связность request path
 

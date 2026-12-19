@@ -36,13 +36,16 @@ for i in $(seq 1 60); do
   sleep 1
 done
 
-# Seed minimal rows so post-verify has invariants (when generating dump)
+# Seed minimal rows so post-verify has invariants (when generating dump).
+# Head revision must match packages/core/alembic (G-P2-05). Marker-only drill
+# does NOT apply full Hub schema — assert head string for honesty.
 SEED_HUB="drill-hub"
+ALEMBIC_HEAD="${AIHUB_DRILL_ALEMBIC_HEAD:-0010_job_envelope}"
 docker compose -f "$COMPOSE_FILE" -p "$DRILL_PROJECT" exec -T postgres \
   psql -U aihub -d aihub -v ON_ERROR_STOP=1 <<SQL
 CREATE TABLE IF NOT EXISTS alembic_version (version_num VARCHAR(32) NOT NULL);
-INSERT INTO alembic_version(version_num)
-  SELECT '0009' WHERE NOT EXISTS (SELECT 1 FROM alembic_version);
+DELETE FROM alembic_version;
+INSERT INTO alembic_version(version_num) VALUES ('$ALEMBIC_HEAD');
 -- projects table may not exist until migrate; create minimal drill table for verify path
 CREATE TABLE IF NOT EXISTS drill_marker (
   hub_id text NOT NULL,
@@ -61,7 +64,7 @@ if [[ -z "$DUMP" ]]; then
   # Write minimal meta
   SHA="$(sha256sum "$DUMP" | awk '{print $1}')"
   cat > "$WORKDIR/seed.meta.json" <<EOF
-{"schema_version":2,"file":"seed.sql.gz","sha256":"$SHA","hub_id":"$SEED_HUB","encrypted":false,"alembic_head":"0009"}
+{"schema_version":2,"file":"seed.sql.gz","sha256":"$SHA","hub_id":"$SEED_HUB","encrypted":false,"alembic_head":"$ALEMBIC_HEAD"}
 EOF
 fi
 
@@ -85,6 +88,13 @@ if [[ "${MARK:-0}" != "1" && -z "${1:-}" ]]; then
   echo "FAIL: drill_marker not restored (count=$MARK)" >&2
   exit 1
 fi
+REV="$(docker compose -f "$COMPOSE_FILE" -p "$DRILL_PROJECT" exec -T postgres \
+  psql -U aihub -d aihub -Atc "SELECT version_num FROM alembic_version LIMIT 1" 2>/dev/null || echo "")"
+ALEMBIC_HEAD="${AIHUB_DRILL_ALEMBIC_HEAD:-0010_job_envelope}"
+if [[ -z "${1:-}" && "$REV" != "$ALEMBIC_HEAD" ]]; then
+  echo "FAIL: alembic_version expected $ALEMBIC_HEAD got '$REV' (marker drill, not full schema)" >&2
+  exit 1
+fi
 
 END_EPOCH="$(date +%s)"
 DURATION=$((END_EPOCH - START_EPOCH))
@@ -95,19 +105,21 @@ END_ISO="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo
   echo "| Field | Value |"
   echo "|-------|--------|"
-  echo "| Status | **PASS** |"
+  echo "| Status | **PASS** (marker + alembic_version only — not full Hub schema restore) |"
   echo "| Started (UTC) | $START_ISO |"
   echo "| Finished (UTC) | $END_ISO |"
   echo "| Duration (RTO sample) | ${DURATION}s |"
   echo "| Drill project | \`$DRILL_PROJECT\` |"
   echo "| Compose file | \`$(basename "$COMPOSE_FILE")\` |"
   echo "| Dump | \`$(basename "$DUMP")\` |"
+  echo "| Alembic head asserted | \`$ALEMBIC_HEAD\` (restored=\`$REV\`) |"
   echo "| RPO | $RPO_NOTE |"
   echo "| Measured RPO | Operator backup interval (not continuous) |"
-  echo "| Post-check | connectivity + drill_marker (self-generated dump) |"
+  echo "| Post-check | connectivity + drill_marker + alembic_version |"
   echo
   echo "Secrets / keys: **not** logged."
   echo
+  echo "Limitation: this drill restores a **seeded marker DB**, not a production dump with all Hub tables."
   echo "Full hub smoke (login/chat/tasks/MCP) requires API+worker after migrate — see BACKUP_RESTORE.md checklist."
 } > "$EVIDENCE"
 

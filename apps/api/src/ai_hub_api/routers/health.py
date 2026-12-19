@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from typing import Any
 
 from ai_hub_core.config import get_settings
@@ -10,6 +11,7 @@ from ai_hub_core.observability.cost import cost_rollup_by_provider
 from ai_hub_core.observability.metrics import METRICS
 from ai_hub_core.observability.tracing import recent_spans
 from ai_hub_core.redis_store import get_redis, reset_redis_client
+from ai_hub_core.tenancy import production_profile
 from fastapi import APIRouter, Query, Response
 from sqlalchemy import text
 
@@ -99,19 +101,44 @@ async def startupz(response: Response) -> dict[str, Any]:
 
 @router.get("/readyz")
 async def readyz(response: Response) -> dict[str, Any]:
-    """Readiness — database required; Redis reported (queue soft-dep)."""
+    """Readiness — DB always required.
+
+    Production profile (``AIHUB_EXECUTION_PROFILE=production|prod``): Redis and
+    worker heartbeat are also required so traffic is not accepted without a
+    durable queue path (G-P1-05). ``/livez`` stays dependency-free.
+
+    Escape hatches (break-glass only):
+    - ``AIHUB_READYZ_SOFT_REDIS=1`` — Redis informational
+    - ``AIHUB_READYZ_SOFT_WORKER=1`` — worker heartbeat informational
+    """
     settings = get_settings()
     db_ok, db_msg = await _db_ok()
     redis_msg = _redis_status()
-    status = "ok" if db_ok else "not_ready"
-    if not db_ok:
+    worker_msg = _worker_heartbeat()
+    soft_redis = os.getenv("AIHUB_READYZ_SOFT_REDIS", "").lower() in {"1", "true", "yes"}
+    soft_worker = os.getenv("AIHUB_READYZ_SOFT_WORKER", "").lower() in {"1", "true", "yes"}
+    strict = production_profile()
+    redis_required = strict and not soft_redis
+    worker_required = strict and not soft_worker
+    redis_ok = (not redis_required) or redis_msg == "ok"
+    worker_ok = (not worker_required) or worker_msg == "ok"
+    ready = db_ok and redis_ok and worker_ok
+    status = "ok" if ready else "not_ready"
+    if not ready:
         response.status_code = 503
     return {
         "status": status,
         "service": "api",
         "hub_id": settings.hub_id,
         "deployment_version": deployment_version(),
-        "checks": {"db": db_msg, "redis": redis_msg, "worker_heartbeat": _worker_heartbeat()},
+        "profile": "production" if strict else "non_production",
+        "checks": {
+            "db": db_msg,
+            "redis": redis_msg,
+            "worker_heartbeat": worker_msg,
+            "redis_required": redis_required,
+            "worker_required": worker_required,
+        },
     }
 
 

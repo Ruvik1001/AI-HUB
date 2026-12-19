@@ -1,6 +1,6 @@
 # Backup и restore
 
-**Статус:** tooling + CI drill harness есть. **Не** называйте backup production-ready, пока E2E restore drill не **PASS** на вашей топологии. Локально без Docker engine: live drill = **NOT RUN**.
+**Статус:** tooling + CI **marker** drill (alembic `0010_job_envelope` + `drill_marker`). **Не** production-ready, пока полный dump restore + API smoke не **PASS** на staging. Без Docker: live drill = **NOT RUN**.
 
 Канон (полная спецификация): [`BACKUP_RESTORE.md`](BACKUP_RESTORE.md).
 

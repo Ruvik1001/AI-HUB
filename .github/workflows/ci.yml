@@ -73,6 +73,7 @@ jobs:
           AIHUB_APPROVALS_MEMORY: "1"
           AIHUB_SKIP_ARQ: "1"
           AIHUB_ALLOW_INLINE_TASKS: "1"
+          AIHUB_EXECUTION_PROFILE: "dev"
           DATABASE_URL: "sqlite+aiosqlite://"
 
       - name: Alembic upgrade
