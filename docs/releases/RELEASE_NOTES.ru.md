@@ -1,11 +1,11 @@
-# Заметки preview AI-HUB 0.3.1-pilot
+# Заметки preview AI-HUB 0.3.2-pilot
 
 Это **preview / dedicated pilot**, не production GA и не Stable.
 
 ## Версии
 
-- Backend: `0.3.1-pilot`
-- IDE: `0.2.2-preview`
+- Backend: `0.3.2-pilot`
+- IDE: `0.2.3-preview`
 - Extension: `ai-hub.ai-hub` `0.6.0`
 - Local Runtime: `0.1.0`
 - Схема bundle: `1`

@@ -1,6 +1,6 @@
 [project]
 name = "ai-hub-factory"
-version = "0.3.1a0"
+version = "0.3.2a0"
 description = "Self-hosted AI Hub Factory for small teams"
 readme = "README.md"
 license = { text = "MIT" }

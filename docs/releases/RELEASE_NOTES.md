@@ -1,11 +1,11 @@
-# AI-HUB 0.3.1-pilot preview notes
+# AI-HUB 0.3.2-pilot preview notes
 
 This is a **preview / dedicated pilot** release candidate, not production GA and not Stable.
 
 ## Versions
 
-- Backend: `0.3.1-pilot`
-- IDE: `0.2.2-preview`
+- Backend: `0.3.2-pilot`
+- IDE: `0.2.3-preview`
 - Extension: `ai-hub.ai-hub` `0.6.0`
 - Local Runtime: `0.1.0`
 - Bundle schema: `1`

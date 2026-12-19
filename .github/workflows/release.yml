@@ -268,7 +268,9 @@ jobs:
             echo "ok=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Pack source archives and image tarballs
+        shell: bash
         run: |
+          set -euo pipefail
           VER="${{ needs.preflight.outputs.version }}"
           git archive --format=tar.gz --prefix="ai-hub-${VER}/" -o aihub-source.tar.gz HEAD
           git archive --format=zip --prefix="ai-hub-${VER}/" -o aihub-source.zip HEAD
