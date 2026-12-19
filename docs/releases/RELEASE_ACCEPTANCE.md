@@ -19,4 +19,4 @@ Date (UTC): 2026-12-19
 
 No Stable URL exists. Preview publish is a separate controlled dispatch after this workflow commit is green on its SHA.
 
-Blockers: empty signing secrets; installer smoke not claimed; GHCR package permissions unverified until a publish run.
+Blockers: empty signing secrets; installer smoke not claimed; Hub preview GitHub Release **not published** because Trivy CRITICAL remains fail-closed on Debian 12 (`zlib1g` CVE-2023-45853 `will_not_fix`, plus ffmpeg/mbedtls/sqlite/libxml2/glib). Next image step is a base-distro rebase, not a weaker scan.

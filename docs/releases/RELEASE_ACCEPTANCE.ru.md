@@ -19,4 +19,4 @@
 
 URL Stable нет. Preview publish — отдельный контролируемый dispatch после зелёного CI на SHA этого workflow.
 
-Блокеры: пустые signing secrets; installer smoke не заявлен; права GHCR packages не подтверждены до publish run.
+Блокеры: пустые signing secrets; installer smoke не заявлен; Hub preview GitHub Release **не опубликован**, потому что Trivy CRITICAL остаётся fail-closed на Debian 12 (`zlib1g` CVE-2023-45853 `will_not_fix`, плюс ffmpeg/mbedtls/sqlite/libxml2/glib). Следующий шаг образов — rebase базового дистрибутива, без ослабления scan.
