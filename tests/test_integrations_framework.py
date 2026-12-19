@@ -18,7 +18,10 @@ from ai_hub_integrations.secret_box import (
     public_token_meta,
     redact_dict,
 )
+from ai_hub_integrations.task_handlers import ensure_handlers_registered
 from ai_hub_integrations.webhook_security import github_signature_ok
+
+ensure_handlers_registered()
 
 
 @pytest.fixture()

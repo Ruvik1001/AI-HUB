@@ -90,6 +90,13 @@ async def intake_external_item(
             # Token never stored — TaskService injects at execute from connection
         }
 
+    # Integrations owns github_issue_draft_pr — register before TaskService.create
+    # validates HANDLERS (API lifespan / worker startup also register; tests may not).
+    if handler != "echo":
+        from ai_hub_integrations.task_handlers import ensure_handlers_registered
+
+        ensure_handlers_registered()
+
     svc = TaskService(session, hub_id, user_id)
     task = await svc.create(
         title=f"[{item.provider}] {item.title}"[:300],
