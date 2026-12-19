@@ -18,7 +18,7 @@
 | 00_MASTER_RULES | DONE | n/a | n/a | n/a | n/a | нет |
 | 01_AUDIT_BASELINE | DONE | `56cc29290baa49208ec3613b15c9ab6a443fd512` | https://github.com/Ruvik1001/AI-HUB/commit/56cc29290baa49208ec3613b15c9ab6a443fd512 | CI [50420541602](https://github.com/Ruvik1001/AI-HUB/actions/runs/50420541602) success | baseline в BASELINE.md; CI зелёный на docs SHA | Docker engine на ПК аудита недоступен; список Packages 403 |
 | 02_MONOREPO_SERVICE_ARCHITECTURE | DONE | `a0e82a4d499e7832aff87edf0d11dc8832d5267f` (feature `5804f58`) | https://github.com/Ruvik1001/AI-HUB/commit/a0e82a4d499e7832aff87edf0d11dc8832d5267f | CI [50423669993](https://github.com/Ruvik1001/AI-HUB/actions/runs/50423669993) success | `test_service_isolation_prompt02` + Hub CI зелёный | Live MCP kill / двухрепликный LINK_CODES drill NOT RUN (Docker engine) |
-| 03_BACKEND_PRODUCTION_HARDENING | IN PROGRESS | 03a `07dae91`; 03b `3c6aafc`; 03c pending | см. доказательства ниже | 03a [50424909999](https://github.com/Ruvik1001/AI-HUB/actions/runs/50424909999); 03b [50425440636](https://github.com/Ruvik1001/AI-HUB/actions/runs/50425440636) | auth RLS, readyz, ARQ live | Полный restore/API smoke + load NOT RUN; не READY FOR PRODUCTION |
+| 03_BACKEND_PRODUCTION_HARDENING | DONE | `57478e2` (03a–03c) | https://github.com/Ruvik1001/AI-HUB/commit/57478e2c9f190e334e45f01e05ac549555ae6347 | 03c [50426030115](https://github.com/Ruvik1001/AI-HUB/actions/runs/50426030115) success | auth RLS, readyz, ARQ live, acceptance | NOT READY FOR PRODUCTION; полный restore/load/chaos открыты |
 | 04_IDE_BRANDING_PRODUCTIZATION | NOT STARTED | | | | | |
 | 05_VSCODE_EXTENSION_PRODUCTIZATION | NOT STARTED | | | | | |
 | 06_RELEASE_AUTOMATION_AND_PUBLISHING | NOT STARTED | | | | | |
@@ -60,7 +60,7 @@ Feature `5804f58` (MCP gateway, fail-closed packages, inbox/heartbeat, LINK_CODE
 |----------|-----|----------|---------|
 | 03a | `07dae91` | [50424909999](https://github.com/Ruvik1001/AI-HUB/actions/runs/50424909999) success | Auth RLS |
 | 03b | `3c6aafc` | [50425440636](https://github.com/Ruvik1001/AI-HUB/actions/runs/50425440636) success | Readyz + restore head |
-| 03c | ожидает push | ожидает | Live ARQ + [BACKEND_PRODUCTION_ACCEPTANCE.ru.md](BACKEND_PRODUCTION_ACCEPTANCE.ru.md) |
+| 03c | `57478e2` | [50426030115](https://github.com/Ruvik1001/AI-HUB/actions/runs/50426030115) success | Live ARQ + [BACKEND_PRODUCTION_ACCEPTANCE.ru.md](BACKEND_PRODUCTION_ACCEPTANCE.ru.md) |
 
 Вердикт: **NOT READY FOR PRODUCTION**.
 
@@ -69,9 +69,9 @@ Feature `5804f58` (MCP gateway, fail-closed packages, inbox/heartbeat, LINK_CODE
 | Критерий | Статус |
 |----------|--------|
 | Границы сервисов Hub | PARTIAL (каталог + mcp-gateway + role workers VERIFIED в CI; Memory/Notify ещё пакеты) |
-| Изоляция критических отказов | PARTIAL (remote MCP + worker fail-closed VERIFIED unit/CI; live kill/OOM drills NOT RUN) |
+| Изоляция критических отказов | PARTIAL (remote MCP + worker fail-closed + production readyz VERIFIED; live kill/OOM NOT RUN) |
 | Контракты API и ownership | PARTIAL |
-| Обязательные тесты и CI | PARTIAL (CI зелёный на SHA Prompt 02; chaos/load ещё отсутствуют) |
+| Обязательные тесты и CI | PARTIAL (Prompt 03 CI зелёный; chaos/load/E2E ещё отсутствуют) |
 | IDE ставится/обновляется/удаляется | NOT_IMPLEMENTED |
 | VSIX | IMPLEMENTED_NOT_VERIFIED |
 | Releases | NOT_IMPLEMENTED |

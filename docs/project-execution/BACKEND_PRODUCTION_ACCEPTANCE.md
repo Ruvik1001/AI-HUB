@@ -10,7 +10,7 @@ Audited implementation SHAs (update after each Prompt 03 push):
 |------|-----|----------|
 | 03a Auth RLS | `07dae91` | [50424909999](https://github.com/Ruvik1001/AI-HUB/actions/runs/50424909999) success |
 | 03b Readyz + restore honesty | `3c6aafc` | [50425440636](https://github.com/Ruvik1001/AI-HUB/actions/runs/50425440636) success |
-| 03c ARQ + acceptance | *(this commit — fill after green CI)* | pending |
+| 03c ARQ + acceptance | `57478e2` | [50426030115](https://github.com/Ruvik1001/AI-HUB/actions/runs/50426030115) success |
 
 ## Criterion matrix
 
@@ -23,7 +23,7 @@ Audited implementation SHAs (update after each Prompt 03 push):
 | MCP SSRF / STDIO sandbox / circuit | PARTIAL | unit tests in mcp_manager; threat model in security docs | container escape chaos NOT RUN |
 | Tool output ≠ policy authority | PARTIAL | grants + policy engine; prompt-injection boundaries documented | adversarial suite incomplete |
 | Durable jobs PG SoT / lease / inbox | PARTIAL | unit + `test_jobs_pg_lease` / inbox tests | worker kill compose chaos NOT RUN |
-| Live ARQ enqueue (no `AIHUB_SKIP_ARQ`) | IMPLEMENTED_NOT_VERIFIED → verify on 03c CI | `tests/test_arq_enqueue_live.py` | full worker consume + restart drill NOT RUN |
+| Live ARQ enqueue (no `AIHUB_SKIP_ARQ`) | VERIFIED | `tests/test_arq_enqueue_live.py` + CI step on `57478e2` | full worker consume + restart drill NOT RUN |
 | Restore drill | PARTIAL | CI marker drill asserts `0010_job_envelope` | full Hub dump + API smoke NOT RUN locally |
 | Measured RPO/RTO | NOT_IMPLEMENTED | CI duration is RTO **sample** for marker DB only | staging dump interval = RPO |
 | Observability (logs/metrics/traces IDs) | PARTIAL | `/metrics`, snapshot, correlation in core | no measured SLOs as norms |

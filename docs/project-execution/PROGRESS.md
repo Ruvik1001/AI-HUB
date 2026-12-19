@@ -18,7 +18,7 @@ Audited product HEADs before this documentation iteration:
 | 00_MASTER_RULES | DONE | n/a (contract only) | n/a | n/a | n/a | none |
 | 01_AUDIT_BASELINE | DONE | `56cc29290baa49208ec3613b15c9ab6a443fd512` | https://github.com/Ruvik1001/AI-HUB/commit/56cc29290baa49208ec3613b15c9ab6a443fd512 | CI [50420541602](https://github.com/Ruvik1001/AI-HUB/actions/runs/50420541602) success | local baseline in BASELINE.md; Hub CI green on docs SHA | Docker engine down on audit PC; GH Packages list 403 |
 | 02_MONOREPO_SERVICE_ARCHITECTURE | DONE | `a0e82a4d499e7832aff87edf0d11dc8832d5267f` (feature `5804f58`) | https://github.com/Ruvik1001/AI-HUB/commit/a0e82a4d499e7832aff87edf0d11dc8832d5267f | CI [50423669993](https://github.com/Ruvik1001/AI-HUB/actions/runs/50423669993) success | `test_service_isolation_prompt02` + Hub CI green | Live MCP kill / two-replica LINK_CODES drills NOT RUN (Docker engine) |
-| 03_BACKEND_PRODUCTION_HARDENING | IN PROGRESS | 03a `07dae91`; 03b `3c6aafc`; 03c pending | see Prompt 03 evidence below | 03a [50424909999](https://github.com/Ruvik1001/AI-HUB/actions/runs/50424909999); 03b [50425440636](https://github.com/Ruvik1001/AI-HUB/actions/runs/50425440636) | auth RLS, readyz, ARQ live step | Full restore/API smoke + load NOT RUN; not READY FOR PRODUCTION |
+| 03_BACKEND_PRODUCTION_HARDENING | DONE | `57478e2` (03a–03c) | https://github.com/Ruvik1001/AI-HUB/commit/57478e2c9f190e334e45f01e05ac549555ae6347 | 03c [50426030115](https://github.com/Ruvik1001/AI-HUB/actions/runs/50426030115) success | auth RLS, readyz, ARQ live, acceptance | NOT READY FOR PRODUCTION; full restore/load/chaos open |
 | 04_IDE_BRANDING_PRODUCTIZATION | NOT STARTED | | | | | |
 | 05_VSCODE_EXTENSION_PRODUCTIZATION | NOT STARTED | | | | | |
 | 06_RELEASE_AUTOMATION_AND_PUBLISHING | NOT STARTED | | | | | |
@@ -71,7 +71,7 @@ Feature commit `5804f58` (MCP gateway, worker package fail-closed, inbox/heartbe
 |------|-----|----------|-------|
 | 03a | `07dae91a62938f6fb7a3046b770e4632ba440deb` | [50424909999](https://github.com/Ruvik1001/AI-HUB/actions/runs/50424909999) success | Auth RLS + `test_auth_rls_postgres` |
 | 03b | `3c6aafc1580dd6ed85034179e5e7dd7413d8c201` | [50425440636](https://github.com/Ruvik1001/AI-HUB/actions/runs/50425440636) success | Production readyz; restore drill alembic `0010_job_envelope` |
-| 03c | pending push | pending | Live ARQ enqueue CI + [BACKEND_PRODUCTION_ACCEPTANCE.md](BACKEND_PRODUCTION_ACCEPTANCE.md) |
+| 03c | `57478e2c9f190e334e45f01e05ac549555ae6347` | [50426030115](https://github.com/Ruvik1001/AI-HUB/actions/runs/50426030115) success | Live ARQ + [BACKEND_PRODUCTION_ACCEPTANCE.md](BACKEND_PRODUCTION_ACCEPTANCE.md) |
 
 Acceptance verdict: **NOT READY FOR PRODUCTION** — see acceptance doc.
 
@@ -80,9 +80,9 @@ Acceptance verdict: **NOT READY FOR PRODUCTION** — see acceptance doc.
 | Criterion | Status |
 |-----------|--------|
 | Hub service boundaries and independent processes | PARTIAL (catalog + mcp-gateway + role workers VERIFIED in CI; Memory/Notify still packages) |
-| Critical failure isolation | PARTIAL (remote MCP + worker fail-closed VERIFIED in unit/CI; live kill/OOM drills NOT RUN) |
+| Critical failure isolation | PARTIAL (remote MCP + worker fail-closed + production readyz VERIFIED; live kill/OOM drills NOT RUN) |
 | API contracts and data ownership documented | PARTIAL |
-| Required tests and CI gates green | PARTIAL (CI green on Prompt 02 SHA; chaos/load levels still missing) |
+| Required tests and CI gates green | PARTIAL (Prompt 03 CI green; chaos/load/E2E still missing) |
 | IDE branded, installable, updatable, uninstallable | NOT_IMPLEMENTED |
 | Extension VSIX installs and works with IDE/Backend | IMPLEMENTED_NOT_VERIFIED |
 | Releases published or blockers named | NOT_IMPLEMENTED (no releases; signing credentials not evidenced) |

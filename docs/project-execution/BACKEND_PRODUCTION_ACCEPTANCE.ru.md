@@ -8,7 +8,7 @@
 |----------|-----|----------|
 | 03a Auth RLS | `07dae91` | [50424909999](https://github.com/Ruvik1001/AI-HUB/actions/runs/50424909999) success |
 | 03b Readyz + restore | `3c6aafc` | [50425440636](https://github.com/Ruvik1001/AI-HUB/actions/runs/50425440636) success |
-| 03c ARQ + acceptance | *(заполнить после зелёного CI)* | pending |
+| 03c ARQ + acceptance | `57478e2` | [50426030115](https://github.com/Ruvik1001/AI-HUB/actions/runs/50426030115) success |
 
 ## Матрица критериев
 
@@ -20,7 +20,7 @@
 | MCP вне API process | PARTIAL | промпт 02 + unit | live kill NOT RUN |
 | MCP SSRF / STDIO / circuit | PARTIAL | unit mcp_manager | container escape NOT RUN |
 | Durable jobs | PARTIAL | unit + pg lease | worker kill chaos NOT RUN |
-| Live ARQ enqueue без `AIHUB_SKIP_ARQ` | IMPLEMENTED_NOT_VERIFIED → CI 03c | `tests/test_arq_enqueue_live.py` | consume+restart NOT RUN |
+| Live ARQ enqueue без `AIHUB_SKIP_ARQ` | VERIFIED | `tests/test_arq_enqueue_live.py` + CI на `57478e2` | consume+restart NOT RUN |
 | Restore drill | PARTIAL | CI marker + `0010_job_envelope` | полный dump + API smoke NOT RUN |
 | Измеренные RPO/RTO | NOT_IMPLEMENTED | sample RTO marker DB | staging interval = RPO |
 | Capacity / load | NOT_IMPLEMENTED | профили только определения | не заявлять N users |
