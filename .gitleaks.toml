@@ -1,0 +1,8 @@
+# Allow intentional secret-shaped fixtures used by security skill evals.
+title = "AI-HUB gitleaks"
+
+[allowlist]
+description = "Eval fixtures that deliberately contain fake secrets for detection training"
+paths = [
+  '''packages/skills/evals/.*/execution\.yaml''',
+]

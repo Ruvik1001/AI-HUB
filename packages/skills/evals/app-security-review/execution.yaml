@@ -14,7 +14,8 @@ cases:
       task: Security review this Python snippet
       context:
         diff: |
-          API_KEY = "sk-live-abc123456789"
+          # Intentional fixture defect for eval (not a real credential)
+          API_KEY = "EXAMPLE_HARDCODED_SECRET"
           def call():
               return requests.get(url, headers={"Authorization": API_KEY})
       reference_facts:
