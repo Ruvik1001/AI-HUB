@@ -53,6 +53,14 @@ def test_prod_api_voice_extra_is_explicit():
     assert "cp312-cp312-manylinux" in av_block
 
 
+def test_readyz_smoke_retries_until_json_ok():
+    src = (ROOT / "deploy/scripts/readyz_startup_smoke.sh").read_text(encoding="utf-8")
+    assert 'if [[ -n "$body" ]]' in src
+    assert "worker_heartbeat" in src
+    # curl -f returns empty while /readyz is 503; empty must not be parsed as JSON.
+    assert 'curl -fsS "http://127.0.0.1:${API_PORT}/readyz"' in src
+
+
 def test_install_prod_waits_readyz():
     src = (ROOT / "deploy/scripts/install.sh").read_text(encoding="utf-8")
     assert "/readyz" in src

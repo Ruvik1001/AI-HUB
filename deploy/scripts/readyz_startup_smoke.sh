@@ -53,17 +53,25 @@ docker compose -f "$COMPOSE_FILE" -p "$PROJECT" ps --status running --services |
 
 echo "== waiting for /readyz (must stay fail-closed until worker heartbeat) =="
 ok=0
+last_body=""
 for i in $(seq 1 90); do
-  if body="$(curl -fsS "http://127.0.0.1:${API_PORT}/readyz" 2>/dev/null || true)"; then
+  # curl -f fails while /readyz is 503. Do not treat that empty body as JSON.
+  body="$(curl -fsS "http://127.0.0.1:${API_PORT}/readyz" 2>/dev/null || true)"
+  if [[ -n "$body" ]]; then
+    last_body="$body"
     echo "$body"
-    echo "$body" | "$PYTHON_BIN" -c 'import json,sys; d=json.load(sys.stdin); assert d.get("status")=="ok"; assert d["checks"]["worker_heartbeat"]=="ok"'
-    ok=1
-    break
+    if echo "$body" | "$PYTHON_BIN" -c 'import json,sys; d=json.load(sys.stdin); assert d.get("status")=="ok"; assert d["checks"]["worker_heartbeat"]=="ok"'; then
+      ok=1
+      break
+    fi
   fi
   sleep 2
 done
 if [[ "$ok" != "1" ]]; then
   echo "FAIL: /readyz did not become ok" >&2
+  if [[ -n "$last_body" ]]; then
+    echo "$last_body" >&2
+  fi
   docker compose -f "$COMPOSE_FILE" -p "$PROJECT" ps >&2 || true
   docker compose -f "$COMPOSE_FILE" -p "$PROJECT" logs --tail 80 api worker >&2 || true
   exit 1
