@@ -31,6 +31,26 @@ async def get_db(session: AsyncSession = Depends(get_session)) -> AsyncSession:
     return session
 
 
+async def get_db_hub_scoped(
+    session: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> AsyncSession:
+    """DB session with installation hub RLS set — for unauthenticated auth routes.
+
+    Fail-closed Postgres policies require ``app.hub_id`` before SELECT/INSERT on
+    ``users`` / ``audit_logs``. Authenticated routes get the same via
+    ``get_current_user``.
+    """
+    try:
+        await set_hub_rls(session, settings.hub_id)
+    except (RlsContextError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="tenant_context_unavailable",
+        ) from exc
+    return session
+
+
 async def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
     settings: Settings = Depends(get_settings),

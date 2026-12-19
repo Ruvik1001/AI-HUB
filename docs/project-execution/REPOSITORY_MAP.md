@@ -77,7 +77,7 @@ Redis: ARQ delivery, worker heartbeat, rate limit, token revoke. Confirmed Hub t
 
 In-memory state that breaks multi-replica: `LINK_CODES` (`apps/api/.../state.py`), device gateway, MCP session pool, process metrics/tracing, several Redis-fallback dicts.
 
-Auth paths `register` / `login` / refresh in `routers/auth.py` use `get_db` and query `users` **without** `set_hub_rls`. Authenticated routes set RLS in `get_current_user`. Seed path in `factory.py` **does** set RLS. Prod API `DATABASE_URL` is `aihub_app`. Live login on Postgres was **not** executed in this audit (Docker engine down). Treat as P0 suspected defect until a Postgres auth test exists.
+Auth paths `register` / `login` / `refresh` use `get_db_hub_scoped` (Prompt 03a). Authenticated routes set RLS in `get_current_user`. Seed path in `factory.py` sets RLS. Prod API `DATABASE_URL` is `aihub_app`. Evidence: `tests/test_auth_rls_postgres.py` in CI.
 
 ## 5. Observability, backup, containers
 

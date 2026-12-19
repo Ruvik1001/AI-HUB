@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ai_hub_api.deps import AuthContext, get_current_user, get_db
+from ai_hub_api.deps import AuthContext, get_current_user, get_db, get_db_hub_scoped
 from ai_hub_api.schemas import (
     LoginRequest,
     RefreshRequest,
@@ -24,7 +24,7 @@ router = APIRouter(tags=['auth'])
 @router.post("/api/v1/auth/register", response_model=TokenResponse)
 async def register(
     body: RegisterRequest,
-    session: AsyncSession = Depends(get_db),
+    session: AsyncSession = Depends(get_db_hub_scoped),
     settings: Settings = Depends(get_settings),
 ) -> TokenResponse:
     hub = settings.load_hub_config()
@@ -56,7 +56,7 @@ async def register(
 @router.post("/api/v1/auth/login", response_model=TokenResponse)
 async def login(
     body: LoginRequest,
-    session: AsyncSession = Depends(get_db),
+    session: AsyncSession = Depends(get_db_hub_scoped),
     settings: Settings = Depends(get_settings),
 ) -> TokenResponse:
     from ai_hub_core.rate_limit import check_rate_limit
@@ -81,7 +81,7 @@ async def login(
 @router.post("/api/v1/auth/refresh", response_model=TokenResponse)
 async def refresh(
     body: RefreshRequest,
-    session: AsyncSession = Depends(get_db),
+    session: AsyncSession = Depends(get_db_hub_scoped),
     settings: Settings = Depends(get_settings),
 ) -> TokenResponse:
     """Exchange a refresh JWT for a new access + refresh pair (rotation + revoke old jti)."""

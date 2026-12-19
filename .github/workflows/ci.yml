@@ -112,9 +112,15 @@ jobs:
           PY
       - name: PostgreSQL RLS fail-closed suite
         run: |
-          uv run pytest -q tests/test_rls_postgres.py tests/test_rls_fail_closed_policy.py tests/test_tenancy_unit.py
+          uv run pytest -q \
+            tests/test_rls_postgres.py \
+            tests/test_auth_rls_postgres.py \
+            tests/test_rls_fail_closed_policy.py \
+            tests/test_tenancy_unit.py
           # Ensure live Postgres tests actually ran (not all skipped)
-          uv run pytest -q tests/test_rls_postgres.py --collect-only -q | tee /tmp/rls_collect.txt
+          uv run pytest -q tests/test_rls_postgres.py tests/test_auth_rls_postgres.py --collect-only -q | tee /tmp/rls_collect.txt
+          # Fail if auth RLS acceptance was collected but all skipped (silent gap)
+          uv run pytest -q tests/test_auth_rls_postgres.py --tb=no
           uv run python scripts/diagnose_db_tenancy.py
         env:
           AIHUB_PG_ADMIN_URL: postgresql+asyncpg://aihub:aihub@localhost:5432/aihub

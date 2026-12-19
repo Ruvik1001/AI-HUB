@@ -20,6 +20,7 @@ Code reference: `ai_hub_core.tenancy.SCOPE_GLOSSARY`.
 3. `AuthContext.hub_id` and RLS GUC are set from **settings**, never from request body.
 4. Role comes from the **database user row**, not JWT custom claims.
 5. Reject top-level body fields `hub_id` / `tenant_id` / `org_id` on sensitive writes (`reject_client_tenancy_fields`).
+6. Unauthenticated auth routes (`register` / `login` / `refresh`) use `get_db_hub_scoped` so `app.hub_id` is set before reading/writing `users` under fail-closed RLS (G-P0-01).
 
 ## PostgreSQL RLS
 
@@ -71,6 +72,7 @@ Output is JSON without passwords. Exit `2` on errors.
 |-------|-------------------------|
 | `tests/test_rls_fail_closed_policy.py`, `test_tenancy_unit.py` | Static / unit only |
 | `tests/test_rls_postgres.py` (`pytest -m postgres`) on real Postgres | **Yes** — required in CI |
+| `tests/test_auth_rls_postgres.py` register/login/refresh as `aihub_app` | **Yes** — required in CI (G-P0-01) |
 | SQLite unit tests | **No** |
 
 ## Rollout existing installs

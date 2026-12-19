@@ -8,7 +8,7 @@ SHA: AI-HUB `37fd50f`, AI-HUB-IDE `d760f6f`. Классификация: **де�
 
 ### G-P0-01 Auth и fail-closed RLS
 
-Тип: дефект пути кода + нет live-доказательства. `login`/`register` читают `users` без `set_hub_rls`. Prod API использует `aihub_app`. Политика `0008` fail-closed. Docker на ПК аудита недоступен; CI RLS не вызывает `/api/v1/auth/login`. Риск: вход на prod не работает. Исправление: выставлять RLS на auth-транзакциях и добавить Postgres-тест. Совместимость: поля API не меняются.
+**Исправлено в Prompt 03a.** `register`/`login`/`refresh` используют `get_db_hub_scoped`. CI: `tests/test_auth_rls_postgres.py` на `aihub_app`. Статус: IMPLEMENTED — VERIFIED после зелёного CI SHA.
 
 ### G-P0-02 MCP / artifacts / coding / device gateway в процессе API
 

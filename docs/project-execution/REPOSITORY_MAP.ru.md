@@ -53,7 +53,7 @@ Lease, create-idempotency, DLQ, outbox, fencing, recovery — есть. Heartbea
 
 In-memory: `LINK_CODES`, device gateway, MCP pool, метрики.
 
-`login`/`register` читают `users` без `set_hub_rls`, prod API ходит как `aihub_app`, RLS fail-closed с `0008`. Живой login на Postgres в этом аудите не запускался.
+`login`/`register`/`refresh` используют `get_db_hub_scoped` (промпт 03a). Prod API — `aihub_app`. Доказательство: `tests/test_auth_rls_postgres.py` в CI.
 
 ## 5. Observability, backup, containers
 

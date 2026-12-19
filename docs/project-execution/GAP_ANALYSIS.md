@@ -12,14 +12,12 @@ Priority: P0 blocks safe use or commercial claim; P1 required for the master-con
 
 | Field | Value |
 |-------|--------|
-| Type | defect (code path) + missing evidence (no live Postgres login test in this audit) |
-| Component | `apps/api/src/ai_hub_api/routers/auth.py`; `packages/core/alembic/versions/0008_rls_fail_closed.py`; prod Compose `DATABASE_URL` as `aihub_app` |
-| Evidence | login/register query `users` via `get_db` without `set_hub_rls`. Policy requires `app.hub_id`. Seed path **does** set RLS. Local Docker engine was down; CI RLS job does not call `/api/v1/auth/login`. |
-| Risk | Prod login/register can return empty/fail after fail-closed RLS if the API uses `aihub_app`. |
-| Fix | Set hub RLS on unauthenticated auth transactions (settings hub id); add Postgres test that logs in as `aihub_app`. |
-| Depends | none |
-| Acceptance | `pytest` login/register/refresh on live Postgres with `aihub_app` PASS; sqlite tests remain. |
-| Compat | no API field change |
+| Type | defect (code path) + missing evidence → **fixed in Prompt 03a** |
+| Component | `apps/api/src/ai_hub_api/routers/auth.py`; `deps.get_db_hub_scoped`; `tests/test_auth_rls_postgres.py` |
+| Evidence (pre-fix) | login/register queried `users` via `get_db` without `set_hub_rls`. |
+| Fix | Unauthenticated auth routes use `get_db_hub_scoped`; CI runs register/login/refresh as `aihub_app`. |
+| Acceptance | `tests/test_auth_rls_postgres.py` PASS on CI Postgres; sqlite auth tests remain. |
+| Status | IMPLEMENTED — verify VERIFIED on green CI SHA for Prompt 03a |
 
 ### G-P0-02 MCP / artifacts / coding / device gateway share API process
 
