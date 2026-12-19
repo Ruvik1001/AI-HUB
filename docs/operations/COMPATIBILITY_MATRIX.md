@@ -1,6 +1,6 @@
 # Compatibility matrix
 
-Independent versions: Backend `0.3.0-pilot`, IDE `0.2.1-preview`, Extension `0.6.0`, Local Runtime `0.1.0`, bundle schema `1`. Code-OSS pin `1.151.0` is the host engine, not the IDE product version. Alembic head `0011_user_providers`. SoT: [contracts/HUB_IDE_CONTRACT.json](../contracts/HUB_IDE_CONTRACT.json).
+Independent versions: Backend `0.3.1-pilot`, IDE `0.2.2-preview`, Extension `0.6.0`, Local Runtime `0.1.0`, bundle schema `1`. Code-OSS pin `1.151.0` is the host engine, not the IDE product version. Alembic head `0011_user_providers`. SoT: [contracts/HUB_IDE_CONTRACT.json](../contracts/HUB_IDE_CONTRACT.json).
 
 | Hub release | Min Postgres | Redis | Alembic head (package) | API auto-migrate | Upgrade from (N=1) | Notes |
 |-------------|--------------|-------|--------------------------|------------------|--------------------|-------|

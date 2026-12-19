@@ -4,7 +4,7 @@
   "updated": "2026-12-19",
   "hub": {
     "productVersionAuthority": "VERSION",
-    "currentProductVersion": "0.3.0-pilot",
+    "currentProductVersion": "0.3.1-pilot",
     "apiPrefix": "/api/v1",
     "apiMajor": "v1",
     "supportedProductRange": {
@@ -20,7 +20,7 @@
   },
   "ide": {
     "productVersionAuthority": "IDE_VERSION",
-    "productVersion": "0.2.1-preview",
+    "productVersion": "0.2.2-preview",
     "extensionId": "ai-hub.ai-hub",
     "extensionVersion": "0.6.0",
     "previousSupportedExtension": "0.5.4",
@@ -47,8 +47,8 @@
     "alembicHead": "0011_user_providers"
   },
   "versions": {
-    "backend": "0.3.0-pilot",
-    "ide": "0.2.1-preview",
+    "backend": "0.3.1-pilot",
+    "ide": "0.2.2-preview",
     "extension": "0.6.0",
     "localRuntime": "0.1.0",
     "deploymentBundleSchema": "1",
@@ -60,8 +60,8 @@
     "pairs": [
       {
         "id": "current-current",
-        "hub": "0.3.0-pilot",
-        "ide": "0.2.1-preview",
+        "hub": "0.3.1-pilot",
+        "ide": "0.2.2-preview",
         "extension": "0.6.0",
         "localRuntime": "0.1.0",
         "host": "1.151.0",
@@ -70,7 +70,7 @@
       },
       {
         "id": "current-hub-previous-ide",
-        "hub": "0.3.0-pilot",
+        "hub": "0.3.1-pilot",
         "ide": "0.1.0-preview",
         "extension": "0.5.4",
         "localRuntime": "0.1.0",
@@ -81,7 +81,7 @@
       {
         "id": "new-ide-oldest-hub",
         "hub": "0.2.0",
-        "ide": "0.2.1-preview",
+        "ide": "0.2.2-preview",
         "extension": "0.6.0",
         "localRuntime": "0.1.0",
         "host": "1.151.0",

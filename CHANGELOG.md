@@ -13,7 +13,9 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/).
 - Durable task wait (`POST /api/v1/tasks/{id}/wait`) and SSE monitor (`GET /api/v1/tasks/{id}/events`)
 - Opt-in workstation computer-use MCP on loopback with grants, allowlist, confirm, and audit
 - Runtime images rebased to Debian Trixie / `python:3.12-slim-trixie`; Trivy CRITICAL remains fail-closed
-- Independent versions: Backend `0.3.0-pilot`, IDE `0.2.1-preview`, Extension `0.6.0`, Alembic `0011_user_providers`
+- Independent versions: Backend `0.3.1-pilot`, IDE `0.2.2-preview`, Extension `0.6.0`, Alembic `0011_user_providers`
+- Hub web login, chat, and navigation chrome redesigned
+- Worker heartbeat refreshes while the process is alive so `/readyz` stays healthy
 - Local Runtime load/chat accept catalog ids with slashes and map them to the adapter model or installed GGUF path
 
 ### Deployment kit

@@ -10,8 +10,8 @@ See [COMPATIBILITY_MATRIX.md](COMPATIBILITY_MATRIX.md) and [HUB_IDE_CONTRACT.jso
 
 | Component | Current |
 |-----------|---------|
-| Backend | `0.3.0-pilot` |
-| IDE | `0.2.1-preview` |
+| Backend | `0.3.1-pilot` |
+| IDE | `0.2.2-preview` |
 | Extension | `0.6.0` |
 | Local Runtime | `0.1.0` |
 | Deployment bundle schema | `1` |

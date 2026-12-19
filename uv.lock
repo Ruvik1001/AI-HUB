@@ -202,7 +202,7 @@ requires-dist = [
 
 [[package]]
 name = "ai-hub-factory"
-version = "0.3.0a0"
+version = "0.3.1a0"
 source = { virtual = "." }
 dependencies = [
     { name = "ai-hub-agents" },

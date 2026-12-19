@@ -8,19 +8,19 @@
 
 | Компонент | Authority | Текущая | Примечание |
 |-----------|-----------|---------|------------|
-| Backend / services | `VERSION` | `0.3.0-pilot` | Dedicated pilot, не production GA |
-| AI-HUB IDE | `IDE_VERSION` | `0.2.1-preview` | Независимо от Backend и от pin Code-OSS |
+| Backend / services | `VERSION` | `0.3.1-pilot` | Dedicated pilot, не production GA |
+| AI-HUB IDE | `IDE_VERSION` | `0.2.2-preview` | Независимо от Backend и от pin Code-OSS |
 | Extension `ai-hub.ai-hub` | `extensions/ai-hub/package.json` | `0.6.0` | Previous best-effort `0.5.4` |
 | Local Runtime | `RUNTIME_VERSION` | `0.1.0` | Loopback runtime API `1.0.0` |
 | Deployment bundle/config schema | `deploy/BUNDLE_SCHEMA` | `1` | Контракт Compose + scripts |
 | Code-OSS host pin | `UPSTREAM` | `1.151.0` | Pin движка, **не** версия продукта IDE |
-| Alembic head | `packages/core/alembic/versions` | `0010_job_envelope` | Проверяет `scripts/check_release_matrix.py` |
+| Alembic head | `packages/core/alembic/versions` | `0011_user_providers` | Проверяет `scripts/check_release_matrix.py` |
 
 ## Стек платформы
 
 | Релиз Hub | Min Postgres | Redis | Alembic | API auto-migrate | Примечания |
 |-------------|--------------|-------|---------|------------------|------------|
-| `0.3.0-pilot` / `main` RC | 16 (+ образ pgvector при использовании) | 7.x | `0011_user_providers` | **prod: off** (`AIHUB_AUTO_MIGRATE=0`) | Single-hub или выделенная БД на hub |
+| `0.3.1-pilot` / `main` RC | 16 (+ образ pgvector при использовании) | 7.x | `0011_user_providers` | **prod: off** (`AIHUB_AUTO_MIGRATE=0`) | Single-hub или выделенная БД на hub |
 
 ## Образы процессов
 
@@ -49,8 +49,8 @@ Staging и production **должны** запускать идентичные d
 
 | Пара | Hub | Extension | Host | Evidence |
 |------|-----|-----------|------|----------|
-| current ↔ current | `0.3.0-pilot` | `0.6.0` | Code-OSS `1.151.0` | contract unit + package pins |
-| current Hub ↔ previous IDE | `0.3.0-pilot` | `0.5.4` | `>=1.90.0` | matrix policy (best-effort) |
+| current ↔ current | `0.3.1-pilot` | `0.6.0` | Code-OSS `1.151.0` | contract unit + package pins |
+| current Hub ↔ previous IDE | `0.3.1-pilot` | `0.5.4` | `>=1.90.0` | matrix policy (best-effort) |
 | new IDE ↔ oldest Hub | `0.2.0` | `0.6.0` | `1.151.0` | matrix policy при `/api/v1` |
 
 Live E2E девяти сценариев: [E2E_HUB_IDE_21.md](E2E_HUB_IDE_21.md) — **mocked ≠ live**.
@@ -61,7 +61,7 @@ Live E2E девяти сценариев: [E2E_HUB_IDE_21.md](E2E_HUB_IDE_21.md)
 |-------------|--------------|--------------|------|--------------|-------------------|
 | post-Prompt-17 pin | `1.151.0` | `b0a88f1ae0e77a6c2f8c67a67ff4f514ab307a97` | 24.22.3 | 43.8.13 | только overlay-package; desktop installers **empty** (Prompt 18) |
 
-IDE обновляется **независимо** от Platform. Поддерживаемая пара для этого RC: Platform `0.3.0-pilot` + extension `0.6.0` + host `1.151.0`.
+IDE обновляется **независимо** от Platform. Поддерживаемая пара для этого RC: Platform `0.3.1-pilot` + extension `0.6.0` + host `1.151.0`.
 
 ## Gallery / updates
 
