@@ -415,7 +415,7 @@ jobs:
       - name: Trivy fs scan (report-only CLI)
         run: |
           set +e
-          curl -sSfL "https://github.com/aquasecurity/trivy/releases/download/v0.67.2/trivy_0.67.2_Linux-64bit.tar.gz" \
+          curl -sSfL "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz" \
             | tar -xz -C /tmp trivy
           if [ ! -x /tmp/trivy ]; then
             echo "trivy binary missing — GATE UNVERIFIED (not PASS)"

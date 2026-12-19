@@ -247,7 +247,7 @@ jobs:
           docker run --rm --entrypoint id aihub-migrate:rc | grep 10001
       - name: Trivy image scan (fail on CRITICAL)
         run: |
-          curl -sSfL "https://github.com/aquasecurity/trivy/releases/download/v0.67.2/trivy_0.67.2_Linux-64bit.tar.gz" | tar -xz -C /tmp trivy
+          curl -sSfL "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz" | tar -xz -C /tmp trivy
           /tmp/trivy image --severity CRITICAL --exit-code 1 aihub-api:rc
           /tmp/trivy image --severity CRITICAL --exit-code 1 aihub-worker:rc
       - name: SBOM (Syft CycloneDX)
