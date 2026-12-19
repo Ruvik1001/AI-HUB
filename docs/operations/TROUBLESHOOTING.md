@@ -10,6 +10,7 @@
 | Install hangs on readiness | worker depends_on API started, not healthy | Use current prod Compose. Old files waited for API healthy and deadlocked |
 | Migrate failed | migrate logs, alembic head | Fix forward; do not `DROP DATABASE` |
 | Login 401 | seed user, JWT secret mismatch | Recreate only on disposable instances |
+| API startup RLS error on `users` | `hub.yaml` `hub_id` vs `HUB_ID` | Make them identical; seed sets RLS from `HUB_ID` |
 | Image pull 401 | GHCR login / digest | Pin digest; do not fall back to Docker Hub unqualified tags |
 | API image fails building `av` | PyAV version in `uv.lock` | Keep a wheel-bearing pin (`14.2.0`). Source-only `14.4.0` needs FFmpeg 7 |
 | Disk full | `df -h`, volume size | Expand disk; prune unused images, not named volumes |

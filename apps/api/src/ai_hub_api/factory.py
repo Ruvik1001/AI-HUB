@@ -69,6 +69,11 @@ async def lifespan(app: FastAPI):
         )
     # Seed users from hub.yaml (owner + optional teammates)
     hub = settings.load_hub_config()
+    if hub.hub_id != settings.hub_id:
+        raise RuntimeError(
+            f"hub.yaml hub_id {hub.hub_id!r} != HUB_ID {settings.hub_id!r}; "
+            "set instances/<id>/hub.yaml hub_id to the Compose HUB_ID"
+        )
     from ai_hub_core.db import _session_factory
 
     assert _session_factory
@@ -100,7 +105,7 @@ async def lifespan(app: FastAPI):
                 role = Role.MEMBER
             session.add(
                 User(
-                    hub_id=hub.hub_id,
+                    hub_id=settings.hub_id,
                     email=seed.email,
                     password_hash=hash_password(pwd),
                     display_name=seed.display_name or seed.email.split("@")[0],

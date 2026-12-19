@@ -27,7 +27,6 @@ if [[ ! -d "$INST_DIR" ]]; then
   echo "Missing instance dir: $INST_DIR (copy from instances/_template)"
   exit 1
 fi
-
 if [[ -n "$RESTORE" ]]; then
   echo "Restoring instance archive from $RESTORE"
   mkdir -p "$INST_DIR/data"
@@ -49,6 +48,14 @@ if [[ "$DRY_RUN" == "1" ]]; then
   echo "Would use compose profile=$PROFILE and wait for readiness."
   echo "No containers, volumes, or secrets files are changed."
   exit 0
+fi
+
+if [[ -f "$INST_DIR/hub.yaml" ]]; then
+  YAML_HUB_ID="$(grep -E '^hub_id:' "$INST_DIR/hub.yaml" | head -1 | awk '{print $2}')"
+  if [[ "$YAML_HUB_ID" != "$INSTANCE" ]]; then
+    echo "hub.yaml hub_id '$YAML_HUB_ID' must equal instance '$INSTANCE'"
+    exit 1
+  fi
 fi
 
 if [[ "$PROFILE" == "dev" ]]; then

@@ -29,6 +29,23 @@ trap cleanup EXIT
 
 mkdir -p "$ROOT/instances/$INSTANCE"
 cp "$ROOT/instances/_template/hub.yaml" "$ROOT/instances/$INSTANCE/hub.yaml"
+"$PYTHON_BIN" - "$ROOT/instances/$INSTANCE/hub.yaml" "$INSTANCE" <<'PY'
+from pathlib import Path
+import sys
+path = Path(sys.argv[1])
+hub_id = sys.argv[2]
+lines = []
+replaced = False
+for line in path.read_text(encoding="utf-8").splitlines():
+    if line.startswith("hub_id:"):
+        lines.append(f"hub_id: {hub_id}")
+        replaced = True
+    else:
+        lines.append(line)
+if not replaced:
+    lines.insert(0, f"hub_id: {hub_id}")
+path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+PY
 "$PYTHON_BIN" "$ROOT/deploy/scripts/generate_secrets.py" --instance "$INSTANCE" --root "$ROOT"
 
 export HUB_INSTANCE="$INSTANCE"

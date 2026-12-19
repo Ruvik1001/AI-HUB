@@ -61,6 +61,16 @@ def test_readyz_smoke_retries_until_json_ok():
     assert 'curl -fsS "http://127.0.0.1:${API_PORT}/readyz"' in src
 
 
+def test_seed_requires_matching_hub_id():
+    src = (ROOT / "apps/api/src/ai_hub_api/factory.py").read_text(encoding="utf-8")
+    assert "hub.hub_id != settings.hub_id" in src
+    assert "hub_id=settings.hub_id" in src
+    smoke = (ROOT / "deploy/scripts/readyz_startup_smoke.sh").read_text(encoding="utf-8")
+    assert 'hub_id: {hub_id}' in smoke
+    install = (ROOT / "deploy/scripts/install.sh").read_text(encoding="utf-8")
+    assert "must equal instance" in install
+
+
 def test_install_prod_waits_readyz():
     src = (ROOT / "deploy/scripts/install.sh").read_text(encoding="utf-8")
     assert "/readyz" in src

@@ -32,6 +32,7 @@ Production-образ API по умолчанию включает voice extra (
 ```bash
 ./deploy/scripts/preflight.sh --instance myhub --dry-run
 ./deploy/scripts/plan.sh --instance myhub --dry-run
+# в instances/myhub/hub.yaml задайте hub_id = myhub до install
 python deploy/scripts/generate_secrets.py --instance myhub
 ./deploy/scripts/install.sh --instance myhub --dry-run
 ./deploy/scripts/install.sh --instance myhub

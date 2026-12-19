@@ -12,6 +12,7 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/).
 - Install/update wait for `/readyz`; preflight, plan, rollback, diagnostics, and disposable readiness smoke scripts added
 - Pin PyAV to `14.2.0` so the API voice extra installs from manylinux wheels; `14.4.0` currently has sdist only and broke the production image build
 - Disposable `/readyz` smoke retries while the endpoint is still 503 instead of parsing an empty curl body as JSON
+- API seed fails closed when `hub.yaml` `hub_id` does not match `HUB_ID`, so RLS cannot reject the owner insert with a mismatched tenant
 
 ### Release engineering
 

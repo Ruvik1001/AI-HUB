@@ -28,6 +28,7 @@ Revisit when multi-cluster ops ownership or independent autoscaling SLOs require
 ```bash
 # 1. Clone repo (or unpack release artifacts with the same commit)
 cp -r instances/_template instances/myhub
+# edit instances/myhub/hub.yaml so hub_id matches myhub / HUB_ID
 cp instances/myhub/secrets.env.example instances/myhub/secrets.env
 # edit secrets.env — set POSTGRES_PASSWORD, JWT_SECRET, provider keys
 cp deploy/.env.example deploy/.env

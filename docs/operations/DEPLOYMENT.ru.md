@@ -25,6 +25,7 @@
 ```bash
 # 1. Клон репозитория (или распаковка артефактов релиза с тем же commit)
 cp -r instances/_template instances/myhub
+# в instances/myhub/hub.yaml hub_id должен совпадать с myhub / HUB_ID
 cp instances/myhub/secrets.env.example instances/myhub/secrets.env
 # отредактировать secrets.env — задать POSTGRES_PASSWORD, JWT_SECRET, ключи провайдеров
 cp deploy/.env.example deploy/.env

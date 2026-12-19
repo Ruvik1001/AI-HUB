@@ -32,6 +32,7 @@ Network: API and web may be published; database and Redis stay on the internal C
 ```bash
 ./deploy/scripts/preflight.sh --instance myhub --dry-run
 ./deploy/scripts/plan.sh --instance myhub --dry-run
+# set instances/myhub/hub.yaml hub_id to myhub before install
 python deploy/scripts/generate_secrets.py --instance myhub
 ./deploy/scripts/install.sh --instance myhub --dry-run
 ./deploy/scripts/install.sh --instance myhub
