@@ -17,6 +17,7 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/).
 - Hub web login, chat, and navigation chrome redesigned
 - Worker heartbeat refreshes while the process is alive so `/readyz` stays healthy
 - Local Runtime load/chat accept catalog ids with slashes and map them to the adapter model or installed GGUF path
+- Preview GitHub Release attaches source archives and docker image tarballs in addition to GHCR digests
 
 ### Deployment kit
 

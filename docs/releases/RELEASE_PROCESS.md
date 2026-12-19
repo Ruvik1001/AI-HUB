@@ -22,10 +22,11 @@ See [COMPATIBILITY_MATRIX.md](COMPATIBILITY_MATRIX.md) and [HUB_IDE_CONTRACT.jso
 
 | Artifact | Registry / location | Notes |
 |----------|---------------------|-------|
-| `aihub-api`, `aihub-worker`, `aihub-migrate`, `aihub-mcp-gateway` | GHCR | Immutable tags `VERSION` and `sha-<commit>`; deploy by digest |
+| `aihub-api`, `aihub-worker`, `aihub-migrate`, `aihub-mcp-gateway` | GHCR and GitHub Release image tarballs | Immutable tags `VERSION` and `sha-<commit>`; deploy by digest. Release also attaches `aihub-*-image.tar.gz` |
+| Source archives | GitHub Release assets | `aihub-source.tar.gz` and `aihub-source.zip` of the tagged tree |
 | SBOM, checksums, release manifest | GitHub Release assets | Re-downloaded and re-checked |
 | Internal Python/uv packages | **not published** | Monorepo internals stay unpublished |
-| VSIX / IDE overlay | AI-HUB-IDE GitHub Release | Preview / unsigned unless signing secrets exist |
+| VSIX / IDE overlay / desktop installers / IDE source | AI-HUB-IDE GitHub Release | Preview includes `aihub-ide-setup.exe`, `aihub-ide-setup.deb`, and `aihub-ide-source.*`; unsigned unless signing secrets exist |
 | Desktop installers | Not claimed | `desktop_installers.claimed` is empty |
 
 ## Gates

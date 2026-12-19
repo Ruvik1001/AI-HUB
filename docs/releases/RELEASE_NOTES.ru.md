@@ -20,6 +20,7 @@
 - Чат может направить ход на `user_provider_id` или сопряжённый `local_device_id`
 - Wait (`POST /api/v1/tasks/{id}/wait`) и SSE monitor (`GET /api/v1/tasks/{id}/events`)
 - Runtime images остаются на Debian Trixie / `python:3.12-slim-trixie`; Trivy CRITICAL по-прежнему fail-closed
+- Preview GitHub Release включает архивы исходников и image tarball `docker save`; digest GHCR остаются в `release-manifest.json`
 - Production остаётся `HUB_MODE=dedicated`, `AIHUB_AUTO_MIGRATE=0`
 
 ## Не заявлено
@@ -30,6 +31,6 @@
 - Публикация в Open VSX
 - Dedicated server deploy (закрыт до ротации доступа и non-root SSH)
 
-Предыдущий тег `v0.3.0-pilot` остаётся опубликованным и не перезаписывается.
+Предыдущие теги `v0.3.0-pilot` и `v0.3.1-pilot` остаются опубликованными и не перезаписываются.
 
 English: [RELEASE_NOTES.md](RELEASE_NOTES.md).

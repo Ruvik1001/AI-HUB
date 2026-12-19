@@ -22,10 +22,11 @@
 
 | Артефакт | Куда | Примечание |
 |----------|------|------------|
-| `aihub-api`, `aihub-worker`, `aihub-migrate`, `aihub-mcp-gateway` | GHCR | Неизменяемые теги `VERSION` и `sha-<commit>`; деплой по digest |
+| `aihub-api`, `aihub-worker`, `aihub-migrate`, `aihub-mcp-gateway` | GHCR и image tarball в GitHub Release | Неизменяемые теги `VERSION` и `sha-<commit>`; деплой по digest. Релиз также кладёт `aihub-*-image.tar.gz` |
+| Архивы исходников | Assets GitHub Release | `aihub-source.tar.gz` и `aihub-source.zip` дерева tag |
 | SBOM, checksums, release manifest | Assets GitHub Release | Повторно скачиваются и проверяются |
 | Внутренние Python/uv packages | **не публикуются** | Внутренности monorepo остаются неопубликованными |
-| VSIX / IDE overlay | GitHub Release AI-HUB-IDE | Preview / unsigned, пока нет signing secrets |
+| VSIX / IDE overlay / desktop installers / исходники IDE | GitHub Release AI-HUB-IDE | Preview включает `aihub-ide-setup.exe`, `aihub-ide-setup.deb` и `aihub-ide-source.*`; unsigned, пока нет signing secrets |
 | Desktop installers | Не заявлены | `desktop_installers.claimed` пуст |
 
 ## Gates

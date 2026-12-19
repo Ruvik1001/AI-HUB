@@ -221,6 +221,7 @@ jobs:
           docker tag "${{ steps.names.outputs.api }}:${{ needs.preflight.outputs.version }}" aihub-api:rc
           docker tag "${{ steps.names.outputs.worker }}:${{ needs.preflight.outputs.version }}" aihub-worker:rc
           docker tag "${{ steps.names.outputs.migrate }}:${{ needs.preflight.outputs.version }}" aihub-migrate:rc
+          docker tag "${{ steps.names.outputs.gateway }}:${{ needs.preflight.outputs.version }}" aihub-mcp-gateway:rc
       - name: Non-root smoke
         if: needs.preflight.outputs.publish != 'true'
         run: |
@@ -242,6 +243,7 @@ jobs:
           docker tag "$API" aihub-api:rc
           docker tag "$WORKER" aihub-worker:rc
           docker tag "$MIGRATE" aihub-migrate:rc
+          docker tag "$GATEWAY" aihub-mcp-gateway:rc
           docker run --rm --entrypoint id aihub-api:rc | grep -E 'uid=10001'
           docker run --rm --entrypoint id aihub-worker:rc | grep 10001
           docker run --rm --entrypoint id aihub-migrate:rc | grep 10001
@@ -265,17 +267,42 @@ jobs:
           else
             echo "ok=true" >> "$GITHUB_OUTPUT"
           fi
+      - name: Pack source archives and image tarballs
+        run: |
+          VER="${{ needs.preflight.outputs.version }}"
+          git archive --format=tar.gz --prefix="ai-hub-${VER}/" -o aihub-source.tar.gz HEAD
+          git archive --format=zip --prefix="ai-hub-${VER}/" -o aihub-source.zip HEAD
+          docker save aihub-api:rc | gzip -n > aihub-api-image.tar.gz
+          docker save aihub-worker:rc | gzip -n > aihub-worker-image.tar.gz
+          docker save aihub-migrate:rc | gzip -n > aihub-migrate-image.tar.gz
+          docker save aihub-mcp-gateway:rc | gzip -n > aihub-mcp-gateway-image.tar.gz
+          test -s aihub-source.tar.gz
+          test -s aihub-source.zip
+          test -s aihub-api-image.tar.gz
+          test -s aihub-worker-image.tar.gz
+          test -s aihub-migrate-image.tar.gz
+          test -s aihub-mcp-gateway-image.tar.gz
       - name: Checksums and manifest
         run: |
           python3 - <<'PY'
           import hashlib, json, os
           from pathlib import Path
-          files = ["sbom-api.cdx.json"]
+          files = [
+              "sbom-api.cdx.json",
+              "aihub-source.tar.gz",
+              "aihub-source.zip",
+              "aihub-api-image.tar.gz",
+              "aihub-worker-image.tar.gz",
+              "aihub-migrate-image.tar.gz",
+              "aihub-mcp-gateway-image.tar.gz",
+          ]
           rows = []
           for name in files:
-              data = Path(name).read_bytes()
-              digest = hashlib.sha256(data).hexdigest()
-              rows.append(f"{digest}  {name}")
+              hasher = hashlib.sha256()
+              with Path(name).open("rb") as fh:
+                  for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                      hasher.update(chunk)
+              rows.append(f"{hasher.hexdigest()}  {name}")
           Path("SHA256SUMS.txt").write_text("\n".join(rows) + "\n", encoding="utf-8")
           manifest = {
               "backend": os.environ.get("DEPLOYMENT_VERSION") or open("VERSION", encoding="utf-8").read().strip(),
@@ -306,6 +333,12 @@ jobs:
             sbom-api.cdx.json
             SHA256SUMS.txt
             release-manifest.json
+            aihub-source.tar.gz
+            aihub-source.zip
+            aihub-api-image.tar.gz
+            aihub-worker-image.tar.gz
+            aihub-migrate-image.tar.gz
+            aihub-mcp-gateway-image.tar.gz
       - name: Block publish if SBOM UNVERIFIED
         if: needs.preflight.outputs.publish == 'true'
         run: |
@@ -365,7 +398,13 @@ jobs:
             --prerelease \
             SHA256SUMS.txt \
             release-manifest.json \
-            sbom-api.cdx.json
+            sbom-api.cdx.json \
+            aihub-source.tar.gz \
+            aihub-source.zip \
+            aihub-api-image.tar.gz \
+            aihub-worker-image.tar.gz \
+            aihub-migrate-image.tar.gz \
+            aihub-mcp-gateway-image.tar.gz
       - name: Re-download release assets and verify checksums
         if: needs.preflight.outputs.publish == 'true'
         env:
@@ -375,3 +414,9 @@ jobs:
           mkdir -p /tmp/release-redownload
           gh release download "$TAG" --repo "${GITHUB_REPOSITORY}" --dir /tmp/release-redownload
           (cd /tmp/release-redownload && sha256sum -c SHA256SUMS.txt)
+          test -f /tmp/release-redownload/aihub-source.tar.gz
+          test -f /tmp/release-redownload/aihub-source.zip
+          test -f /tmp/release-redownload/aihub-api-image.tar.gz
+          test -f /tmp/release-redownload/aihub-worker-image.tar.gz
+          test -f /tmp/release-redownload/aihub-migrate-image.tar.gz
+          test -f /tmp/release-redownload/aihub-mcp-gateway-image.tar.gz

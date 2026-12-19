@@ -20,6 +20,7 @@ This is a **preview / dedicated pilot** release candidate, not production GA and
 - Chat can route a turn to `user_provider_id` or a paired `local_device_id`
 - Durable task wait (`POST /api/v1/tasks/{id}/wait`) and SSE monitor (`GET /api/v1/tasks/{id}/events`)
 - Runtime images remain on Debian Trixie / `python:3.12-slim-trixie`; Trivy CRITICAL remains fail-closed
+- Preview GitHub Release includes source archives and `docker save` image tarballs; GHCR digests stay in `release-manifest.json`
 - Production remains `HUB_MODE=dedicated`, `AIHUB_AUTO_MIGRATE=0`
 
 ## Not claimed
@@ -30,6 +31,6 @@ This is a **preview / dedicated pilot** release candidate, not production GA and
 - Open VSX gallery publish
 - Dedicated server deploy (blocked until access rotation and non-root SSH)
 
-The previous tag `v0.3.0-pilot` stays published and must not be overwritten.
+The previous tags `v0.3.0-pilot` and `v0.3.1-pilot` stay published and must not be overwritten.
 
 Russian: [RELEASE_NOTES.ru.md](RELEASE_NOTES.ru.md).
