@@ -161,7 +161,6 @@ jobs:
           push: ${{ needs.preflight.outputs.publish == 'true' }}
           load: ${{ needs.preflight.outputs.publish != 'true' }}
           tags: |
-            aihub-api:rc
             ${{ steps.names.outputs.api }}:${{ needs.preflight.outputs.version }}
             ${{ steps.names.outputs.api }}:sha-${{ needs.preflight.outputs.sha }}
           provenance: true
@@ -178,7 +177,6 @@ jobs:
           push: ${{ needs.preflight.outputs.publish == 'true' }}
           load: ${{ needs.preflight.outputs.publish != 'true' }}
           tags: |
-            aihub-worker:rc
             ${{ steps.names.outputs.worker }}:${{ needs.preflight.outputs.version }}
             ${{ steps.names.outputs.worker }}:sha-${{ needs.preflight.outputs.sha }}
           provenance: true
@@ -195,7 +193,6 @@ jobs:
           push: ${{ needs.preflight.outputs.publish == 'true' }}
           load: ${{ needs.preflight.outputs.publish != 'true' }}
           tags: |
-            aihub-migrate:rc
             ${{ steps.names.outputs.migrate }}:${{ needs.preflight.outputs.version }}
             ${{ steps.names.outputs.migrate }}:sha-${{ needs.preflight.outputs.sha }}
           provenance: true
@@ -212,13 +209,18 @@ jobs:
           push: ${{ needs.preflight.outputs.publish == 'true' }}
           load: ${{ needs.preflight.outputs.publish != 'true' }}
           tags: |
-            aihub-mcp-gateway:rc
             ${{ steps.names.outputs.gateway }}:${{ needs.preflight.outputs.version }}
             ${{ steps.names.outputs.gateway }}:sha-${{ needs.preflight.outputs.sha }}
           provenance: true
           sbom: true
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Tag local scan aliases
+        if: needs.preflight.outputs.publish != 'true'
+        run: |
+          docker tag "${{ steps.names.outputs.api }}:${{ needs.preflight.outputs.version }}" aihub-api:rc
+          docker tag "${{ steps.names.outputs.worker }}:${{ needs.preflight.outputs.version }}" aihub-worker:rc
+          docker tag "${{ steps.names.outputs.migrate }}:${{ needs.preflight.outputs.version }}" aihub-migrate:rc
       - name: Non-root smoke
         if: needs.preflight.outputs.publish != 'true'
         run: |

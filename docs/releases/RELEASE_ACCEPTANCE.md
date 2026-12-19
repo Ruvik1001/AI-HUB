@@ -8,9 +8,9 @@ Date (UTC): 2026-12-19
 |------|-------|
 | Independent versions + contract matrix | IMPLEMENTED; local `check_release_matrix.py` required in CI |
 | Alembic head | `0010_job_envelope` (from versions tree) |
-| Hub release workflow GHCR push + digest pull-back | IMPLEMENTED; live GHCR publish **NOT RUN** in this iteration |
+| Hub release workflow GHCR push + digest pull-back | First publish run [50472459236](https://github.com/Ruvik1001/AI-HUB/actions/runs/50472459236) **failed**: buildx tried to push unqualified `aihub-api:rc` to Docker Hub. Fix: publish only `ghcr.io/...` tags. Retry after this fix. |
 | Overwrite / `--clobber` / tag move | Refused by workflow |
-| GitHub Releases | **none published** (`gh release list` empty) |
+| GitHub Releases | Hub preview **not published** (failed GHCR tag scope). IDE preview: https://github.com/Ruvik1001/AI-HUB-IDE/releases/tag/ide-v0.1.0-preview%2Boss.1.151.0 |
 | Signing | **unsigned**; secrets count 0; environments count 0 |
 | Stable | **refused** |
 | Open VSX | **not published** (no confirmed publisher authorization) |

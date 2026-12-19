@@ -8,9 +8,9 @@
 |------|-----------|
 | Независимые версии + матрица контракта | IMPLEMENTED; локальный `check_release_matrix.py` обязателен в CI |
 | Alembic head | `0010_job_envelope` (из дерева versions) |
-| Hub release workflow: GHCR push + pull-back по digest | IMPLEMENTED; живой GHCR publish в этой итерации **NOT RUN** |
+| Hub release workflow: GHCR push + pull-back по digest | Первый publish run [50472459236](https://github.com/Ruvik1001/AI-HUB/actions/runs/50472459236) **failed**: buildx пытался запушить неквалифицированный `aihub-api:rc` в Docker Hub. Исправление: публиковать только теги `ghcr.io/...`. Повтор после фикса. |
 | Overwrite / `--clobber` / перемещение tag | Workflow отказывает |
-| GitHub Releases | **не опубликованы** (`gh release list` пуст) |
+| GitHub Releases | Hub preview **не опубликован** (ошибка scope тега GHCR). IDE preview: https://github.com/Ruvik1001/AI-HUB-IDE/releases/tag/ide-v0.1.0-preview%2Boss.1.151.0 |
 | Подпись | **unsigned**; secrets = 0; environments = 0 |
 | Stable | **отказ** |
 | Open VSX | **не опубликован** (нет подтверждённой publisher authorization) |
