@@ -9,7 +9,7 @@ Authoritative for this release candidate. Ops copy also at [operations/COMPATIBI
 | Component | Authority | Current | Notes |
 |-----------|-----------|---------|-------|
 | Backend / services | `VERSION` | `0.3.0-pilot` | Dedicated pilot, not production GA |
-| AI-HUB IDE | `IDE_VERSION` | `0.2.0-preview` | Independent of Backend and of the Code-OSS pin |
+| AI-HUB IDE | `IDE_VERSION` | `0.2.1-preview` | Independent of Backend and of the Code-OSS pin |
 | Extension `ai-hub.ai-hub` | `extensions/ai-hub/package.json` | `0.6.0` | Previous best-effort `0.5.4` |
 | Local Runtime | `RUNTIME_VERSION` | `0.1.0` | Loopback runtime API `1.0.0` |
 | Deployment bundle/config schema | `deploy/BUNDLE_SCHEMA` | `1` | Compose + scripts contract |

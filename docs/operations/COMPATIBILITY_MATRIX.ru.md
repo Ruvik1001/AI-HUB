@@ -1,6 +1,6 @@
 # Матрица совместимости
 
-Независимые версии: Backend `0.3.0-pilot`, IDE `0.2.0-preview`, Extension `0.6.0`, Local Runtime `0.1.0`, схема bundle `1`. Pin Code-OSS `1.151.0` — движок хоста, не версия продукта IDE. Alembic head `0011_user_providers`. SoT: [contracts/HUB_IDE_CONTRACT.json](../contracts/HUB_IDE_CONTRACT.json).
+Независимые версии: Backend `0.3.0-pilot`, IDE `0.2.1-preview`, Extension `0.6.0`, Local Runtime `0.1.0`, схема bundle `1`. Pin Code-OSS `1.151.0` — движок хоста, не версия продукта IDE. Alembic head `0011_user_providers`. SoT: [contracts/HUB_IDE_CONTRACT.json](../contracts/HUB_IDE_CONTRACT.json).
 
 | Релиз hub | Мин. Postgres | Redis | Alembic head (пакет) | Автомиграция API | Примечания |
 |-------------|--------------|-------|--------------------------|------------------|-------|

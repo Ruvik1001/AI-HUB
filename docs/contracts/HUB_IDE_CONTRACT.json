@@ -20,7 +20,7 @@
   },
   "ide": {
     "productVersionAuthority": "IDE_VERSION",
-    "productVersion": "0.2.0-preview",
+    "productVersion": "0.2.1-preview",
     "extensionId": "ai-hub.ai-hub",
     "extensionVersion": "0.6.0",
     "previousSupportedExtension": "0.5.4",
@@ -48,7 +48,7 @@
   },
   "versions": {
     "backend": "0.3.0-pilot",
-    "ide": "0.2.0-preview",
+    "ide": "0.2.1-preview",
     "extension": "0.6.0",
     "localRuntime": "0.1.0",
     "deploymentBundleSchema": "1",
@@ -61,7 +61,7 @@
       {
         "id": "current-current",
         "hub": "0.3.0-pilot",
-        "ide": "0.2.0-preview",
+        "ide": "0.2.1-preview",
         "extension": "0.6.0",
         "localRuntime": "0.1.0",
         "host": "1.151.0",
@@ -81,7 +81,7 @@
       {
         "id": "new-ide-oldest-hub",
         "hub": "0.2.0",
-        "ide": "0.2.0-preview",
+        "ide": "0.2.1-preview",
         "extension": "0.6.0",
         "localRuntime": "0.1.0",
         "host": "1.151.0",

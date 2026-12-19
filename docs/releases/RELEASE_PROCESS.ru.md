@@ -11,7 +11,7 @@
 | Компонент | Текущая |
 |-----------|---------|
 | Backend | `0.3.0-pilot` |
-| IDE | `0.2.0-preview` |
+| IDE | `0.2.1-preview` |
 | Extension | `0.6.0` |
 | Local Runtime | `0.1.0` |
 | Схема deployment bundle | `1` |

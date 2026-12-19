@@ -9,7 +9,7 @@
 | Компонент | Authority | Текущая | Примечание |
 |-----------|-----------|---------|------------|
 | Backend / services | `VERSION` | `0.3.0-pilot` | Dedicated pilot, не production GA |
-| AI-HUB IDE | `IDE_VERSION` | `0.2.0-preview` | Независимо от Backend и от pin Code-OSS |
+| AI-HUB IDE | `IDE_VERSION` | `0.2.1-preview` | Независимо от Backend и от pin Code-OSS |
 | Extension `ai-hub.ai-hub` | `extensions/ai-hub/package.json` | `0.6.0` | Previous best-effort `0.5.4` |
 | Local Runtime | `RUNTIME_VERSION` | `0.1.0` | Loopback runtime API `1.0.0` |
 | Deployment bundle/config schema | `deploy/BUNDLE_SCHEMA` | `1` | Контракт Compose + scripts |
