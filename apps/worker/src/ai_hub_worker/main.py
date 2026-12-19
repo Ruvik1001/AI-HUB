@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import os
 import time
 import uuid
@@ -18,6 +19,34 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from ai_hub_worker.roles import handler_allowed, resolve_role
+
+_HEARTBEAT_TASK: asyncio.Task[None] | None = None
+
+
+def _write_worker_heartbeat() -> None:
+    from ai_hub_core.observability.context import deployment_version
+    from ai_hub_core.redis_store import get_redis
+
+    r = get_redis()
+    if not r:
+        return
+    ver = deployment_version()
+    role = resolve_role()
+    r.setex("aihub:worker:heartbeat", 60, "1")
+    r.setex(
+        "aihub:worker:ready",
+        60,
+        f'{{"status":"ok","deployment_version":"{ver}","role":"{role}"}}',
+    )
+
+
+async def _heartbeat_loop() -> None:
+    while True:
+        try:
+            _write_worker_heartbeat()
+        except Exception:  # noqa: BLE001
+            pass
+        await asyncio.sleep(20)
 
 
 def _session_factory():
@@ -434,19 +463,13 @@ async def startup(ctx: dict[str, Any]) -> None:
         "reconciliation": True,
         **handler_meta,
     }
+    global _HEARTBEAT_TASK
     try:
-        from ai_hub_core.redis_store import get_redis
-
-        r = get_redis()
-        if r:
-            # Liveness: process heartbeat (not blocked by provider outages)
-            r.setex("aihub:worker:heartbeat", 60, "1")
-            # Readiness: worker accepts jobs (cleared on shutdown)
-            r.setex(
-                "aihub:worker:ready",
-                60,
-                f'{{"status":"ok","deployment_version":"{ver}","role":"{role}"}}',
-            )
+        # Liveness: process heartbeat (not blocked by provider outages)
+        # Readiness: worker accepts jobs (cleared on shutdown)
+        _write_worker_heartbeat()
+        if _HEARTBEAT_TASK is None or _HEARTBEAT_TASK.done():
+            _HEARTBEAT_TASK = asyncio.create_task(_heartbeat_loop())
     except Exception:  # noqa: BLE001
         pass
 
@@ -455,6 +478,10 @@ async def shutdown(ctx: dict[str, Any]) -> None:
     _ = ctx
     from ai_hub_worker.health_http import stop_health_http, update_health_state
 
+    global _HEARTBEAT_TASK
+    if _HEARTBEAT_TASK is not None:
+        _HEARTBEAT_TASK.cancel()
+        _HEARTBEAT_TASK = None
     update_health_state(ready=False)
     try:
         from ai_hub_core.redis_store import get_redis
