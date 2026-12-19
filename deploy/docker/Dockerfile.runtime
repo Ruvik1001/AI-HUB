@@ -9,7 +9,7 @@ FROM ${UV_IMAGE} AS uvbin
 
 FROM ${PYTHON_IMAGE} AS base
 COPY --from=uvbin /uv /usr/local/bin/uv
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
       curl ca-certificates tini \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 aihub \
@@ -35,11 +35,8 @@ USER aihub
 # ---------- API (voice extras optional via build-arg) ----------
 FROM base AS api
 USER root
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
       ffmpeg \
-      libavformat-dev libavcodec-dev libavdevice-dev libavutil-dev \
-      libavfilter-dev libswscale-dev libswresample-dev \
-      build-essential pkg-config \
     && rm -rf /var/lib/apt/lists/* \
     && chown -R aihub:aihub /app
 USER aihub
@@ -59,7 +56,7 @@ CMD ["uvicorn", "ai_hub_api.main:app", "--host", "0.0.0.0", "--port", "8000"]
 # ---------- Worker (role via AIHUB_WORKER_ROLE) ----------
 FROM base AS worker
 USER root
-RUN apt-get update && apt-get install -y --no-install-recommends curl \
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 USER aihub
 RUN uv sync --frozen --no-dev --package ai-hub-worker
@@ -71,7 +68,7 @@ CMD ["arq", "ai_hub_worker.main.WorkerSettings"]
 # ---------- Artifact worker (LibreOffice for visual QA) ----------
 FROM worker AS artifact
 USER root
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
       libreoffice-writer libreoffice-impress libreoffice-draw \
       fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/* \
@@ -93,7 +90,7 @@ CMD ["python", "-m", "ai_hub_bot.main"]
 # ---------- MCP Gateway (isolated STDIO/HTTP MCP failure domain) ----------
 FROM base AS mcp-gateway
 USER root
-RUN apt-get update && apt-get install -y --no-install-recommends curl \
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 USER aihub
 RUN uv sync --frozen --no-dev --package ai-hub-mcp-gateway
