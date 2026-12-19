@@ -17,7 +17,7 @@ Audited product HEADs before this documentation iteration:
 |-------|--------|------------|----------|--------------|-------|----------|
 | 00_MASTER_RULES | DONE | n/a (contract only) | n/a | n/a | n/a | none |
 | 01_AUDIT_BASELINE | DONE | `56cc29290baa49208ec3613b15c9ab6a443fd512` | https://github.com/Ruvik1001/AI-HUB/commit/56cc29290baa49208ec3613b15c9ab6a443fd512 | CI [50420541602](https://github.com/Ruvik1001/AI-HUB/actions/runs/50420541602) success | local baseline in BASELINE.md; Hub CI green on docs SHA | Docker engine down on audit PC; GH Packages list 403 |
-| 02_MONOREPO_SERVICE_ARCHITECTURE | NOT STARTED | | | | | wait for 01 CI green |
+| 02_MONOREPO_SERVICE_ARCHITECTURE | IN PROGRESS | pending Prompt 02 commit | pending | pending | local isolation tests | Docker engine may block live compose drill |
 | 03_BACKEND_PRODUCTION_HARDENING | NOT STARTED | | | | | |
 | 04_IDE_BRANDING_PRODUCTIZATION | NOT STARTED | | | | | |
 | 05_VSCODE_EXTENSION_PRODUCTIZATION | NOT STARTED | | | | | |

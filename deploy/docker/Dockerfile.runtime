@@ -90,6 +90,19 @@ ENV AIHUB_PROCESS=bot
 ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["python", "-m", "ai_hub_bot.main"]
 
+# ---------- MCP Gateway (isolated STDIO/HTTP MCP failure domain) ----------
+FROM base AS mcp-gateway
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
+USER aihub
+RUN uv sync --frozen --no-dev --package ai-hub-mcp-gateway
+ENV AIHUB_PROCESS=mcp-gateway \
+    AIHUB_MCP_GATEWAY_PORT=8011
+EXPOSE 8011
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["uvicorn", "ai_hub_mcp_gateway.main:app", "--host", "0.0.0.0", "--port", "8011"]
+
 # ---------- Controlled migrate job (one-shot) ----------
 FROM base AS migrate
 RUN uv sync --frozen --no-dev --package ai-hub-core

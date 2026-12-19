@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 import secrets
-import uuid
-from datetime import UTC, datetime, timedelta
 
 from ai_hub_core.audit import write_audit
 from ai_hub_core.auth import create_token, hash_password
@@ -13,8 +11,21 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ai_hub_api.link_codes import consume_link_code, mint_link_code
 from ai_hub_api.schemas import TokenResponse
-from ai_hub_api.state import LINK_CODE_TTL_MINUTES, LINK_CODES, LinkCodeEntry
+
+__all__ = [
+    "can_manage",
+    "consume_link_code",
+    "create_invited_user",
+    "find_user_by_email",
+    "issue_tokens",
+    "link_code_for_email",
+    "mint_link_code",
+    "parse_role",
+    "require_admin",
+    "tokens_for_email",
+]
 
 _ADMIN_ROLES = {Role.OWNER, Role.ADMIN}
 
@@ -28,33 +39,6 @@ def can_manage(actor: User, target: User) -> None:
     require_admin(actor)
     if target.role == Role.OWNER and actor.role != Role.OWNER:
         raise HTTPException(403, "Cannot manage owner")
-
-
-def purge_expired_link_codes() -> None:
-    now = datetime.now(UTC)
-    dead = [c for c, e in LINK_CODES.items() if e.expires_at <= now]
-    for c in dead:
-        LINK_CODES.pop(c, None)
-
-
-def mint_link_code(user_id: uuid.UUID) -> tuple[str, str, datetime]:
-    purge_expired_link_codes()
-    code = uuid.uuid4().hex[:8]
-    expires_at = datetime.now(UTC) + timedelta(minutes=LINK_CODE_TTL_MINUTES)
-    LINK_CODES[code] = LinkCodeEntry(user_id=user_id, expires_at=expires_at)
-    return code, f"{LINK_CODE_TTL_MINUTES}m", expires_at
-
-
-def consume_link_code(code: str | None) -> uuid.UUID | None:
-    if not code:
-        return None
-    purge_expired_link_codes()
-    entry = LINK_CODES.pop(str(code).strip(), None)
-    if not entry:
-        return None
-    if entry.expires_at <= datetime.now(UTC):
-        return None
-    return entry.user_id
 
 
 def issue_tokens(settings: Settings, user: User) -> TokenResponse:

@@ -9,6 +9,8 @@ dependencies = [
   "ai-hub-tasks",
   "ai-hub-llm",
   "ai-hub-memory",
+  # Required by roles all/integrations/coding (github_issue_draft_pr + sandbox).
+  "ai-hub-integrations",
 ]
 
 [build-system]

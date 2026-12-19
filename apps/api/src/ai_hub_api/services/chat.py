@@ -642,9 +642,9 @@ async def chat(
             from ai_hub_agents.approvals import create_pending
             from ai_hub_agents.policy_engine import Decision, PolicyRequest, evaluate
             from ai_hub_core.tool_registry import RiskClass, infer_mcp_risk
+            from ai_hub_mcp_manager import execution as mcp_execution
             from ai_hub_mcp_manager.authz import SAFE_DENY_MESSAGE, McpAuthzContext
             from ai_hub_mcp_manager.errors import McpInvokeDenied
-            from ai_hub_mcp_manager.manager import McpManager
 
             role_s = ctx.role.value if hasattr(ctx.role, "value") else str(ctx.role)
             pol = evaluate(
@@ -706,9 +706,10 @@ async def chat(
                     "command": bare,
                     "reason_code": "mcp_approval_required",
                 }
-            mgr = McpManager(session, ctx.hub_id)
             try:
-                inv = await mgr.invoke_namespaced(
+                inv = await mcp_execution.invoke_namespaced(
+                    session,
+                    ctx.hub_id,
                     tool_id=name,
                     arguments=call_args,
                     ctx=mcp_ctx,

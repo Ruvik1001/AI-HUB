@@ -17,7 +17,7 @@
 |------|--------|------------|----------|--------------|-------|----------|
 | 00_MASTER_RULES | DONE | n/a | n/a | n/a | n/a | нет |
 | 01_AUDIT_BASELINE | DONE | `56cc29290baa49208ec3613b15c9ab6a443fd512` | https://github.com/Ruvik1001/AI-HUB/commit/56cc29290baa49208ec3613b15c9ab6a443fd512 | CI [50420541602](https://github.com/Ruvik1001/AI-HUB/actions/runs/50420541602) success | baseline в BASELINE.md; CI зелёный на docs SHA | Docker engine на ПК аудита недоступен; список Packages 403 |
-| 02_MONOREPO_SERVICE_ARCHITECTURE | NOT STARTED | | | | | ждать зелёный CI этапа 01 |
+| 02_MONOREPO_SERVICE_ARCHITECTURE | IN PROGRESS | ожидает commit Prompt 02 | ожидает | ожидает | локальные isolation tests | Docker engine может блокировать live compose drill |
 | 03_BACKEND_PRODUCTION_HARDENING | NOT STARTED | | | | | |
 | 04_IDE_BRANDING_PRODUCTIZATION | NOT STARTED | | | | | |
 | 05_VSCODE_EXTENSION_PRODUCTIZATION | NOT STARTED | | | | | |

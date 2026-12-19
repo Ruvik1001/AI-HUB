@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 
 from ai_hub_core.models import Project, Role
+from ai_hub_mcp_manager import execution as mcp_execution
 from ai_hub_mcp_manager.authz import SAFE_DENY_MESSAGE, McpAuthzContext
 from ai_hub_mcp_manager.capabilities import mcp_capability_report
 from ai_hub_mcp_manager.errors import McpInvokeDenied
@@ -190,9 +191,11 @@ async def mcp_discover(
     ctx: AuthContext = Depends(require_roles(Role.OWNER, Role.ADMIN)),
     session: AsyncSession = Depends(get_db),
 ) -> dict:
-    mgr = McpManager(session, ctx.hub_id)
+    """Discover via execution facade (remote mcp-gateway when configured)."""
     try:
-        out = await mgr.discover(server_id, user_id=ctx.user.id)
+        out = await mcp_execution.discover(
+            session, ctx.hub_id, server_id=server_id, user_id=ctx.user.id
+        )
     except LookupError as exc:
         raise HTTPException(404, "server_not_found") from exc
     await session.commit()
@@ -305,9 +308,10 @@ async def mcp_invoke(
     project_id = body.project_id
     if project_id is not None:
         await _ensure_project_in_hub(session, ctx.hub_id, project_id)
-    mgr = McpManager(session, ctx.hub_id)
     try:
-        result = await mgr.invoke(
+        result = await mcp_execution.invoke(
+            session,
+            ctx.hub_id,
             server_id=body.server_id,
             tool=body.tool,
             arguments=body.arguments,

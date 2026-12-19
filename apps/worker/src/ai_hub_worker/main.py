@@ -6,15 +6,6 @@ import uuid
 from typing import Any
 
 from ai_hub_core.models import Task
-
-# Register integration-owned task handlers (breaks package import cycle at architecture check)
-try:
-    from ai_hub_integrations.task_handlers import ensure_handlers_registered
-
-    ensure_handlers_registered()
-except Exception:  # noqa: BLE001
-    pass
-
 from ai_hub_tasks.concurrency import fair_pick_queued
 from ai_hub_tasks.metrics import collect_job_metrics
 from ai_hub_tasks.outbox import dispatch_outbox_to_arq
@@ -177,8 +168,55 @@ async def run_task(
             await session.commit()
             await TaskService.heartbeat(session, claimed, worker_id=worker_id)
             await session.commit()
-            done = await TaskService.execute_claimed(session, claimed, worker_id=worker_id)
-            await session.commit()
+
+            # Mid-flight lease heartbeat so handlers longer than AIHUB_TASK_LEASE_SEC survive.
+            import asyncio
+
+            stop_hb = asyncio.Event()
+
+            async def _heartbeat_loop() -> None:
+                interval = float(os.getenv("AIHUB_TASK_HEARTBEAT_SEC", "30"))
+                while not stop_hb.is_set():
+                    try:
+                        await asyncio.wait_for(stop_hb.wait(), timeout=max(5.0, interval))
+                        break
+                    except TimeoutError:
+                        pass
+                    try:
+                        eng2, factory2 = _session_factory()
+                        try:
+                            async with factory2() as hb_session:
+                                from ai_hub_core.rls import set_hub_rls
+                                from sqlalchemy import select as sa_select
+
+                                await set_hub_rls(hb_session, hub_id)
+                                row = (
+                                    await hb_session.execute(
+                                        sa_select(Task).where(Task.id == claimed.id)
+                                    )
+                                ).scalar_one_or_none()
+                                if row is None:
+                                    continue
+                                await TaskService.heartbeat(
+                                    hb_session, row, worker_id=worker_id
+                                )
+                                await hb_session.commit()
+                        finally:
+                            await eng2.dispose()
+                    except Exception:  # noqa: BLE001 — best-effort; reconciliation recovers
+                        pass
+
+            hb_task = asyncio.create_task(_heartbeat_loop())
+            try:
+                done = await TaskService.execute_claimed(session, claimed, worker_id=worker_id)
+                await session.commit()
+            finally:
+                stop_hb.set()
+                hb_task.cancel()
+                try:
+                    await hb_task
+                except asyncio.CancelledError:
+                    pass
             handler = str((done.checkpoint or {}).get("handler") or "unknown")
             outcome = "success" if done.status == TaskStatus.COMPLETED.value else done.status
             record_job(
@@ -362,8 +400,15 @@ async def startup(ctx: dict[str, Any]) -> None:
     from ai_hub_core.observability.context import deployment_version
     from ai_hub_core.tenancy import assert_shared_topology_allowed, production_profile
 
+    from ai_hub_worker.health_http import start_health_http, update_health_state
+    from ai_hub_worker.package_requirements import register_role_handlers
+    from ai_hub_worker.roles import resolve_role
+
     settings = get_settings()
     assert_shared_topology_allowed(settings)
+    role = resolve_role()
+    # Fail closed: roles that claim integration/coding handlers must import packages.
+    handler_meta = register_role_handlers(role=role)
     if (
         settings.database_url.startswith("postgresql")
         and settings.enforce_app_db_role
@@ -374,13 +419,20 @@ async def startup(ctx: dict[str, Any]) -> None:
 
         await assert_runtime_database_role(settings.database_url, production=True)
 
+    ver = deployment_version()
+    health_port = start_health_http(role=role)
+    update_health_state(ready=True, role=role, deployment_version=ver)
+
     ctx["ready"] = True
+    ctx["worker_role"] = role
+    ctx["health_port"] = health_port
     ctx["capabilities"] = {
         "run_task": True,
         "extract_memory": False,
         "recover_stale_tasks": True,
         "outbox_dispatch": True,
         "reconciliation": True,
+        **handler_meta,
     }
     try:
         from ai_hub_core.redis_store import get_redis
@@ -393,7 +445,7 @@ async def startup(ctx: dict[str, Any]) -> None:
             r.setex(
                 "aihub:worker:ready",
                 60,
-                f'{{"status":"ok","deployment_version":"{deployment_version()}"}}',
+                f'{{"status":"ok","deployment_version":"{ver}","role":"{role}"}}',
             )
     except Exception:  # noqa: BLE001
         pass
@@ -401,6 +453,9 @@ async def startup(ctx: dict[str, Any]) -> None:
 
 async def shutdown(ctx: dict[str, Any]) -> None:
     _ = ctx
+    from ai_hub_worker.health_http import stop_health_http, update_health_state
+
+    update_health_state(ready=False)
     try:
         from ai_hub_core.redis_store import get_redis
 
@@ -409,6 +464,7 @@ async def shutdown(ctx: dict[str, Any]) -> None:
             r.delete("aihub:worker:ready")
     except Exception:  # noqa: BLE001
         pass
+    stop_health_http()
     await SHUTDOWN.drain(timeout_sec=float(os.getenv("AIHUB_WORKER_DRAIN_SEC", "30")))
 
 

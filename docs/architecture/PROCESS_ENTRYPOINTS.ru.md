@@ -13,4 +13,14 @@
 
 Реализация: `apps/worker/src/ai_hub_worker/roles.py` + `main.WorkerSettings`.
 
-Точка входа API по-прежнему `apps/api` (FastAPI). Bot: `apps/bot`.
+Роли `all` / `integrations` / `coding` падают при старте, если нельзя импортировать `ai_hub_integrations`.
+
+Опциональный HTTP health worker: `AIHUB_WORKER_HEALTH_PORT` (в Compose full — `8081`).
+
+| Процесс | Команда | Примечание |
+|---------|---------|------------|
+| API | `uvicorn ai_hub_api.main:app` | Control plane |
+| MCP Gateway | `uvicorn ai_hub_mcp_gateway.main:app --port 8011` | Изолированный MCP |
+| Bot | `python -m ai_hub_bot.main` | HTTP-клиент API |
+
+Канон: [PROCESS_ENTRYPOINTS.md](PROCESS_ENTRYPOINTS.md).

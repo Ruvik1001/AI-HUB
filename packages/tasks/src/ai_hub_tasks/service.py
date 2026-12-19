@@ -515,15 +515,39 @@ class TaskService:
             token = await TaskService._resolve_github_token(session, task, cp)
             if token:
                 payload["access_token"] = token
-        try:
-            result = await run_handler(handler if isinstance(handler, str) else None, payload)
-        except Exception as exc:  # noqa: BLE001
-            result = {
-                "ok": False,
-                "error": f"handler_exception:{type(exc).__name__}",
-                "detail": str(exc),
-                "retryable": True,
-            }
+        # Inbox: skip re-execution when the same hub+idempotency side effect already acked.
+        from ai_hub_tasks.inbox import ack_side_effect, begin_side_effect
+
+        effect_key = None
+        if task.idempotency_key:
+            effect_key = f"task:{task.hub_id}:{task.idempotency_key}:{handler or 'unknown'}"
+            prior = await begin_side_effect(session, hub_id=task.hub_id, effect_key=effect_key)
+            if prior is not None:
+                result = dict(prior)
+                result.setdefault("inbox_replay", True)
+            else:
+                prior = None
+        else:
+            prior = None
+
+        if prior is None:
+            try:
+                result = await run_handler(handler if isinstance(handler, str) else None, payload)
+            except Exception as exc:  # noqa: BLE001
+                result = {
+                    "ok": False,
+                    "error": f"handler_exception:{type(exc).__name__}",
+                    "detail": str(exc),
+                    "retryable": True,
+                }
+            if effect_key and result.get("ok"):
+                await ack_side_effect(
+                    session,
+                    hub_id=task.hub_id,
+                    effect_key=effect_key,
+                    result=dict(result),
+                    payload={"handler": handler},
+                )
 
         # Re-read fencing — stale worker must not commit success after reclaim
         await session.refresh(task)

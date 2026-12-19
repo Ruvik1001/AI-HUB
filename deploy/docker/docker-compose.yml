@@ -56,6 +56,10 @@ services:
       HUB_FILES_DIR: /data/hub-files
       AIHUB_AUTO_MIGRATE: ${AIHUB_AUTO_MIGRATE:-1}
       AIHUB_EXECUTION_PROFILE: ${AIHUB_EXECUTION_PROFILE:-dev}
+      # remote = invoke/discover via mcp-gateway; inline = in-process (compat/tests)
+      AIHUB_MCP_EXECUTION: ${AIHUB_MCP_EXECUTION:-inline}
+      AIHUB_MCP_GATEWAY_URL: ${AIHUB_MCP_GATEWAY_URL:-http://mcp-gateway:8011}
+      AIHUB_MCP_GATEWAY_TOKEN: ${AIHUB_MCP_GATEWAY_TOKEN:-dev-mcp-gateway-token}
     volumes:
       - ../../instances/_template:/instance:ro
       - voice_models:/data/voice-models
@@ -74,6 +78,42 @@ services:
       retries: 10
     user: "10001:10001"
 
+  mcp-gateway:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.runtime
+      target: mcp-gateway
+    environment:
+      DATABASE_URL: postgresql+asyncpg://aihub_app:aihub@postgres:5432/aihub
+      REDIS_URL: redis://redis:6379/0
+      HUB_ID: ${HUB_ID:-dev}
+      HUB_CONFIG_PATH: /instance/hub.yaml
+      JWT_SECRET: ${JWT_SECRET:-dev-jwt-secret-change-me}
+      AIHUB_MCP_GATEWAY_TOKEN: ${AIHUB_MCP_GATEWAY_TOKEN:-dev-mcp-gateway-token}
+      AIHUB_EXECUTION_PROFILE: ${AIHUB_EXECUTION_PROFILE:-dev}
+    volumes:
+      - ../../instances/_template:/instance:ro
+    ports:
+      - "8011:8011"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8011/livez"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    user: "10001:10001"
+    profiles: ["full", "mcp"]
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+
   worker:
     build:
       context: ../..
@@ -85,11 +125,18 @@ services:
       HUB_ID: ${HUB_ID:-dev}
       LLM_MOCK: "1"
       AIHUB_WORKER_ROLE: ${AIHUB_WORKER_ROLE:-all}
+      AIHUB_WORKER_HEALTH_PORT: ${AIHUB_WORKER_HEALTH_PORT:-8081}
     depends_on:
       redis:
         condition: service_healthy
       api:
         condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/livez"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     user: "10001:10001"
     profiles: ["full"]
 

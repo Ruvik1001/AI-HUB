@@ -11,7 +11,10 @@ Target topology: [../architecture/ARCHITECTURE_TARGET.md](../architecture/ARCHIT
 ## Control plane
 
 - **API** — FastAPI, ideally horizontally replicated; durable state in Postgres/Redis/files only.
+- **MCP Gateway** — separate process (`apps/mcp-gateway`) for untrusted STDIO/HTTP MCP when `AIHUB_MCP_EXECUTION=remote`.
 - **Web / Bot / IDE** — clients; Bot talks HTTP to API only.
+
+Catalog: [../project-execution/SERVICE_CATALOG.md](../project-execution/SERVICE_CATALOG.md).
 
 ## Execution plane (worker pools, same image family)
 

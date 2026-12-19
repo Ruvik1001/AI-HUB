@@ -167,7 +167,8 @@ jobs:
             tests/test_claim_recovery.py \
             tests/test_observability.py \
             tests/test_architecture_boundaries.py \
-            tests/test_deployment_config.py
+            tests/test_deployment_config.py \
+            tests/test_service_isolation_prompt02.py
         env:
           LLM_MOCK: "1"
           REDIS_URL: redis://localhost:6379/0

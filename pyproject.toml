@@ -23,6 +23,7 @@ dependencies = [
   "ai-hub-api",
   "ai-hub-worker",
   "ai-hub-bot",
+  "ai-hub-mcp-gateway",
   "ai-hub-local-bridge",
   "ai-hub-local-runtime",
 ]
@@ -45,6 +46,7 @@ members = [
   "apps/api",
   "apps/worker",
   "apps/bot",
+  "apps/mcp-gateway",
   "apps/local-bridge",
   "apps/local-runtime",
   "packages/core",
@@ -81,6 +83,7 @@ ai-hub-voice = { workspace = true }
 ai-hub-api = { workspace = true }
 ai-hub-worker = { workspace = true }
 ai-hub-bot = { workspace = true }
+ai-hub-mcp-gateway = { workspace = true }
 ai-hub-local-bridge = { workspace = true }
 ai-hub-local-runtime = { workspace = true }
 

@@ -24,6 +24,7 @@ members = [
     "ai-hub-llm",
     "ai-hub-local-bridge",
     "ai-hub-local-runtime",
+    "ai-hub-mcp-gateway",
     "ai-hub-mcp-manager",
     "ai-hub-memory",
     "ai-hub-ops",
@@ -214,6 +215,7 @@ dependencies = [
     { name = "ai-hub-llm" },
     { name = "ai-hub-local-bridge" },
     { name = "ai-hub-local-runtime" },
+    { name = "ai-hub-mcp-gateway" },
     { name = "ai-hub-mcp-manager" },
     { name = "ai-hub-memory" },
     { name = "ai-hub-ops" },
@@ -251,6 +253,7 @@ requires-dist = [
     { name = "ai-hub-llm", editable = "packages/llm" },
     { name = "ai-hub-local-bridge", editable = "apps/local-bridge" },
     { name = "ai-hub-local-runtime", editable = "apps/local-runtime" },
+    { name = "ai-hub-mcp-gateway", editable = "apps/mcp-gateway" },
     { name = "ai-hub-mcp-manager", editable = "packages/mcp_manager" },
     { name = "ai-hub-memory", editable = "packages/memory" },
     { name = "ai-hub-ops", editable = "packages/ops" },
@@ -348,11 +351,31 @@ requires-dist = [
 ]
 
 [[package]]
+name = "ai-hub-mcp-gateway"
+version = "0.1.0"
+source = { editable = "apps/mcp-gateway" }
+dependencies = [
+    { name = "ai-hub-core" },
+    { name = "ai-hub-mcp-manager" },
+    { name = "fastapi" },
+    { name = "uvicorn", extra = ["standard"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "ai-hub-core", editable = "packages/core" },
+    { name = "ai-hub-mcp-manager", editable = "packages/mcp_manager" },
+    { name = "fastapi", specifier = ">=0.115" },
+    { name = "uvicorn", extras = ["standard"], specifier = ">=0.30" },
+]
+
+[[package]]
 name = "ai-hub-mcp-manager"
 version = "0.1.0"
 source = { editable = "packages/mcp_manager" }
 dependencies = [
     { name = "ai-hub-core" },
+    { name = "httpx" },
     { name = "mcp" },
     { name = "pyyaml" },
 ]
@@ -360,6 +383,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "ai-hub-core", editable = "packages/core" },
+    { name = "httpx", specifier = ">=0.27" },
     { name = "mcp", specifier = ">=2.3.0,<2.4" },
     { name = "pyyaml", specifier = ">=6.0" },
 ]
@@ -483,6 +507,7 @@ version = "0.1.0"
 source = { editable = "apps/worker" }
 dependencies = [
     { name = "ai-hub-core" },
+    { name = "ai-hub-integrations" },
     { name = "ai-hub-llm" },
     { name = "ai-hub-memory" },
     { name = "ai-hub-tasks" },
@@ -493,6 +518,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "ai-hub-core", editable = "packages/core" },
+    { name = "ai-hub-integrations", editable = "packages/integrations" },
     { name = "ai-hub-llm", editable = "packages/llm" },
     { name = "ai-hub-memory", editable = "packages/memory" },
     { name = "ai-hub-tasks", editable = "packages/tasks" },

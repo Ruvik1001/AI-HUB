@@ -14,4 +14,17 @@ Same Docker/Python image; different commands / env. **No duplicated business log
 
 Implementation: `apps/worker/src/ai_hub_worker/roles.py` + `main.WorkerSettings`.
 
-API entrypoint remains `apps/api` (FastAPI). Bot: `apps/bot`. Coding sandbox Docker is **never** required on the API container.
+Roles `all` / `integrations` / `coding` **fail closed** if `ai_hub_integrations` cannot be imported (`package_requirements.py`).
+
+Optional worker HTTP health: `AIHUB_WORKER_HEALTH_PORT` (Compose full profile uses `8081`).
+
+## Other process entrypoints
+
+| Process | Command | Notes |
+|---------|---------|-------|
+| API | `uvicorn ai_hub_api.main:app` | Control plane |
+| MCP Gateway | `uvicorn ai_hub_mcp_gateway.main:app --port 8011` | Isolated MCP failure domain |
+| Bot | `python -m ai_hub_bot.main` | HTTP client of API |
+| Migrate | `python -m ai_hub_core migrate` | One-shot |
+
+Coding sandbox Docker is **never** required on the API container. Prefer MCP execution via gateway (`AIHUB_MCP_EXECUTION=remote`).
