@@ -17,7 +17,7 @@ Audited product HEADs before this documentation iteration:
 |-------|--------|------------|----------|--------------|-------|----------|
 | 00_MASTER_RULES | DONE | n/a (contract only) | n/a | n/a | n/a | none |
 | 01_AUDIT_BASELINE | DONE | `56cc29290baa49208ec3613b15c9ab6a443fd512` | https://github.com/Ruvik1001/AI-HUB/commit/56cc29290baa49208ec3613b15c9ab6a443fd512 | CI [50420541602](https://github.com/Ruvik1001/AI-HUB/actions/runs/50420541602) success | local baseline in BASELINE.md; Hub CI green on docs SHA | Docker engine down on audit PC; GH Packages list 403 |
-| 02_MONOREPO_SERVICE_ARCHITECTURE | IN PROGRESS | pending Prompt 02 commit | pending | pending | local isolation tests | Docker engine may block live compose drill |
+| 02_MONOREPO_SERVICE_ARCHITECTURE | DONE | `a0e82a4d499e7832aff87edf0d11dc8832d5267f` (feature `5804f58`) | https://github.com/Ruvik1001/AI-HUB/commit/a0e82a4d499e7832aff87edf0d11dc8832d5267f | CI [50423669993](https://github.com/Ruvik1001/AI-HUB/actions/runs/50423669993) success | `test_service_isolation_prompt02` + Hub CI green | Live MCP kill / two-replica LINK_CODES drills NOT RUN (Docker engine) |
 | 03_BACKEND_PRODUCTION_HARDENING | NOT STARTED | | | | | |
 | 04_IDE_BRANDING_PRODUCTIZATION | NOT STARTED | | | | | |
 | 05_VSCODE_EXTENSION_PRODUCTIZATION | NOT STARTED | | | | | |
@@ -52,14 +52,27 @@ Prompt 01 documentation commit:
 
 A follow-up docs commit that only records these IDs will have its own SHA; verify that SHA separately if this file is updated again.
 
+## Prompt 02 evidence
+
+Feature commit `5804f58` (MCP gateway, worker package fail-closed, inbox/heartbeat, LINK_CODES Redis, catalog/Compose). CI on that SHA failed (`test_webhook_idempotent_task` — handlers no longer soft-imported from worker module load). Fix commit `a0e82a4` registers integrations handlers in webhook intake.
+
+| Item | Value |
+|------|-------|
+| AI-HUB HEAD (verified green) | `a0e82a4d499e7832aff87edf0d11dc8832d5267f` |
+| Push | https://github.com/Ruvik1001/AI-HUB/commit/a0e82a4d499e7832aff87edf0d11dc8832d5267f |
+| Workflow | CI [50423669993](https://github.com/Ruvik1001/AI-HUB/actions/runs/50423669993) **success** (python, compose, web, vscode-extension, local-ai, local-ai-windows, container-scan, gates) |
+| Deployable processes | API, mcp-gateway, worker (role-scoped), bot, web, migrate, local-runtime — see [SERVICE_CATALOG.md](SERVICE_CATALOG.md) |
+| VERIFIED | architecture import gates; remote MCP unreachable → API stays up (unit); worker role package fail-closed; inbox on execute; Compose wiring in CI |
+| IMPLEMENTED_NOT_VERIFIED / NOT RUN | live MCP process kill/OOM drill; multi-replica LINK_CODES; measured throughput |
+
 ## Honest program status vs master completion criteria
 
 | Criterion | Status |
 |-----------|--------|
-| Hub service boundaries and independent processes | PARTIAL |
-| Critical failure isolation | NOT_IMPLEMENTED |
+| Hub service boundaries and independent processes | PARTIAL (catalog + mcp-gateway + role workers VERIFIED in CI; Memory/Notify still packages) |
+| Critical failure isolation | PARTIAL (remote MCP + worker fail-closed VERIFIED in unit/CI; live kill/OOM drills NOT RUN) |
 | API contracts and data ownership documented | PARTIAL |
-| Required tests and CI gates green | PARTIAL (CI green; several required test levels missing) |
+| Required tests and CI gates green | PARTIAL (CI green on Prompt 02 SHA; chaos/load levels still missing) |
 | IDE branded, installable, updatable, uninstallable | NOT_IMPLEMENTED |
 | Extension VSIX installs and works with IDE/Backend | IMPLEMENTED_NOT_VERIFIED |
 | Releases published or blockers named | NOT_IMPLEMENTED (no releases; signing credentials not evidenced) |

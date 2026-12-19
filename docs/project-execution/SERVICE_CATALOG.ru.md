@@ -4,6 +4,8 @@
 
 Один Git monorepo, несколько независимо исполняемых процессов. Статусы: `VERIFIED`, `IMPLEMENTED_NOT_VERIFIED`, `PARTIAL`, `BLOCKED`, `NOT_IMPLEMENTED`.
 
+Зелёный HEAD промпта 02: `a0e82a4` (feature `5804f58`). После каждого push обновляйте PROGRESS.ru.md.
+
 ## Единицы развёртывания
 
 | Единица | Путь / target | Зачем процесс | Health | Статус |

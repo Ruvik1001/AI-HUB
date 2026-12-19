@@ -4,7 +4,7 @@
 
 Monorepo: one Git repo, multiple deployable processes. Status uses the master-contract vocabulary.
 
-Audited implementation HEAD before Prompt 02 work: `8460f82`. Update PROGRESS.md after each push.
+Prompt 02 verified green HEAD: `a0e82a4` (feature `5804f58`). Update PROGRESS.md after each push.
 
 ## Deployment units (chosen)
 

@@ -17,7 +17,7 @@
 |------|--------|------------|----------|--------------|-------|----------|
 | 00_MASTER_RULES | DONE | n/a | n/a | n/a | n/a | нет |
 | 01_AUDIT_BASELINE | DONE | `56cc29290baa49208ec3613b15c9ab6a443fd512` | https://github.com/Ruvik1001/AI-HUB/commit/56cc29290baa49208ec3613b15c9ab6a443fd512 | CI [50420541602](https://github.com/Ruvik1001/AI-HUB/actions/runs/50420541602) success | baseline в BASELINE.md; CI зелёный на docs SHA | Docker engine на ПК аудита недоступен; список Packages 403 |
-| 02_MONOREPO_SERVICE_ARCHITECTURE | IN PROGRESS | ожидает commit Prompt 02 | ожидает | ожидает | локальные isolation tests | Docker engine может блокировать live compose drill |
+| 02_MONOREPO_SERVICE_ARCHITECTURE | DONE | `a0e82a4d499e7832aff87edf0d11dc8832d5267f` (feature `5804f58`) | https://github.com/Ruvik1001/AI-HUB/commit/a0e82a4d499e7832aff87edf0d11dc8832d5267f | CI [50423669993](https://github.com/Ruvik1001/AI-HUB/actions/runs/50423669993) success | `test_service_isolation_prompt02` + Hub CI зелёный | Live MCP kill / двухрепликный LINK_CODES drill NOT RUN (Docker engine) |
 | 03_BACKEND_PRODUCTION_HARDENING | NOT STARTED | | | | | |
 | 04_IDE_BRANDING_PRODUCTIZATION | NOT STARTED | | | | | |
 | 05_VSCODE_EXTENSION_PRODUCTIZATION | NOT STARTED | | | | | |
@@ -41,14 +41,27 @@ Commit документации промпта 01:
 
 Последующий commit, который только записывает эти ID, получит свой SHA; его workflow нужно проверить отдельно.
 
+## Доказательства промпта 02
+
+Feature `5804f58` (MCP gateway, fail-closed packages, inbox/heartbeat, LINK_CODES Redis, каталог/Compose). CI на том SHA упал (`test_webhook_idempotent_task`). Fix `a0e82a4` регистрирует handlers в webhook intake.
+
+| Поле | Значение |
+|------|----------|
+| AI-HUB HEAD (зелёный CI) | `a0e82a4d499e7832aff87edf0d11dc8832d5267f` |
+| Push | https://github.com/Ruvik1001/AI-HUB/commit/a0e82a4d499e7832aff87edf0d11dc8832d5267f |
+| Workflow | CI [50423669993](https://github.com/Ruvik1001/AI-HUB/actions/runs/50423669993) **success** |
+| Процессы | API, mcp-gateway, worker (роли), bot, web, migrate, local-runtime — [SERVICE_CATALOG.ru.md](SERVICE_CATALOG.ru.md) |
+| VERIFIED | architecture gates; remote MCP unreachable → API жив (unit); package fail-closed; inbox; Compose в CI |
+| NOT RUN | live MCP kill/OOM; multi-replica LINK_CODES; measured throughput |
+
 ## Честный статус относительно критериев завершения программы
 
 | Критерий | Статус |
 |----------|--------|
-| Границы сервисов Hub | PARTIAL |
-| Изоляция критических отказов | NOT_IMPLEMENTED |
+| Границы сервисов Hub | PARTIAL (каталог + mcp-gateway + role workers VERIFIED в CI; Memory/Notify ещё пакеты) |
+| Изоляция критических отказов | PARTIAL (remote MCP + worker fail-closed VERIFIED unit/CI; live kill/OOM drills NOT RUN) |
 | Контракты API и ownership | PARTIAL |
-| Обязательные тесты и CI | PARTIAL |
+| Обязательные тесты и CI | PARTIAL (CI зелёный на SHA Prompt 02; chaos/load ещё отсутствуют) |
 | IDE ставится/обновляется/удаляется | NOT_IMPLEMENTED |
 | VSIX | IMPLEMENTED_NOT_VERIFIED |
 | Releases | NOT_IMPLEMENTED |
