@@ -62,6 +62,8 @@ export default function ChatPage() {
   const [operatorOn, setOperatorOn] = useState(false);
   const [pendingFileIds, setPendingFileIds] = useState<string[]>([]);
   const [fileNote, setFileNote] = useState("");
+  const [nodes, setNodes] = useState<Array<{ device_id?: string; device_name?: string }>>([]);
+  const [localDeviceId, setLocalDeviceId] = useState("");
 
   const agentOptions = useMemo(
     () => [{ id: "", name: "Auto-route" }, ...agents],
@@ -109,6 +111,14 @@ export default function ChatPage() {
         setCaps(await fetchCapabilities());
       } catch {
         /* optional */
+      }
+      try {
+        const mine = await api<{ devices?: Array<{ device_id?: string; device_name?: string }> }>(
+          "/api/v1/devices/mine"
+        );
+        setNodes(mine.devices || []);
+      } catch {
+        setNodes([]);
       }
       if (typeof window !== "undefined") {
         const qid = new URLSearchParams(window.location.search).get("id");
@@ -281,6 +291,7 @@ export default function ChatPage() {
           file_ids: fileIds.length ? fileIds : undefined,
           thinking_level: thinking === "auto" ? null : thinking,
           model_tier: modelPref === "auto" ? null : modelPref,
+          ...(localDeviceId ? { local_device_id: localDeviceId } : {}),
         },
       });
       setConversationId(res.conversation_id);
@@ -499,6 +510,19 @@ export default function ChatPage() {
             >
               {TIERS.map((t) => (
                 <option key={t} value={t}>model:{t}</option>
+              ))}
+            </select>
+            <select
+              value={localDeviceId}
+              onChange={(e) => setLocalDeviceId(e.target.value)}
+              style={{ width: 160 }}
+              title="Paired Local Runtime node"
+            >
+              <option value="">node: hub</option>
+              {nodes.map((n) => (
+                <option key={n.device_id} value={n.device_id || ""}>
+                  node:{n.device_name || n.device_id}
+                </option>
               ))}
             </select>
             <select

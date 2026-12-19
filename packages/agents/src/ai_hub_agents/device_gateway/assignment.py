@@ -89,6 +89,7 @@ class DeviceJobQueue:
                 task_type=job.get("task_type"),
                 required_ram_mb=int(job.get("required_ram_mb") or 0),
                 required_vram_mb=int(job.get("required_vram_mb") or 0),
+                owner_initiated=bool((job.get("payload") or {}).get("owner_initiated")),
             )
             if not ok:
                 continue
@@ -117,6 +118,7 @@ class DeviceJobQueue:
                     task_type=job.get("task_type"),
                     required_ram_mb=int(job.get("required_ram_mb") or 0),
                     required_vram_mb=int(job.get("required_vram_mb") or 0),
+                    owner_initiated=bool((job.get("payload") or {}).get("owner_initiated")),
                 )
                 if not ok:
                     continue

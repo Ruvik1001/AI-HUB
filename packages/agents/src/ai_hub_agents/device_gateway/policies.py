@@ -15,9 +15,10 @@ def participation_allowed(
     task_type: str | None,
     required_ram_mb: int = 0,
     required_vram_mb: int = 0,
+    owner_initiated: bool = False,
 ) -> tuple[bool, str]:
     pol = device.resource_policy
-    if not pol.participate_in_server_tasks:
+    if not owner_initiated and not pol.participate_in_server_tasks:
         return False, "participation_disabled"
     avail = device.availability()
     if avail == DeviceAvailability.REVOKED:
@@ -32,12 +33,13 @@ def participation_allowed(
         return False, "user_busy"
     if not _in_availability_window(pol):
         return False, "outside_availability_window"
-    if pol.allowed_project_ids:
-        if not project_id or project_id not in pol.allowed_project_ids:
-            return False, "project_not_allowed"
-    else:
-        # Empty allowlist → no server projects permitted until user configures
-        return False, "no_projects_allowlisted"
+    if not owner_initiated:
+        if pol.allowed_project_ids:
+            if not project_id or project_id not in pol.allowed_project_ids:
+                return False, "project_not_allowed"
+        else:
+            # Empty allowlist → no server projects permitted until user configures
+            return False, "no_projects_allowlisted"
     if task_type and pol.allowed_task_types and task_type not in pol.allowed_task_types:
         return False, "task_type_not_allowed"
     # Resource fraction vs reported free

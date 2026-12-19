@@ -47,6 +47,30 @@ def test_default_no_silent_server_participation():
     assert reason == "participation_disabled"
 
 
+def test_owner_initiated_chat_skips_server_participation_flag():
+    gw = reset_gateway_for_tests()
+    device, token = _pair_runtime(gw)
+    rec = gw.authenticate_device(token)
+    gw.heartbeat(
+        rec,
+        load={"cpu_fraction": 0.1, "available_ram_mb": 16000, "total_ram_mb": 32000},
+        nonce="owner-chat",
+    )
+    gw.enqueue_inference(
+        hub_id="hub",
+        user_id="u1",
+        payload={
+            "messages": [{"role": "user", "content": "hi"}],
+            "owner_initiated": True,
+        },
+        preferred_device_id=device["device_id"],
+        task_type="owner_chat",
+    )
+    offer = gw.claim(rec)
+    assert offer is not None
+    assert offer["payload"]["tools_forbidden"] is True
+
+
 def test_cross_user_cannot_claim_foreign_job():
     gw = reset_gateway_for_tests()
     d1, t1 = _pair_runtime(gw, user="owner", name="owner-pc")

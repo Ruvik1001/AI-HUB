@@ -40,7 +40,9 @@ export default function ModelsPage() {
   const [userProviders, setUserProviders] = useState<
     Array<{ id: string; name: string; base_url: string; allow_lan?: boolean; key_fingerprint?: string | null }>
   >([]);
-  const [nodes, setNodes] = useState<Array<{ id?: string; name?: string; status?: string }>>([]);
+  const [nodes, setNodes] = useState<
+    Array<{ device_id?: string; device_name?: string; availability?: string }>
+  >([]);
   const [byoName, setByoName] = useState("my-openai");
   const [byoUrl, setByoUrl] = useState("https://api.openai.com/v1");
   const [byoKey, setByoKey] = useState("");
@@ -60,9 +62,13 @@ export default function ModelsPage() {
         fetchCapabilities(),
         api<Card[]>("/api/v1/secrets/cards").catch(() => [] as Card[]),
         api<typeof userProviders>("/api/v1/user-providers").catch(() => []),
-        api<{ devices?: Array<{ id?: string; name?: string; status?: string }> }>(
-          "/api/v1/devices/mine"
-        ).catch(() => ({ devices: [] })),
+        api<{
+          devices?: Array<{
+            device_id?: string;
+            device_name?: string;
+            availability?: string;
+          }>;
+        }>("/api/v1/devices/mine").catch(() => ({ devices: [] })),
       ]);
       setProviders(p);
       setCaps(c);
@@ -185,14 +191,14 @@ export default function ModelsPage() {
       <div className="grid-cards">
         {nodes.length === 0 && <p className="muted">No paired devices yet. Pair Local Runtime from the IDE.</p>}
         {nodes.map((n, i) => (
-          <div key={n.id || String(i)} className="panel stack">
-            <strong>{n.name || n.id || "device"}</strong>
-            <span className="muted">{n.status || "paired"}</span>
-            {n.id && (
+          <div key={n.device_id || String(i)} className="panel stack">
+            <strong>{n.device_name || n.device_id || "device"}</strong>
+            <span className="muted">{n.availability || "paired"}</span>
+            {n.device_id && (
               <button
                 type="button"
                 onClick={async () => {
-                  await api(`/api/v1/devices/${n.id}/revoke`, { method: "POST" });
+                  await api(`/api/v1/devices/${n.device_id}/revoke`, { method: "POST" });
                   await load();
                 }}
               >

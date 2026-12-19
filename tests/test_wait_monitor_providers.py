@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import uuid
 
@@ -21,6 +22,7 @@ os.environ["AIHUB_ALLOW_INLINE_TASKS"] = "1"
 os.environ["AIHUB_SKIP_ARQ"] = "1"
 
 import ai_hub_core.db as db_mod
+from ai_hub_agents.device_gateway.gateway import reset_gateway_for_tests
 from ai_hub_core.auth import hash_password
 from ai_hub_core.db import Base
 from ai_hub_core.models import Role, User
@@ -167,3 +169,69 @@ async def test_computer_use_default_off_and_consent(client):
     revoked = await client.post(f"/api/v1/computer-use/grants/{gid}/revoke", headers=headers)
     assert revoked.status_code == 200
     assert revoked.json()["enabled"] is False
+
+
+@pytest.mark.asyncio
+async def test_chat_routes_owner_turn_to_paired_node(client):
+    reset_gateway_for_tests()
+    tok = await _token(client)
+    headers = {"Authorization": f"Bearer {tok}"}
+    missing = await client.post(
+        "/api/v1/chat",
+        headers=headers,
+        json={"message": "hello local", "local_device_id": "missing-node"},
+    )
+    assert missing.status_code == 404
+    started = await client.post(
+        "/api/v1/devices/pair/start",
+        headers=headers,
+        json={"device_name": "lab-pc"},
+    )
+    assert started.status_code == 200, started.text
+    code = started.json()["pairing"]["code"]
+    paired = await client.post(
+        "/api/v1/devices/pair/complete",
+        json={"code": code, "device_name": "lab-pc", "runtime_version": "0.1.0"},
+    )
+    assert paired.status_code == 200, paired.text
+    device_id = paired.json()["device"]["device_id"]
+    device_token = paired.json()["device_token"]
+    device_headers = {"X-Device-Token": device_token}
+
+    async def serve_one() -> None:
+        for _ in range(80):
+            claim = await client.post(
+                "/api/v1/devices/jobs/claim",
+                headers=device_headers,
+                json={"load": {"cpu_fraction": 0.1, "available_ram_mb": 16000, "total_ram_mb": 32000}},
+            )
+            offer = (claim.json() or {}).get("job") or {}
+            if offer.get("lease_id"):
+                await client.post(
+                    f"/api/v1/devices/jobs/lease/{offer['lease_id']}/accept",
+                    headers=device_headers,
+                )
+                await client.post(
+                    f"/api/v1/devices/jobs/lease/{offer['lease_id']}/result",
+                    headers=device_headers,
+                    json={
+                        "fencing_token": offer["fencing_token"],
+                        "idempotency_key": "local-chat-1",
+                        "result": {"content": "local-ok", "tools_executed": False},
+                    },
+                )
+                return
+            await asyncio.sleep(0.05)
+        raise AssertionError("device never received owner chat job")
+
+    worker = asyncio.create_task(serve_one())
+    chat = await client.post(
+        "/api/v1/chat",
+        headers=headers,
+        json={"message": "hello local", "local_device_id": device_id, "local_model": "tiny"},
+    )
+    await worker
+    assert chat.status_code == 200, chat.text
+    assert chat.json()["reply"] == "local-ok"
+    assert chat.json()["provider"] == f"local:{device_id}"
+    reset_gateway_for_tests()

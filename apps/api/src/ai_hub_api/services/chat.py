@@ -96,10 +96,16 @@ async def chat(
     except BudgetExceeded as exc:
         raise HTTPException(402, str(exc)) from exc
 
+    if body.user_provider_id and body.local_device_id:
+        raise HTTPException(400, "choose_user_provider_or_local_device")
     if body.user_provider_id:
         from ai_hub_api.services.chat_user_provider import chat_with_user_provider
 
         return await chat_with_user_provider(body, ctx=ctx, session=session)
+    if body.local_device_id:
+        from ai_hub_api.services.chat_local_device import chat_with_local_device
+
+        return await chat_with_local_device(body, ctx=ctx, session=session)
 
     conv_svc = ConversationService(session, ctx.hub_id, ctx.user.id)
     if body.conversation_id:

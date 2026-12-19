@@ -9,6 +9,7 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/).
 ### Production surfaces
 
 - Per-user OpenAI-compatible providers with server-side secrets, LAN consent, and paired-node list/revoke
+- Chat can route an owner turn to `user_provider_id` or a paired `local_device_id`
 - Durable task wait (`POST /api/v1/tasks/{id}/wait`) and SSE monitor (`GET /api/v1/tasks/{id}/events`)
 - Opt-in workstation computer-use MCP on loopback with grants, allowlist, confirm, and audit
 - Runtime images rebased to Debian Trixie / `python:3.12-slim-trixie`; Trivy CRITICAL remains fail-closed

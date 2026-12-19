@@ -118,6 +118,8 @@ class ChatRequest(BaseModel):
     file_ids: list[str] | None = None
     user_provider_id: uuid.UUID | None = None
     user_provider_model: str | None = None
+    local_device_id: str | None = None
+    local_model: str | None = None
 
 
 class ChatResponse(BaseModel):
