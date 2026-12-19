@@ -151,6 +151,7 @@ def create_app() -> FastAPI:
         agents,
         auth,
         chat,
+        computer_use,
         devices,
         health,
         integrations,
@@ -167,6 +168,7 @@ def create_app() -> FastAPI:
         tasks,
         telegram,
         usage,
+        user_providers,
     )
 
     for mod in (
@@ -178,6 +180,8 @@ def create_app() -> FastAPI:
         memory,
         projects,
         tasks,
+        user_providers,
+        computer_use,
         mcp,
         integrations,
         ops,

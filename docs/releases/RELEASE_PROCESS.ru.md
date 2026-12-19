@@ -10,13 +10,13 @@
 
 | Компонент | Текущая |
 |-----------|---------|
-| Backend | `0.2.0-pilot` |
-| IDE | `0.1.0-preview` |
-| Extension | `0.5.4` |
+| Backend | `0.3.0-pilot` |
+| IDE | `0.2.0-preview` |
+| Extension | `0.6.0` |
 | Local Runtime | `0.1.0` |
 | Схема deployment bundle | `1` |
 | Pin Code-OSS | `1.151.0` (движок хоста, не версия IDE) |
-| Alembic head | `0010_job_envelope` |
+| Alembic head | `0011_user_providers` |
 
 ## Что публикуется
 

@@ -9,6 +9,10 @@
 | [CONTRACTS.ru.md](CONTRACTS.ru.md) | Версионирование API/событий |
 | [SERVICE_EXTRACTION_ROADMAP.ru.md](SERVICE_EXTRACTION_ROADMAP.ru.md) | Когда выделять процессы/сервисы |
 | [C4-context.ru.md](C4-context.ru.md) | Контекст системы |
+| [PRODUCTION_SUBSYSTEMS.ru.md](PRODUCTION_SUBSYSTEMS.ru.md) | Топология dedicated production: клиенты, рабочая станция, Compose |
+| [WAIT_MONITOR.ru.md](WAIT_MONITOR.ru.md) | Wait и monitor задач |
+| [BYO_PROVIDERS.ru.md](BYO_PROVIDERS.ru.md) | Per-user провайдеры, LAN endpoint, узлы |
+| [COMPUTER_USE.ru.md](COMPUTER_USE.ru.md) | Opt-in computer-use на рабочей станции |
 | [C4-containers.ru.md](C4-containers.ru.md) | Процессы |
 | [C4-components.ru.md](C4-components.ru.md) | Компоненты пакетов |
 | [ADRs/](ADRs/) | Записи архитектурных решений |

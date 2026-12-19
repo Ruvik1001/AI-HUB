@@ -78,6 +78,8 @@ RLS_HUB_TABLES: tuple[str, ...] = (
     "sync_cursors",
     "ops_incidents",
     "ops_telemetry_events",
+    "user_providers",
+    "computer_use_grants",
 )
 
 # Non-superuser role used by API/worker (superuser bypasses RLS even with FORCE).

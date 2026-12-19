@@ -4,7 +4,7 @@
   "updated": "2026-12-19",
   "hub": {
     "productVersionAuthority": "VERSION",
-    "currentProductVersion": "0.2.0-pilot",
+    "currentProductVersion": "0.3.0-pilot",
     "apiPrefix": "/api/v1",
     "apiMajor": "v1",
     "supportedProductRange": {
@@ -20,10 +20,10 @@
   },
   "ide": {
     "productVersionAuthority": "IDE_VERSION",
-    "productVersion": "0.1.0-preview",
+    "productVersion": "0.2.0-preview",
     "extensionId": "ai-hub.ai-hub",
-    "extensionVersion": "0.5.4",
-    "previousSupportedExtension": "0.5.3",
+    "extensionVersion": "0.6.0",
+    "previousSupportedExtension": "0.5.4",
     "minHostVscode": "1.90.0",
     "recommendedHost": {
       "upstreamTag": "1.151.0",
@@ -44,25 +44,25 @@
   "deployment": {
     "bundleSchemaAuthority": "deploy/BUNDLE_SCHEMA",
     "bundleSchema": "1",
-    "alembicHead": "0010_job_envelope"
+    "alembicHead": "0011_user_providers"
   },
   "versions": {
-    "backend": "0.2.0-pilot",
-    "ide": "0.1.0-preview",
-    "extension": "0.5.4",
+    "backend": "0.3.0-pilot",
+    "ide": "0.2.0-preview",
+    "extension": "0.6.0",
     "localRuntime": "0.1.0",
     "deploymentBundleSchema": "1",
     "codeOssPin": "1.151.0",
-    "alembicHead": "0010_job_envelope",
+    "alembicHead": "0011_user_providers",
     "notes": "Code-OSS pin is the host engine, not the AI-HUB IDE product version"
   },
   "matrix": {
     "pairs": [
       {
         "id": "current-current",
-        "hub": "0.2.0-pilot",
-        "ide": "0.1.0-preview",
-        "extension": "0.5.4",
+        "hub": "0.3.0-pilot",
+        "ide": "0.2.0-preview",
+        "extension": "0.6.0",
         "localRuntime": "0.1.0",
         "host": "1.151.0",
         "status": "supported",
@@ -70,9 +70,9 @@
       },
       {
         "id": "current-hub-previous-ide",
-        "hub": "0.2.0-pilot",
+        "hub": "0.3.0-pilot",
         "ide": "0.1.0-preview",
-        "extension": "0.5.3",
+        "extension": "0.5.4",
         "localRuntime": "0.1.0",
         "host": ">=1.90.0",
         "status": "supported_best_effort",
@@ -81,8 +81,8 @@
       {
         "id": "new-ide-oldest-hub",
         "hub": "0.2.0",
-        "ide": "0.1.0-preview",
-        "extension": "0.5.4",
+        "ide": "0.2.0-preview",
+        "extension": "0.6.0",
         "localRuntime": "0.1.0",
         "host": "1.151.0",
         "status": "supported_if_api_v1",

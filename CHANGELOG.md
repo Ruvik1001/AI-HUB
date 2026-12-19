@@ -6,6 +6,14 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Production surfaces
+
+- Per-user OpenAI-compatible providers with server-side secrets, LAN consent, and paired-node list/revoke
+- Durable task wait (`POST /api/v1/tasks/{id}/wait`) and SSE monitor (`GET /api/v1/tasks/{id}/events`)
+- Opt-in workstation computer-use MCP on loopback with grants, allowlist, confirm, and audit
+- Runtime images rebased to Debian Trixie / `python:3.12-slim-trixie`; Trivy CRITICAL remains fail-closed
+- Independent versions: Backend `0.3.0-pilot`, IDE `0.2.0-preview`, Extension `0.6.0`, Alembic `0011_user_providers`
+
 ### Deployment kit
 
 - Production Compose starts the worker after API `service_started` so `/readyz` can wait for the worker heartbeat without a startup deadlock

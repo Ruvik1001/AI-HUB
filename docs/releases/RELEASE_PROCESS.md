@@ -10,13 +10,13 @@ See [COMPATIBILITY_MATRIX.md](COMPATIBILITY_MATRIX.md) and [HUB_IDE_CONTRACT.jso
 
 | Component | Current |
 |-----------|---------|
-| Backend | `0.2.0-pilot` |
-| IDE | `0.1.0-preview` |
-| Extension | `0.5.4` |
+| Backend | `0.3.0-pilot` |
+| IDE | `0.2.0-preview` |
+| Extension | `0.6.0` |
 | Local Runtime | `0.1.0` |
 | Deployment bundle schema | `1` |
 | Code-OSS pin | `1.151.0` (host engine, not IDE version) |
-| Alembic head | `0010_job_envelope` |
+| Alembic head | `0011_user_providers` |
 
 ## What is published
 

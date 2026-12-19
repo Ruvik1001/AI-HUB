@@ -116,6 +116,8 @@ class ChatRequest(BaseModel):
     image_base64: str | None = None
     image_mime: str | None = "image/jpeg"
     file_ids: list[str] | None = None
+    user_provider_id: uuid.UUID | None = None
+    user_provider_model: str | None = None
 
 
 class ChatResponse(BaseModel):

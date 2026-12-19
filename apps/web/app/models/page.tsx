@@ -37,6 +37,15 @@ export default function ModelsPage() {
   const [secretProvider, setSecretProvider] = useState("openrouter");
   const [secretValue, setSecretValue] = useState("");
   const [secretResult, setSecretResult] = useState<string | null>(null);
+  const [userProviders, setUserProviders] = useState<
+    Array<{ id: string; name: string; base_url: string; allow_lan?: boolean; key_fingerprint?: string | null }>
+  >([]);
+  const [nodes, setNodes] = useState<Array<{ id?: string; name?: string; status?: string }>>([]);
+  const [byoName, setByoName] = useState("my-openai");
+  const [byoUrl, setByoUrl] = useState("https://api.openai.com/v1");
+  const [byoKey, setByoKey] = useState("");
+  const [byoLan, setByoLan] = useState(false);
+  const [byoResult, setByoResult] = useState<string | null>(null);
 
   async function load() {
     if (!getToken()) {
@@ -46,14 +55,20 @@ export default function ModelsPage() {
     setLoading(true);
     setError(null);
     try {
-      const [p, c, cardsRes] = await Promise.all([
+      const [p, c, cardsRes, mine, devices] = await Promise.all([
         api<Provider[]>("/api/v1/providers"),
         fetchCapabilities(),
         api<Card[]>("/api/v1/secrets/cards").catch(() => [] as Card[]),
+        api<typeof userProviders>("/api/v1/user-providers").catch(() => []),
+        api<{ devices?: Array<{ id?: string; name?: string; status?: string }> }>(
+          "/api/v1/devices/mine"
+        ).catch(() => ({ devices: [] })),
       ]);
       setProviders(p);
       setCaps(c);
       setCards(cardsRes);
+      setUserProviders(mine);
+      setNodes(devices.devices || []);
       if (cardsRes[0]) setSecretProvider(cardsRes[0].id);
     } catch (e) {
       setError(e);
@@ -103,7 +118,91 @@ export default function ModelsPage() {
       <p className="muted">
         Status from runtime capabilities — not a hardcoded beta badge. Keys are configured via host environment today.
       </p>
-      <h2 style={{ fontSize: "1rem" }}>Provider catalog (actual config)</h2>
+      <h2 style={{ fontSize: "1rem" }}>Your providers</h2>
+      <p className="muted">
+        Keys stay in the Hub vault. LAN or self-hosted URLs need explicit consent. Metadata IPs stay blocked.
+      </p>
+      <form
+        className="panel stack"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setByoResult(null);
+          try {
+            const created = await api<{ id: string; name: string }>("/api/v1/user-providers", {
+              method: "POST",
+              json: {
+                name: byoName,
+                kind: byoLan ? "lan" : "openai_compatible",
+                base_url: byoUrl,
+                api_key: byoKey,
+                allow_lan: byoLan,
+                models: [],
+              },
+            });
+            setByoKey("");
+            setByoResult(`Saved ${created.name}`);
+            await load();
+          } catch (err) {
+            setByoResult(String(err));
+          }
+        }}
+      >
+        <input value={byoName} onChange={(e) => setByoName(e.target.value)} placeholder="Name" />
+        <input value={byoUrl} onChange={(e) => setByoUrl(e.target.value)} placeholder="Base URL" />
+        <input
+          type="password"
+          autoComplete="off"
+          value={byoKey}
+          onChange={(e) => setByoKey(e.target.value)}
+          placeholder="API key (stored server-side)"
+        />
+        <label className="row">
+          <input type="checkbox" checked={byoLan} onChange={(e) => setByoLan(e.target.checked)} />
+          Allow LAN / self-hosted endpoint
+        </label>
+        <button type="submit">Save provider</button>
+        {byoResult && <p className="muted">{byoResult}</p>}
+      </form>
+      <div className="grid-cards">
+        {userProviders.map((p) => (
+          <div key={p.id} className="panel stack">
+            <strong>{p.name}</strong>
+            <span className="muted">{p.base_url}</span>
+            {p.key_fingerprint && <span className="muted">key {p.key_fingerprint}</span>}
+            <button
+              type="button"
+              onClick={async () => {
+                await api(`/api/v1/user-providers/${p.id}`, { method: "DELETE" });
+                await load();
+              }}
+            >
+              Revoke
+            </button>
+          </div>
+        ))}
+      </div>
+      <h2 style={{ fontSize: "1rem", marginTop: "1.5rem" }}>Paired nodes</h2>
+      <div className="grid-cards">
+        {nodes.length === 0 && <p className="muted">No paired devices yet. Pair Local Runtime from the IDE.</p>}
+        {nodes.map((n, i) => (
+          <div key={n.id || String(i)} className="panel stack">
+            <strong>{n.name || n.id || "device"}</strong>
+            <span className="muted">{n.status || "paired"}</span>
+            {n.id && (
+              <button
+                type="button"
+                onClick={async () => {
+                  await api(`/api/v1/devices/${n.id}/revoke`, { method: "POST" });
+                  await load();
+                }}
+              >
+                Revoke
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+      <h2 style={{ fontSize: "1rem", marginTop: "1.5rem" }}>Provider catalog (actual config)</h2>
       <div className="grid-cards">
         {providers.map((p) => (
           <div key={p.id} className="panel stack">

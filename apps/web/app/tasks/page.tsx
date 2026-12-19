@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import AppShell from "../../components/AppShell";
-import { api, getToken } from "../../lib/api";
+import { api, API_URL, getToken } from "../../lib/api";
 
 type TaskDiagnostics = {
   public_state?: string;
@@ -231,6 +231,45 @@ export default function TasksPage() {
                   onClick={() => void act(`/api/v1/tasks/${selected.id}/run`)}
                 >
                   Run
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() => void act(`/api/v1/tasks/${selected.id}/wait?timeout=30`)}
+                >
+                  Wait
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() => {
+                    setBusy(true);
+                    setError(null);
+                    const token = getToken();
+                    fetch(`${API_URL}/api/v1/tasks/${selected.id}/events?timeout=5`, {
+                      headers: {
+                        Authorization: token ? `Bearer ${token}` : "",
+                        Accept: "text/event-stream",
+                      },
+                    })
+                      .then(async (res) => {
+                        if (!res.ok) throw new Error(await res.text());
+                        const body = await res.text();
+                        const line = body.split("\n").find((l) => l.startsWith("data: ") && l.includes("\"id\""));
+                        if (line) {
+                          setSelected(JSON.parse(line.slice(6)) as Task);
+                        } else {
+                          await openTask(selected.id);
+                        }
+                        return refresh();
+                      })
+                      .catch((e) => setError(String(e)))
+                      .finally(() => setBusy(false));
+                  }}
+                >
+                  Monitor
                 </button>
                 <button
                   type="button"

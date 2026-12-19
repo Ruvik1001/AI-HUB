@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import asyncio
+import json
 import uuid
 
 from ai_hub_core.audit import write_audit
+from ai_hub_core.db import get_session
 from ai_hub_core.models import Role
+from ai_hub_core.rls import set_hub_rls
 from ai_hub_tasks.envelope import diagnostics_for_task, envelope_from_task, redact_payload
 from ai_hub_tasks.metrics import collect_job_metrics
 from ai_hub_tasks.reconciliation import scan_anomalies
@@ -13,7 +17,9 @@ from ai_hub_tasks.service import (
     allow_inline_execution,
     enqueue_task_job,
 )
-from fastapi import APIRouter, Depends, HTTPException
+from ai_hub_tasks.state_machine import TERMINAL
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_hub_api.deps import AuthContext, get_current_user, get_db
@@ -249,7 +255,91 @@ async def get_task(
     task = await svc.get(task_id)
     if not task:
         raise HTTPException(404, "Task not found")
-    return _task_public(task)
+    body = _task_public(task)
+    body["modes"] = {"wait": f"/api/v1/tasks/{task_id}/wait", "monitor": f"/api/v1/tasks/{task_id}/events"}
+    return body
+
+
+async def _load_owned_task(task_id: uuid.UUID, ctx: AuthContext, session: AsyncSession):
+    svc = TaskService(session, ctx.hub_id, ctx.user.id)
+    task = await svc.get(task_id)
+    if not task:
+        raise HTTPException(404, "Task not found")
+    return task
+
+
+@router.post("/api/v1/tasks/{task_id}/wait")
+async def wait_task(
+    task_id: uuid.UUID,
+    timeout: float = Query(30.0, ge=0.5, le=120.0),
+    ctx: AuthContext = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> dict:
+    """Block until terminal state or timeout. Job execution stays on worker/device."""
+    deadline = asyncio.get_event_loop().time() + float(timeout)
+    delay = 0.25
+    last: dict | None = None
+    hub_id = ctx.hub_id
+    user_id = ctx.user.id
+    while True:
+        svc = TaskService(session, hub_id, user_id)
+        task = await svc.get(task_id)
+        if not task:
+            raise HTTPException(404, "Task not found")
+        await session.refresh(task)
+        last = _task_public(task)
+        if task.status in TERMINAL:
+            last["wait"] = {"mode": "wait", "timed_out": False, "terminal": True}
+            return last
+        remaining = deadline - asyncio.get_event_loop().time()
+        if remaining <= 0:
+            last["wait"] = {"mode": "wait", "timed_out": True, "terminal": False}
+            return last
+        await asyncio.sleep(min(delay, remaining))
+        delay = min(delay * 1.5, 2.0)
+
+
+@router.get("/api/v1/tasks/{task_id}/events")
+async def monitor_task_events(
+    task_id: uuid.UUID,
+    timeout: float = Query(60.0, ge=1.0, le=300.0),
+    ctx: AuthContext = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> StreamingResponse:
+    """SSE status stream. Returns immediately with current state, then updates."""
+    await _load_owned_task(task_id, ctx, session)
+    hub_id = ctx.hub_id
+    user_id = ctx.user.id
+
+    async def _gen():
+        deadline = asyncio.get_event_loop().time() + float(timeout)
+        delay = 0.4
+        last_status = None
+        while True:
+            async for poll in get_session():
+                await set_hub_rls(poll, hub_id)
+                svc = TaskService(poll, hub_id, user_id)
+                task = await svc.get(task_id)
+                if not task:
+                    yield "event: error\ndata: {\"error\":\"not_found\"}\n\n"
+                    return
+                await poll.refresh(task)
+                payload = _task_public(task)
+                payload["monitor"] = {"mode": "monitor", "job_id": str(task.id)}
+                status = task.status
+                if status != last_status:
+                    yield f"event: status\ndata: {json.dumps(payload, default=str)}\n\n"
+                    last_status = status
+                if status in TERMINAL:
+                    yield "event: done\ndata: {\"terminal\":true}\n\n"
+                    return
+            if asyncio.get_event_loop().time() >= deadline:
+                yield "event: timeout\ndata: {\"timed_out\":true}\n\n"
+                return
+            await asyncio.sleep(delay)
+            delay = min(delay * 1.4, 2.0)
+
+    return StreamingResponse(_gen(), media_type="text/event-stream")
 
 
 @router.post("/api/v1/tasks/{task_id}/replay")

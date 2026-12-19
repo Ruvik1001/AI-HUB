@@ -1,4 +1,7 @@
 # Secrets & instances
+secrets-local/
+*.pfx.local
+*.pem.local
 instances/*/
 !instances/_template/
 !instances/.gitignore

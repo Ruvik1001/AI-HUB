@@ -410,3 +410,43 @@ class OpsTelemetryEvent(Base):
     payload_meta: Mapped[dict] = mapped_column(JSON, default=dict)
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
+
+class UserProvider(Base):
+    """Per-user OpenAI-compatible provider. secret_blob is Fernet-encrypted JSON."""
+
+    __tablename__ = "user_providers"
+    __table_args__ = (
+        UniqueConstraint("hub_id", "user_id", "name", name="uq_user_provider_name"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    hub_id: Mapped[str] = mapped_column(String(64), index=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(64), default="openai_compatible")
+    base_url: Mapped[str] = mapped_column(String(500))
+    models: Mapped[list] = mapped_column(JSON, default=list)
+    secret_blob: Mapped[str] = mapped_column(Text, default="")
+    allow_lan: Mapped[bool] = mapped_column(Boolean, default=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class ComputerUseGrant(Base):
+    """Opt-in grant for workstation computer-use. Execution stays on the device."""
+
+    __tablename__ = "computer_use_grants"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    hub_id: Mapped[str] = mapped_column(String(64), index=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), index=True)
+    device_id: Mapped[str] = mapped_column(String(128), default="")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    allowlist: Mapped[list] = mapped_column(JSON, default=list)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+

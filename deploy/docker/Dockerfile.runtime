@@ -2,7 +2,7 @@
 # Unified Python runtime — one commit + uv.lock; process selected by target / AIHUB_PROCESS.
 # Targets: api | worker | bot | migrate | artifact
 
-ARG PYTHON_IMAGE=python:3.12-slim-bookworm
+ARG PYTHON_IMAGE=python:3.12-slim-trixie
 ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.6
 
 FROM ${UV_IMAGE} AS uvbin
@@ -20,7 +20,13 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
 WORKDIR /app
 COPY --chown=aihub:aihub pyproject.toml uv.lock README.md LICENSE ./
 COPY --chown=aihub:aihub packages ./packages
-COPY --chown=aihub:aihub apps ./apps
+COPY --chown=aihub:aihub apps/api ./apps/api
+COPY --chown=aihub:aihub apps/worker ./apps/worker
+COPY --chown=aihub:aihub apps/bot ./apps/bot
+COPY --chown=aihub:aihub apps/mcp-gateway ./apps/mcp-gateway
+COPY --chown=aihub:aihub apps/local-bridge ./apps/local-bridge
+COPY --chown=aihub:aihub apps/local-runtime ./apps/local-runtime
+COPY --chown=aihub:aihub apps/computer-use ./apps/computer-use
 COPY --chown=aihub:aihub deploy/docker/entrypoint ./deploy/docker/entrypoint
 
 ENV PATH="/app/.venv/bin:$PATH" \
@@ -35,12 +41,14 @@ USER aihub
 # ---------- API (voice extras optional via build-arg) ----------
 FROM base AS api
 USER root
-RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
-      ffmpeg \
-    && rm -rf /var/lib/apt/lists/* \
+ARG AIHUB_WITH_VOICE=1
+RUN apt-get update && apt-get upgrade -y && \
+    if [ "$AIHUB_WITH_VOICE" = "1" ]; then \
+      apt-get install -y --no-install-recommends ffmpeg; \
+    fi && \
+    rm -rf /var/lib/apt/lists/* \
     && chown -R aihub:aihub /app
 USER aihub
-ARG AIHUB_WITH_VOICE=1
 RUN if [ "$AIHUB_WITH_VOICE" = "1" ]; then \
       uv sync --frozen --no-dev --package ai-hub-api --extra voice; \
     else \
