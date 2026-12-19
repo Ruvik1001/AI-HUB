@@ -10,8 +10,9 @@ runtime = [
   "faster-whisper>=1.1.0",
   "piper-tts>=1.2.0",
   "numpy>=1.26",
-  # av 19 broke faster-whisper decode_audio(metadata_errors=...); we bypass via ndarray
-  "av>=11,<15",
+  # av 19 broke faster-whisper decode_audio(metadata_errors=...); we bypass via ndarray.
+  # 14.3.0 and 14.4.0 currently publish sdist only; 14.2.0 still has manylinux wheels.
+  "av==14.2.0",
 ]
 
 [build-system]

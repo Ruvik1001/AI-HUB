@@ -70,6 +70,8 @@ services:
     build:
       <<: *app_build
       target: api
+      args:
+        AIHUB_WITH_VOICE: ${AIHUB_WITH_VOICE:-1}
     image: ${AIHUB_IMAGE_RUNTIME:-aihub-runtime}:${AIHUB_IMAGE_TAG:-local}-api
     env_file:
       - ../../instances/${HUB_INSTANCE:-team}/secrets.env

@@ -23,6 +23,8 @@
 
 Сервисы: postgres, redis, migrate (one-shot), mcp-gateway, api, worker. Опциональные профили: `web`, `bot`.
 
+Production-образ API по умолчанию включает voice extra (`AIHUB_WITH_VOICE=1`). PyAV закреплён на `14.2.0` с manylinux wheels: у `14.4.0` сейчас только sdist, и сборка на Debian 12 с FFmpeg 5 не проходит.
+
 Сеть: публиковать можно API и web; БД и Redis остаются во внутренней сети Compose. Firewall: 80/443 на proxy и SSH только из сети оператора.
 
 ## Команды (с этого ПК, после отдельной авторизованной серверной сессии)

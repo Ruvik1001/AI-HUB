@@ -11,6 +11,7 @@
 | Migrate failed | логи migrate, alembic head | Исправлять вперёд; не делать `DROP DATABASE` |
 | Login 401 | seed user, несовпадение JWT | Пересоздавать только disposable instance |
 | Image pull 401 | вход GHCR / digest | Pin digest; не откатываться на неквалифицированные tag Docker Hub |
+| Сборка API падает на `av` | версия PyAV в `uv.lock` | Держать pin с wheels (`14.2.0`). Source-only `14.4.0` требует FFmpeg 7 |
 | Диск заполнен | `df -h`, размер томов | Расширить диск; чистить неиспользуемые images, не named volumes |
 | Restore отказан | `CONFIRM` / имя проекта | Disposable project; production restore требует явный allow flag |
 

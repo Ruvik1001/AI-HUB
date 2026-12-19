@@ -42,6 +42,17 @@ def test_worker_does_not_wait_for_api_healthy():
     assert "service_healthy" not in api_dep.split("healthcheck", 1)[0]
 
 
+def test_prod_api_voice_extra_is_explicit():
+    api = _service_block("api")
+    assert "AIHUB_WITH_VOICE" in api
+    lock = (ROOT / "uv.lock").read_text(encoding="utf-8")
+    av_block = lock.split('[[package]]\nname = "av"\n', 1)[1].split("[[package]]", 1)[0]
+    assert 'version = "14.2.0"' in av_block
+    assert "wheels =" in av_block
+    assert "manylinux" in av_block
+    assert "cp312-cp312-manylinux" in av_block
+
+
 def test_install_prod_waits_readyz():
     src = (ROOT / "deploy/scripts/install.sh").read_text(encoding="utf-8")
     assert "/readyz" in src

@@ -23,6 +23,8 @@ This kit deploys the existing Docker Compose profiles. It does not add Kubernete
 
 Services: postgres, redis, migrate (one-shot), mcp-gateway, api, worker. Optional profiles: `web`, `bot`.
 
+The production API image includes the voice extra by default (`AIHUB_WITH_VOICE=1`). PyAV is pinned to a wheel-bearing `14.2.0` because `14.4.0` currently publishes source only and cannot build on Debian 12 FFmpeg 5.
+
 Network: API and web may be published; database and Redis stay on the internal Compose network. Firewall should allow 80/443 to the proxy and SSH from the operator network only.
 
 ## Commands (from this PC, after a later authorized server session)
