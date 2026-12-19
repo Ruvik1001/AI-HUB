@@ -16,7 +16,7 @@
 | Этап | Статус | Commit SHA | Push URL | Workflow run | Tests | Blockers |
 |------|--------|------------|----------|--------------|-------|----------|
 | 00_MASTER_RULES | DONE | n/a | n/a | n/a | n/a | нет |
-| 01_AUDIT_BASELINE | IN PROGRESS | ожидает commit документов | ожидает | ожидает | baseline в BASELINE.md | Docker engine на ПК аудита недоступен; список Packages 403 |
+| 01_AUDIT_BASELINE | DONE | `56cc29290baa49208ec3613b15c9ab6a443fd512` | https://github.com/Ruvik1001/AI-HUB/commit/56cc29290baa49208ec3613b15c9ab6a443fd512 | CI [50420541602](https://github.com/Ruvik1001/AI-HUB/actions/runs/50420541602) success | baseline в BASELINE.md; CI зелёный на docs SHA | Docker engine на ПК аудита недоступен; список Packages 403 |
 | 02_MONOREPO_SERVICE_ARCHITECTURE | NOT STARTED | | | | | ждать зелёный CI этапа 01 |
 | 03_BACKEND_PRODUCTION_HARDENING | NOT STARTED | | | | | |
 | 04_IDE_BRANDING_PRODUCTIZATION | NOT STARTED | | | | | |
@@ -32,7 +32,14 @@
 
 Remote на audited SHA: Hub CI 50415007468 success; IDE CI 50415706741 success; Overlay 50415706621 success.
 
-После push commit документов таблицу нужно обновить новым SHA и run ID. Этап 01 не DONE, пока эти runs не завершатся успешно.
+Commit документации промпта 01:
+
+| Репозиторий | SHA | Push | Workflow |
+|-------------|-----|------|----------|
+| AI-HUB | `56cc29290baa49208ec3613b15c9ab6a443fd512` | https://github.com/Ruvik1001/AI-HUB/commit/56cc29290baa49208ec3613b15c9ab6a443fd512 | CI [50420541602](https://github.com/Ruvik1001/AI-HUB/actions/runs/50420541602) **success** |
+| AI-HUB-IDE | `1cc462907f3ff7524ff938bd3c7fbd84a633c414` | https://github.com/Ruvik1001/AI-HUB-IDE/commit/1cc462907f3ff7524ff938bd3c7fbd84a633c414 | CI [50420547769](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50420547769) **success**; Overlay [50420547702](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50420547702) **success** |
+
+Последующий commit, который только записывает эти ID, получит свой SHA; его workflow нужно проверить отдельно.
 
 ## Честный статус относительно критериев завершения программы
 

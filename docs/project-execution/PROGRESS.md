@@ -16,7 +16,7 @@ Audited product HEADs before this documentation iteration:
 | Stage | Status | Commit SHA | Push URL | Workflow run | Tests | Blockers |
 |-------|--------|------------|----------|--------------|-------|----------|
 | 00_MASTER_RULES | DONE | n/a (contract only) | n/a | n/a | n/a | none |
-| 01_AUDIT_BASELINE | IN PROGRESS | pending this docs commit | pending | pending | local baseline recorded in BASELINE.md | Docker engine down on audit PC; GH Packages list 403 |
+| 01_AUDIT_BASELINE | DONE | `56cc29290baa49208ec3613b15c9ab6a443fd512` | https://github.com/Ruvik1001/AI-HUB/commit/56cc29290baa49208ec3613b15c9ab6a443fd512 | CI [50420541602](https://github.com/Ruvik1001/AI-HUB/actions/runs/50420541602) success | local baseline in BASELINE.md; Hub CI green on docs SHA | Docker engine down on audit PC; GH Packages list 403 |
 | 02_MONOREPO_SERVICE_ARCHITECTURE | NOT STARTED | | | | | wait for 01 CI green |
 | 03_BACKEND_PRODUCTION_HARDENING | NOT STARTED | | | | | |
 | 04_IDE_BRANDING_PRODUCTIZATION | NOT STARTED | | | | | |
@@ -43,7 +43,14 @@ Remote on audited SHAs (before docs commit):
 - AI-HUB-IDE CI [50415706741](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50415706741) success on `d760f6f`
 - AI-HUB-IDE Overlay [50415706621](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50415706621) success on `d760f6f`
 
-After the Prompt 01 docs commit is pushed, this table must be updated with the new SHA and workflow run IDs. Do not treat Prompt 01 as DONE until those runs complete successfully.
+Prompt 01 documentation commit:
+
+| Repo | SHA | Push | Workflow |
+|------|-----|------|----------|
+| AI-HUB | `56cc29290baa49208ec3613b15c9ab6a443fd512` | https://github.com/Ruvik1001/AI-HUB/commit/56cc29290baa49208ec3613b15c9ab6a443fd512 | CI [50420541602](https://github.com/Ruvik1001/AI-HUB/actions/runs/50420541602) **success** on `56cc292` |
+| AI-HUB-IDE | `1cc462907f3ff7524ff938bd3c7fbd84a633c414` | https://github.com/Ruvik1001/AI-HUB-IDE/commit/1cc462907f3ff7524ff938bd3c7fbd84a633c414 | CI [50420547769](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50420547769) **success**; Overlay [50420547702](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50420547702) **success** on `1cc4629` |
+
+A follow-up docs commit that only records these IDs will have its own SHA; verify that SHA separately if this file is updated again.
 
 ## Honest program status vs master completion criteria
 
