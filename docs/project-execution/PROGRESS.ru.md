@@ -19,12 +19,12 @@
 | 01_AUDIT_BASELINE | DONE | `56cc29290baa49208ec3613b15c9ab6a443fd512` | https://github.com/Ruvik1001/AI-HUB/commit/56cc29290baa49208ec3613b15c9ab6a443fd512 | CI [50420541602](https://github.com/Ruvik1001/AI-HUB/actions/runs/50420541602) success | baseline в BASELINE.md; CI зелёный на docs SHA | Docker engine на ПК аудита недоступен; список Packages 403 |
 | 02_MONOREPO_SERVICE_ARCHITECTURE | DONE | `a0e82a4d499e7832aff87edf0d11dc8832d5267f` (feature `5804f58`) | https://github.com/Ruvik1001/AI-HUB/commit/a0e82a4d499e7832aff87edf0d11dc8832d5267f | CI [50423669993](https://github.com/Ruvik1001/AI-HUB/actions/runs/50423669993) success | `test_service_isolation_prompt02` + Hub CI зелёный | Live MCP kill / двухрепликный LINK_CODES drill NOT RUN (Docker engine) |
 | 03_BACKEND_PRODUCTION_HARDENING | DONE | `57478e2` (03a–03c) | https://github.com/Ruvik1001/AI-HUB/commit/57478e2c9f190e334e45f01e05ac549555ae6347 | 03c [50426030115](https://github.com/Ruvik1001/AI-HUB/actions/runs/50426030115) success | auth RLS, readyz, ARQ live, acceptance | NOT READY FOR PRODUCTION; полный restore/load/chaos открыты |
-| 04_IDE_BRANDING_PRODUCTIZATION | NOT STARTED | | | | | |
+| 04_IDE_BRANDING_PRODUCTIZATION | DONE | IDE `088602d37b1b2a7949ff01270c9f60eca201f4a0` | https://github.com/Ruvik1001/AI-HUB-IDE/commit/088602d37b1b2a7949ff01270c9f60eca201f4a0 | IDE CI [50504223679](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50504223679) success; Overlay [50504223731](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50504223731) success | overlay grep clean; Chat/onboarding → `aihub.openChat` | Stable unclaimed; clean VM NOT RUN |
 | 05_VSCODE_EXTENSION_PRODUCTIZATION | DONE | IDE `5c6f791a1c7887f3595a142df62c80893a5750b9` | https://github.com/Ruvik1001/AI-HUB-IDE/commit/5c6f791a1c7887f3595a142df62c80893a5750b9 | IDE CI [50471095923](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50471095923) success; Overlay [50471095927](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50471095927) success | typecheck; 52 tests; VSIX verify; isolated VS Code install/activation | npm audit 7 moderate; CLI VSIX в собранную IDE FAIL |
 | 06_RELEASE_AUTOMATION_AND_PUBLISHING | BLOCKED | Hub `55ce7c3a2e7d8b0985dbb649e854344f3c26dd42`; IDE `6b0313e788c31709270826b683cfc6559f3cf8ff` | https://github.com/Ruvik1001/AI-HUB/commit/55ce7c3a2e7d8b0985dbb649e854344f3c26dd42 | Hub CI [50475468158](https://github.com/Ruvik1001/AI-HUB/actions/runs/50475468158) success; Hub Release [50475024069](https://github.com/Ruvik1001/AI-HUB/actions/runs/50475024069) failure | matrix/docs; IDE preview published | Hub preview unpublished: fail-closed Trivy CRITICAL; signing secrets 0; Open VSX unpublished |
 | 07_LOCAL_ARTIFACTS_PACKAGE | DONE | IDE installer `8de682d955c9590262d0ce6347137c5b6495c72f` | https://github.com/Ruvik1001/AI-HUB-IDE/commit/8de682d955c9590262d0ce6347137c5b6495c72f | IDE CI [50491762838](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50491762838); installer [50491897645](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50491897645) success | VSIX + unsigned Setup EXE в `artifacts/`; isolated install/launch/upgrade/uninstall | platform unclaimed; clean VM NOT RUN; Copilot copy remains |
 | 08_DEPLOYMENT_KIT_AND_SERVER_READINESS | DONE | Hub `9b51956ef66ec43764e267f67cb78ae099245254` | https://github.com/Ruvik1001/AI-HUB/commit/9b51956ef66ec43764e267f67cb78ae099245254 | CI [50479683689](https://github.com/Ruvik1001/AI-HUB/actions/runs/50479683689) success | compose `/readyz` smoke PASS в CI; secret-free kit copied | local Compose smoke NOT RUN (Docker Hub pull hang); no server session |
-| 09_PC_HANDOFF_DEPLOY_AND_TEST | NOT STARTED | | | | | пользователь ставит IDE/extension и даёт доступ к серверу |
+| 09_PC_HANDOFF_DEPLOY_AND_TEST | BLOCKED | | | | | нужна ротация доступа и non-root SSH; утёкший root-пароль не использовался |
 
 ## Доказательства промпта 01 (до commit)
 
@@ -117,3 +117,23 @@ Hub SHA `9b51956ef66ec43764e267f67cb78ae099245254`, CI [50479683689](https://git
 Позже понадобятся: доступ к целевому хосту, учётка деплоя, pull из registry, DNS/TLS, escrow backup. В этой итерации они не запрашивались.
 
 Последующий docs commit с этими ID проверяется на своём SHA.
+
+## Итерация production surfaces
+
+Независимые версии: Backend `0.3.0-pilot`, IDE `0.2.0-preview`, Extension `0.6.0`, Local Runtime `0.1.0`, схема bundle `1`, pin Code-OSS `1.151.0`, Alembic head `0011_user_providers`.
+
+| Поле | Значение |
+|------|----------|
+| Hub feature SHA | `0f9c0c2c3b4ec2ced1c3322abf3b33a770316ba1` |
+| Hub CI | [50504223763](https://github.com/Ruvik1001/AI-HUB/actions/runs/50504223763) **success** |
+| IDE feature SHA | `088602d37b1b2a7949ff01270c9f60eca201f4a0` |
+| IDE CI / Overlay | [50504223679](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50504223679) / [50504223731](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50504223731) **success**; overlay grep clean |
+| Локальный Hub pytest | 604 passed, 21 skipped |
+| Локальный web UI | Models BYO + пустой список узлов; Chat `node: hub` + mock-ответ; Tasks Wait/Monitor |
+| Runtime images | rebase на Trixie; локальный Trivy CRITICAL 0 на worker и API без voice; GHCR republish ждёт `v0.3.0-pilot` |
+| Перевод промптов | opt-in, fail open; оценки на sample RU не показали экономию, default остаётся выключенным; live-замер с локальной моделью NOT RUN |
+| Подпись | самоподписанные secrets в GitHub; Stable по-прежнему запрещён без claimed installer и clean VM smoke |
+| Dedicated server | BLOCKED до ротации пароля, отключения password login и non-root deploy key; утёкший пароль не использовался |
+| Опубликованный IDE preview | `ide-v0.1.0-preview+oss.1.151.0` нельзя перезаписывать |
+
+Этот docs commit фиксирует ID и проверяется на своём SHA.
