@@ -101,9 +101,9 @@ class FixtureAdapter(InferenceAdapter):
         return await self._client.list_models()
 
     async def load_model(self, model_ref: str) -> None:
-        if model_ref not in {FIXTURE_MODEL, "fixture-tiny"}:
+        if model_ref not in {FIXTURE_MODEL, "fixture-tiny", "catalog/fixture-tiny"}:
             raise RuntimeError(f"unknown_fixture_model:{model_ref}")
-        self._loaded.add(model_ref)
+        self._loaded.add(FIXTURE_MODEL if model_ref == "catalog/fixture-tiny" else model_ref)
 
     async def unload_model(self, model_ref: str) -> None:
         self._loaded.discard(model_ref)

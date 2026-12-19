@@ -127,11 +127,18 @@ async def test_e2e_manager_install_infer_schedule_fallback_stats(runtime_env):
                 assert inst.status_code == 200, inst.text
                 assert inst.json().get("state") == "installed"
 
+                loaded = await client.post(
+                    "/v1/models/catalog/fixture-tiny/load",
+                    headers=headers,
+                )
+                assert loaded.status_code == 200, loaded.text
+                assert loaded.json().get("loaded") == "fixture-tiny"
+
                 chat = await client.post(
                     "/v1/chat/completions",
                     json={
                         "messages": [{"role": "user", "content": "e2e-local"}],
-                        "model": "fixture-tiny",
+                        "model": "catalog/fixture-tiny",
                     },
                     headers=headers,
                 )

@@ -33,6 +33,7 @@ from ai_hub_local_runtime.hardening.privilege import (
 )
 from ai_hub_local_runtime.hardening.safe_log import log_event
 from ai_hub_local_runtime.hardening.trace import Trace, new_correlation_id, set_request_ids
+from ai_hub_local_runtime.model_refs import resolve_runtime_model_ref
 from ai_hub_local_runtime.process_manager import ProcessManager
 from ai_hub_local_runtime.profiler import HardwareProfiler
 from ai_hub_local_runtime.registry import ModelRegistry, RegistrySecurityError
@@ -533,29 +534,39 @@ def create_app(
             "resource_sequence": getattr(snap, "sequence", None),
         }
 
-    @application.post("/v1/models/{model_ref}/load")
+    @application.post("/v1/models/{model_ref:path}/load")
     async def load_model(model_ref: str) -> dict[str, Any]:
         t0 = time.perf_counter()
+        runtime_ref = resolve_runtime_model_ref(
+            model_ref, installer=reg.installer, adapter_name=adapter.name
+        ) or model_ref
         try:
-            await residency.ensure_loaded(model_ref)
+            residency.clear_fault(runtime_ref)
+            residency.clear_fault(model_ref)
+            await residency.ensure_loaded(runtime_ref)
             metrics.observe_latency("model_load", (time.perf_counter() - t0) * 1000, ok=True)
             metrics.incr("model_switching")
         except Exception as exc:
             metrics.observe_latency("model_load", (time.perf_counter() - t0) * 1000, ok=False)
             metrics.record_error("model_load_failed")
             raise HTTPException(status_code=400, detail=str(exc)[:300]) from exc
-        return {"loaded": model_ref, "residency": residency.snapshot()}
+        return {"loaded": runtime_ref, "requested": model_ref, "residency": residency.snapshot()}
 
-    @application.post("/v1/models/{model_ref}/unload")
+    @application.post("/v1/models/{model_ref:path}/unload")
     async def unload_model(model_ref: str) -> dict[str, Any]:
         t0 = time.perf_counter()
+        runtime_ref = resolve_runtime_model_ref(
+            model_ref, installer=reg.installer, adapter_name=adapter.name
+        ) or model_ref
         try:
-            await adapter.unload_model(model_ref)
+            unloaded = await residency.unload(runtime_ref, force=True)
+            if not unloaded:
+                await adapter.unload_model(runtime_ref)
             metrics.observe_latency("model_unload", (time.perf_counter() - t0) * 1000, ok=True)
         except Exception as exc:
             metrics.observe_latency("model_unload", (time.perf_counter() - t0) * 1000, ok=False)
             raise HTTPException(status_code=400, detail=str(exc)[:300]) from exc
-        return {"unloaded": model_ref, "residency": residency.snapshot()}
+        return {"unloaded": runtime_ref, "requested": model_ref, "residency": residency.snapshot()}
 
     @application.post("/v1/chat/completions")
     async def chat_completions(body: ChatBody, request: Request) -> Any:
@@ -628,7 +639,9 @@ def create_app(
                 evict_idle=residency.tick,
             )
 
-        model_ref = body.model
+        model_ref = resolve_runtime_model_ref(
+            body.model, installer=reg.installer, adapter_name=adapter.name
+        )
         load_span = trace.span("ensure_loaded", model=model_ref or "")
         if model_ref:
             t_load = time.perf_counter()

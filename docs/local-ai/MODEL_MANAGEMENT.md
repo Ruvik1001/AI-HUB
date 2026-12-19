@@ -18,6 +18,8 @@ Handled by **Model Registry** inside Local Inference Runtime (`ai_hub_local_runt
 
 - Residency Manager loads for inference; idle TTL + pressure eviction
 - Cannot unload mid-generation (unless forced recovery)
+- `POST /v1/models/{id}/load` and chat accept catalog ids such as `catalog/fixture-tiny`; Runtime maps them to the adapter ref (`fixture-tiny`) or the installed GGUF path
+- IDE Local AI Manager **Load** calls the same endpoint; chat with model `local` still loads on demand
 
 ## Storage
 
