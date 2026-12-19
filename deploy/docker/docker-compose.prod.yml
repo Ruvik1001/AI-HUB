@@ -197,8 +197,16 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+      # API /readyz requires the worker heartbeat. Waiting for API healthy here
+      # would deadlock startup. /readyz itself stays fail-closed.
       api:
-        condition: service_healthy
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/livez"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 20s
     restart: unless-stopped
     stop_grace_period: 45s
     user: "10001:10001"

@@ -12,6 +12,10 @@
 | Capacity / load | [CAPACITY_AND_LOAD.md](CAPACITY_AND_LOAD.md) |
 | Chaos catalog | `scripts/chaos/CHAOS_CATALOG.md` |
 | Deploy / install | [DEPLOYMENT.md](DEPLOYMENT.md) |
+| Deployment kit | [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md) |
+| Server preflight | [SERVER_PREFLIGHT.md](SERVER_PREFLIGHT.md) |
+| Secrets setup | [SECRETS_SETUP.md](SECRETS_SETUP.md) |
+| Troubleshooting | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) |
 | Upgrade / rollback | [UPGRADE_AND_ROLLBACK.md](UPGRADE_AND_ROLLBACK.md) |
 | Migrations | [MIGRATIONS.md](MIGRATIONS.md) |
 | Release checklist | [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) |

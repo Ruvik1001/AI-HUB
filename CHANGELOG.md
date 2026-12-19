@@ -6,6 +6,11 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Deployment kit
+
+- Production Compose starts the worker after API `service_started` so `/readyz` can wait for the worker heartbeat without a startup deadlock
+- Install/update wait for `/readyz`; preflight, plan, rollback, diagnostics, and disposable readiness smoke scripts added
+
 ### Release engineering
 
 - Independent versions: Backend `0.2.0-pilot`, IDE `0.1.0-preview`, Extension `0.5.4`, Local Runtime `0.1.0`, bundle schema `1`; Code-OSS `1.151.0` is the host pin

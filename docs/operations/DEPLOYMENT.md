@@ -92,7 +92,7 @@ docker compose -f deploy/docker/docker-compose.workers-remote.yml \
 | Endpoint | Use |
 |----------|-----|
 | `GET /livez` | Liveness (no deps) |
-| `GET /readyz` | Readiness (DB required) |
+| `GET /readyz` | Readiness (DB always; production also Redis + worker heartbeat) |
 | `GET /health` | Operator snapshot |
 
 Workers: Redis key `aihub:worker:heartbeat` + graceful drain on SIGTERM (`AIHUB_WORKER_DRAIN_SEC`).

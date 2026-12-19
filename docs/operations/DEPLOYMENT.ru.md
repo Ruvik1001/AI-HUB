@@ -70,7 +70,7 @@ docker compose -f deploy/docker/docker-compose.prod.yml --env-file deploy/.env \
 | Endpoint | Назначение |
 |----------|-----|
 | `GET /livez` | Liveness (без зависимостей) |
-| `GET /readyz` | Readiness (нужна БД) |
+| `GET /readyz` | Readiness (всегда БД; в production также Redis + heartbeat воркера) |
 | `GET /health` | Снимок для оператора |
 
 Воркеры: ключ Redis `aihub:worker:heartbeat` + плавный drain при SIGTERM (`AIHUB_WORKER_DRAIN_SEC`).

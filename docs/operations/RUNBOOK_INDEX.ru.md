@@ -12,6 +12,10 @@
 | Capacity / load | [CAPACITY_AND_LOAD.ru.md](CAPACITY_AND_LOAD.ru.md) |
 | Chaos catalog | `scripts/chaos/CHAOS_CATALOG.md` |
 | Деплой / установка | [DEPLOYMENT.ru.md](DEPLOYMENT.ru.md) |
+| Комплект развёртывания | [DEPLOYMENT_GUIDE.ru.md](DEPLOYMENT_GUIDE.ru.md) |
+| Preflight сервера | [SERVER_PREFLIGHT.ru.md](SERVER_PREFLIGHT.ru.md) |
+| Настройка секретов | [SECRETS_SETUP.ru.md](SECRETS_SETUP.ru.md) |
+| Устранение неполадок | [TROUBLESHOOTING.ru.md](TROUBLESHOOTING.ru.md) |
 | Upgrade / rollback | [UPGRADE_AND_ROLLBACK.ru.md](UPGRADE_AND_ROLLBACK.ru.md) |
 | Миграции | [MIGRATIONS.ru.md](MIGRATIONS.ru.md) |
 | Контрольный список релиза | [RELEASE_CHECKLIST.ru.md](RELEASE_CHECKLIST.ru.md) |

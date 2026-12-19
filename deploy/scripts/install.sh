@@ -4,6 +4,7 @@ set -euo pipefail
 INSTANCE=""
 RESTORE=""
 PROFILE="${PROFILE:-prod}"  # prod | dev
+DRY_RUN=0
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 
 while [[ $# -gt 0 ]]; do
@@ -11,12 +12,13 @@ while [[ $# -gt 0 ]]; do
     --instance) INSTANCE="$2"; shift 2 ;;
     --restore) RESTORE="$2"; shift 2 ;;
     --profile) PROFILE="$2"; shift 2 ;;
+    --dry-run) DRY_RUN=1; shift ;;
     *) echo "Unknown arg: $1"; exit 1 ;;
   esac
 done
 
 if [[ -z "$INSTANCE" ]]; then
-  echo "Usage: install.sh --instance <hub_id> [--profile prod|dev] [--restore backup.tar.gz]"
+  echo "Usage: install.sh --instance <hub_id> [--profile prod|dev] [--restore backup.tar.gz] [--dry-run]"
   exit 1
 fi
 
@@ -42,6 +44,13 @@ fi
 export HUB_ID="$INSTANCE"
 export HUB_INSTANCE="$INSTANCE"
 
+if [[ "$DRY_RUN" == "1" ]]; then
+  echo "DRY-RUN install instance=$INSTANCE profile=$PROFILE"
+  echo "Would use compose profile=$PROFILE and wait for readiness."
+  echo "No containers, volumes, or secrets files are changed."
+  exit 0
+fi
+
 if [[ "$PROFILE" == "dev" ]]; then
   COMPOSE_FILE="$ROOT/deploy/docker/docker-compose.yml"
   echo "Building and starting DEV hub: $INSTANCE"
@@ -54,9 +63,10 @@ else
 fi
 
 echo "Waiting for health..."
-API_URL="${API_URL:-http://localhost:8000/health}"
 if [[ "$PROFILE" != "dev" ]]; then
   API_URL="${API_URL:-http://localhost:${API_PORT:-8100}/readyz}"
+else
+  API_URL="${API_URL:-http://localhost:8000/health}"
 fi
 API_URL="$API_URL" "$ROOT/deploy/scripts/healthcheck.sh" --instance "$INSTANCE"
 echo "Install complete."

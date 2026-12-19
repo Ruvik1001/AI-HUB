@@ -300,6 +300,11 @@ jobs:
             AIHUB_RESTORE_EVIDENCE=docs/releases/RESTORE_DRILL_EVIDENCE.md \
             ./deploy/scripts/restore_drill.sh
         # Live PASS only when this job succeeds; local hosts without Docker remain NOT RUN
+      - name: Production /readyz startup smoke (disposable compose)
+        run: |
+          chmod +x deploy/scripts/*.sh
+          ./deploy/scripts/readyz_startup_smoke.sh
+        # Builds prod images and waits for /readyz without weakening worker/Redis checks.
 
   web:
     runs-on: ubuntu-latest

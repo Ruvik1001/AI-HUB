@@ -51,6 +51,7 @@ media_deploy.tar
 agent-transcripts/
 
 # Data & logs
+diagnostic-bundles/
 data/
 # Keep Local Runtime seed catalog in the package (ignored by blanket data/ above)
 !apps/local-runtime/data/
