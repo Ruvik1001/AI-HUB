@@ -145,7 +145,7 @@ export default function TasksPage() {
   return (
     <AppShell title="Tasks" subtitle="Durable work — statuses match the task engine">
       {error && <p style={{ color: "var(--danger)" }}>{error}</p>}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1.2fr", gap: "1rem" }}>
+      <div className="task-layout">
         <section className="panel stack">
           <div className="row">
             <input
@@ -165,11 +165,7 @@ export default function TasksPage() {
               <button
                 key={t.id}
                 type="button"
-                className="secondary"
-                style={{
-                  textAlign: "left",
-                  background: selected?.id === t.id ? "#13231f" : undefined,
-                }}
+                className={`task-item${selected?.id === t.id ? " active" : ""}`}
                 onClick={() => void openTask(t.id)}
               >
                 <div>{t.title}</div>

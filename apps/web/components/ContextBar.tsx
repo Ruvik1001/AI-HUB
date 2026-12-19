@@ -62,8 +62,8 @@ export default function ContextBar({
           </Link>
         </div>
       </div>
-      <p className="muted" style={{ margin: "0.45rem 0 0", fontSize: 12 }}>
-        {t("chat_vs_task")} · {t("capability_source")}
+      <p className="muted context-help">
+        {t("chat_vs_task")}
       </p>
     </div>
   );

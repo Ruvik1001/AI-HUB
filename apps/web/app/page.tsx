@@ -4,10 +4,12 @@ import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
 import AppShell, { StatusBadge } from "../components/AppShell";
 import ContextBar from "../components/ContextBar";
+import LoginScreen from "../components/LoginScreen";
 import { ErrorPanel, LoadingState } from "../components/ui";
 import { needsSetup } from "../lib/capabilities";
 import { api, getToken, setToken } from "../lib/api";
 import { t } from "../lib/i18n";
+import { useLocale } from "../lib/useLocale";
 
 type Dash = {
   hub_id: string;
@@ -32,6 +34,7 @@ type Caps = {
 };
 
 export default function HomePage() {
+  const locale = useLocale();
   const [email, setEmail] = useState("owner@example.com");
   const [password, setPassword] = useState("");
   const [authed, setAuthed] = useState(false);
@@ -90,30 +93,14 @@ export default function HomePage() {
 
   if (!authed) {
     return (
-      <main style={{ maxWidth: 480, margin: "10vh auto", padding: "1rem" }}>
-        <h1 style={{ fontSize: "2rem", marginBottom: "0.25rem" }}>AI Hub Factory</h1>
-        <p className="muted">Self-hosted AI workspace for teams</p>
-        <form className="panel stack" style={{ marginTop: "1.5rem" }} onSubmit={(e) => onAuth(e, "login")}>
-          <label className="stack" htmlFor="login-email">
-            <span className="muted">Email</span>
-            <input id="login-email" name="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} />
-          </label>
-          <label className="stack" htmlFor="login-password">
-            <span className="muted">Password</span>
-            <input id="login-password" name="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-          </label>
-          {error && <p style={{ color: "var(--danger)" }}>{error}</p>}
-          <div className="row">
-            <button type="submit">{t("sign_in")}</button>
-            <button type="button" className="secondary" onClick={(e) => onAuth(e as unknown as FormEvent, "register")}>
-              {t("register")}
-            </button>
-          </div>
-          <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-            New instance? After sign-in, open <strong>Setup</strong> for the operator checklist.
-          </p>
-        </form>
-      </main>
+      <LoginScreen
+        email={email}
+        password={password}
+        error={error}
+        onEmail={setEmail}
+        onPassword={setPassword}
+        onSubmit={onAuth}
+      />
     );
   }
 
@@ -121,7 +108,7 @@ export default function HomePage() {
 
   return (
     <AppShell
-      title="Home"
+      title={t("home_title", locale)}
       subtitle={`${me?.email || ""} · hub ${dash?.hub_id || "…"}`}
       actions={
         <div className="row">
@@ -130,10 +117,10 @@ export default function HomePage() {
             Hub {dash?.hub_health?.status || "…"}
           </span>
           <Link className="nav-link" href="/setup" style={{ border: "1px solid var(--line)" }}>
-            {t("nav_setup")}
+            {t("nav_setup", locale)}
           </Link>
           <Link className="nav-link" href="/chat" style={{ border: "1px solid var(--line)" }}>
-            {t("nav_chat")}
+            {t("nav_chat", locale)}
           </Link>
           <button
             className="secondary"
@@ -143,7 +130,7 @@ export default function HomePage() {
               setAuthed(false);
             }}
           >
-            {t("sign_out")}
+            {t("sign_out", locale)}
           </button>
         </div>
       }
@@ -165,72 +152,86 @@ export default function HomePage() {
         />
       )}
 
-      {needsSetup(caps) && (
+      {caps && needsSetup(caps) && (
         <div className="panel stack" style={{ marginBottom: "1rem" }} role="status">
-          <strong>Configuration required</strong>
+          <strong>{t("config_required", locale)}</strong>
           <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-            Chat/models need a provider (or lab <code>LLM_MOCK=1</code>). Use the Setup wizard — do not treat missing
-            keys as a green product.
+            {t("config_required_body", locale)}
           </p>
           <Link href="/setup" className="nav-link" style={{ border: "1px solid var(--line)", width: "fit-content" }}>
-            Open Setup →
+            {t("open_setup", locale)} →
           </Link>
         </div>
       )}
 
       {dash && (
         <div className="stack" style={{ gap: "1rem" }}>
+          <section className="launch-row">
+            <Link className="launch-card" href="/chat">
+              <strong>{t("launch_chat", locale)}</strong>
+              <span className="muted">{t("chat_empty", locale)}</span>
+            </Link>
+            <Link className="launch-card" href="/tasks">
+              <strong>{t("launch_tasks", locale)}</strong>
+              <span className="muted">{t("chat_vs_task", locale)}</span>
+            </Link>
+            <Link className="launch-card" href="/models">
+              <strong>{t("launch_models", locale)}</strong>
+              <span className="muted">{t("models_providers", locale)}</span>
+            </Link>
+          </section>
+
           <section className="grid-cards">
             <div className="panel stack">
-              <strong>Spend today</strong>
-              <div style={{ fontSize: "1.4rem", fontWeight: 700 }}>
+              <strong>{t("spend_today", locale)}</strong>
+              <div className="stat-value">
                 ${dash.usage.daily_spend.toFixed(4)}
               </div>
               <span className="muted">limit ${dash.usage.limits.daily_usd}</span>
             </div>
             <div className="panel stack">
-              <strong>Spend month</strong>
-              <div style={{ fontSize: "1.4rem", fontWeight: 700 }}>
+              <strong>{t("spend_month", locale)}</strong>
+              <div className="stat-value">
                 ${dash.usage.monthly_spend.toFixed(4)}
               </div>
               <span className="muted">hub ${dash.usage.hub_monthly_spend.toFixed(4)}</span>
             </div>
             <div className="panel stack">
-              <strong>Redis</strong>
+              <strong>{t("redis", locale)}</strong>
               <div className="row">
                 <span className={`status-dot ${dash.hub_health.redis === "ok" ? "ok" : "err"}`} />
                 {dash.hub_health.redis}
               </div>
-              <span className="muted">Queue / approvals durability</span>
+              <span className="muted">{t("redis_hint", locale)}</span>
             </div>
             <div className="panel stack">
-              <strong>Needs you</strong>
-              <div style={{ fontSize: "1.4rem", fontWeight: 700 }}>
+              <strong>{t("needs_you", locale)}</strong>
+              <div className="stat-value">
                 {dash.waiting_confirmation.length}
               </div>
-              <Link href="/tasks">Review confirmations →</Link>
+              <Link href="/tasks">{t("review_confirmations", locale)} →</Link>
             </div>
           </section>
 
           <section className="grid-cards">
             <div className="panel stack">
               <div className="row" style={{ justifyContent: "space-between" }}>
-                <strong>Active tasks</strong>
-                <Link href="/tasks">All</Link>
+                <strong>{t("active_tasks", locale)}</strong>
+                <Link href="/tasks">{t("all", locale)}</Link>
               </div>
-              {dash.active_tasks.length === 0 && <p className="empty">No active tasks</p>}
-              {dash.active_tasks.map((t) => (
-                <Link key={t.id} href={`/tasks?id=${t.id}`} className="muted" style={{ textDecoration: "none" }}>
-                  {t.title} · {t.status}
+              {dash.active_tasks.length === 0 && <p className="empty">{t("no_active_tasks", locale)}</p>}
+              {dash.active_tasks.map((task) => (
+                <Link key={task.id} href={`/tasks?id=${task.id}`} className="muted" style={{ textDecoration: "none" }}>
+                  {task.title} · {task.status}
                 </Link>
               ))}
             </div>
             <div className="panel stack">
               <div className="row" style={{ justifyContent: "space-between" }}>
-                <strong>Recent chats</strong>
-                <Link href="/chat">Chat</Link>
+                <strong>{t("recent_chats", locale)}</strong>
+                <Link href="/chat">{t("nav_chat", locale)}</Link>
               </div>
-              {dash.conversations.length === 0 && <p className="empty">Start a conversation</p>}
+              {dash.conversations.length === 0 && <p className="empty">{t("start_conversation", locale)}</p>}
               {dash.conversations.map((c) => (
                 <Link
                   key={c.id}
@@ -244,10 +245,10 @@ export default function HomePage() {
             </div>
             <div className="panel stack">
               <div className="row" style={{ justifyContent: "space-between" }}>
-                <strong>Projects</strong>
-                <Link href="/projects">Manage</Link>
+                <strong>{t("projects", locale)}</strong>
+                <Link href="/projects">{t("manage", locale)}</Link>
               </div>
-              {dash.projects.length === 0 && <p className="empty">No projects yet</p>}
+              {dash.projects.length === 0 && <p className="empty">{t("no_projects", locale)}</p>}
               {dash.projects.map((p) => (
                 <div key={p.id} className="muted" style={{ fontSize: 13 }}>
                   {p.name} · {p.mode}
@@ -256,11 +257,11 @@ export default function HomePage() {
               ))}
             </div>
             <div className="panel stack">
-              <strong>Completed</strong>
+              <strong>{t("completed", locale)}</strong>
               {dash.recent_completed.length === 0 && <p className="empty">—</p>}
-              {dash.recent_completed.map((t) => (
-                <div key={t.id} className="muted" style={{ fontSize: 13 }}>
-                  {t.title}
+              {dash.recent_completed.map((task) => (
+                <div key={task.id} className="muted" style={{ fontSize: 13 }}>
+                  {task.title}
                 </div>
               ))}
             </div>
@@ -269,7 +270,7 @@ export default function HomePage() {
           {caps && (
             <section className="panel stack">
               <div className="row" style={{ justifyContent: "space-between" }}>
-                <strong>Capability status</strong>
+                <strong>{t("capability_status", locale)}</strong>
                 <span className="muted">{caps.version}</span>
               </div>
               <div className="row" style={{ gap: "0.5rem" }}>
@@ -280,7 +281,7 @@ export default function HomePage() {
                 ))}
               </div>
               <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-                Experimental features are visible but not GA for pilot trust.
+                {t("experimental_note", locale)}
               </p>
             </section>
           )}

@@ -5,19 +5,19 @@ import { usePathname } from "next/navigation";
 import { ReactNode, useEffect, useState } from "react";
 import { Locale, getLocale, setLocale, t, MsgKey } from "../lib/i18n";
 
-const NAV: { href: string; key: MsgKey }[] = [
-  { href: "/", key: "nav_home" },
-  { href: "/setup", key: "nav_setup" },
-  { href: "/chat", key: "nav_chat" },
-  { href: "/projects", key: "nav_projects" },
-  { href: "/tasks", key: "nav_tasks" },
-  { href: "/agents", key: "nav_agents" },
-  { href: "/skills", key: "nav_skills" },
-  { href: "/integrations", key: "nav_integrations" },
-  { href: "/models", key: "nav_models" },
-  { href: "/mcp", key: "nav_tools" },
-  { href: "/usage", key: "nav_usage" },
-  { href: "/settings", key: "nav_settings" },
+const NAV: { href: string; key: MsgKey; group: MsgKey }[] = [
+  { href: "/", key: "nav_home", group: "nav_work" },
+  { href: "/chat", key: "nav_chat", group: "nav_work" },
+  { href: "/tasks", key: "nav_tasks", group: "nav_work" },
+  { href: "/projects", key: "nav_projects", group: "nav_work" },
+  { href: "/agents", key: "nav_agents", group: "nav_build" },
+  { href: "/skills", key: "nav_skills", group: "nav_build" },
+  { href: "/models", key: "nav_models", group: "nav_build" },
+  { href: "/mcp", key: "nav_tools", group: "nav_build" },
+  { href: "/setup", key: "nav_setup", group: "nav_operate" },
+  { href: "/integrations", key: "nav_integrations", group: "nav_operate" },
+  { href: "/usage", key: "nav_usage", group: "nav_operate" },
+  { href: "/settings", key: "nav_settings", group: "nav_operate" },
 ];
 
 export function StatusBadge({ status }: { status?: string }) {
@@ -57,11 +57,16 @@ export default function AppShell({
   const [theme, setTheme] = useState<"dark" | "light">("dark");
 
   useEffect(() => {
-    setLoc(getLocale());
+    const loc = getLocale();
+    setLoc(loc);
+    document.documentElement.lang = loc;
     const saved = localStorage.getItem("aihub_theme");
     if (saved === "light" || saved === "dark") {
       setTheme(saved);
       document.documentElement.setAttribute("data-theme", saved);
+    } else {
+      setTheme("dark");
+      document.documentElement.setAttribute("data-theme", "dark");
     }
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       document.documentElement.setAttribute("data-reduced-motion", "1");
@@ -72,6 +77,7 @@ export default function AppShell({
     const next: Locale = locale === "en" ? "ru" : "en";
     setLocale(next);
     setLoc(next);
+    window.dispatchEvent(new Event("aihub-locale"));
   }
 
   function toggleTheme() {
@@ -81,6 +87,8 @@ export default function AppShell({
     document.documentElement.setAttribute("data-theme", next);
   }
 
+  const groups = ["nav_work", "nav_build", "nav_operate"] as MsgKey[];
+
   return (
     <div className="app-shell">
       <a href="#main-content" className="skip-link">
@@ -88,25 +96,35 @@ export default function AppShell({
       </a>
       <aside className="app-nav panel" aria-label="Primary">
         <div className="brand">
-          <div className="brand-mark">AI Hub</div>
-          <div className="muted" style={{ fontSize: 12 }}>
-            Factory
+          <div className="login-logo" aria-hidden="true">
+            AH
+          </div>
+          <div>
+            <div className="brand-mark">AI Hub</div>
+            <div className="muted" style={{ fontSize: 12 }}>
+              Workspace
+            </div>
           </div>
         </div>
-        <nav className="stack" style={{ gap: "0.35rem" }} aria-label="Main">
-          {NAV.map((item) => {
-            const active = item.href === "/" ? path === "/" : path.startsWith(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`nav-link${active ? " active" : ""}`}
-                aria-current={active ? "page" : undefined}
-              >
-                {t(item.key, locale)}
-              </Link>
-            );
-          })}
+        <nav className="stack" style={{ gap: "0.7rem" }} aria-label="Main">
+          {groups.map((group) => (
+            <div className="nav-group" key={group}>
+              <div className="nav-label">{t(group, locale)}</div>
+              {NAV.filter((item) => item.group === group).map((item) => {
+                const active = item.href === "/" ? path === "/" : path.startsWith(item.href);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className={`nav-link${active ? " active" : ""}`}
+                    aria-current={active ? "page" : undefined}
+                  >
+                    {t(item.key, locale)}
+                  </Link>
+                );
+              })}
+            </div>
+          ))}
         </nav>
         <div className="row" style={{ marginTop: "auto", gap: "0.35rem" }}>
           <button type="button" className="secondary" onClick={toggleLocale} aria-label="Toggle language">
@@ -122,7 +140,7 @@ export default function AppShell({
           <header className="app-header row" style={{ justifyContent: "space-between" }}>
             <div>
               {title && (
-                <h1 style={{ margin: 0, fontSize: "1.45rem" }} id="page-title">
+                <h1 className="page-title" id="page-title">
                   {title}
                 </h1>
               )}

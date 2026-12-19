@@ -4,9 +4,12 @@ import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import AppShell from "../../components/AppShell";
 import ContextBar from "../../components/ContextBar";
+import LoginScreen from "../../components/LoginScreen";
 import { ErrorPanel } from "../../components/ui";
 import { Capabilities, fetchCapabilities } from "../../lib/capabilities";
 import { api, getToken, setToken } from "../../lib/api";
+import { t } from "../../lib/i18n";
+import { useLocale } from "../../lib/useLocale";
 
 type Agent = { id: string; name: string; goal: string; model_tier: string; category: string };
 type ChatMsg = {
@@ -35,6 +38,7 @@ const TIERS = ["auto", "nano", "cheap", "standard", "strong"] as const;
 const THINK = ["auto", "minimal", "low", "medium", "high"] as const;
 
 export default function ChatPage() {
+  const locale = useLocale();
   const [email, setEmail] = useState("owner@example.com");
   const [password, setPassword] = useState("");
   const [authed, setAuthed] = useState(false);
@@ -378,35 +382,21 @@ export default function ChatPage() {
 
   if (!authed) {
     return (
-      <main style={{ maxWidth: 480, margin: "10vh auto", padding: "1rem" }}>
-        <h1 style={{ fontSize: "2rem", marginBottom: "0.25rem" }}>AI Hub Factory</h1>
-        <p className="muted">
-          <Link href="/">Home</Link> · Sign in to chat
-        </p>
-        <form className="panel stack" style={{ marginTop: "1.5rem" }} onSubmit={(e) => onAuth(e, "login")}>
-          <label className="stack">
-            <span className="muted">Email</span>
-            <input value={email} onChange={(e) => setEmail(e.target.value)} />
-          </label>
-          <label className="stack">
-            <span className="muted">Password</span>
-            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
-          </label>
-          {error && <p style={{ color: "var(--danger)" }}>{error}</p>}
-          <div className="row">
-            <button type="submit">Sign in</button>
-            <button type="button" className="secondary" onClick={(e) => onAuth(e as unknown as FormEvent, "register")}>
-              Register
-            </button>
-          </div>
-        </form>
-      </main>
+      <LoginScreen
+        email={email}
+        password={password}
+        error={error}
+        onEmail={setEmail}
+        onPassword={setPassword}
+        onSubmit={onAuth}
+        extra={t("login_hint", locale)}
+      />
     );
   }
 
   return (
     <AppShell
-      title="Chat"
+      title={t("chat_title", locale)}
       subtitle={`${me?.email || ""} · ${mode}${operatorOn ? " · Operator" : ""}`}
       actions={
         <div className="row">
@@ -425,7 +415,7 @@ export default function ChatPage() {
               setAuthed(false);
             }}
           >
-            Sign out
+            {t("sign_out", locale)}
           </button>
         </div>
       }
@@ -444,48 +434,36 @@ export default function ChatPage() {
         }
       />
       {error && <ErrorPanel error={error} onRetry={() => setError("")} />}
-      <div className="chat-layout" style={{ display: "grid", gridTemplateColumns: "220px 1fr 260px", gap: "1rem" }}>
-        <aside className="panel stack" style={{ maxHeight: "75vh", overflow: "auto" }} aria-label="Conversations">
+      <div className="chat-layout">
+        <aside className="panel stack chat-list" aria-label="Conversations">
           <div className="row" style={{ justifyContent: "space-between" }}>
-            <strong>Chats</strong>
-            <button type="button" className="secondary" onClick={() => void newChat()} aria-label="New chat">+</button>
+            <strong>{t("chat_title", locale)}</strong>
+            <button type="button" className="secondary" onClick={() => void newChat()} aria-label={t("new_chat", locale)}>+</button>
           </div>
-          {chats.length === 0 && <p className="muted" style={{ fontSize: 13 }}>No chats yet</p>}
+          {chats.length === 0 && <p className="muted" style={{ fontSize: 13 }}>{t("no_chats", locale)}</p>}
           {chats.map((c) => (
-            <div
-              key={c.id}
-              className="panel"
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") void selectChat(c.id);
-              }}
-              style={{
-                background: conversationId === c.id ? "#13231f" : "#0e1626",
-                cursor: "pointer",
-                padding: "0.5rem",
-              }}
-              onClick={() => void selectChat(c.id)}
-            >
-              <div style={{ fontSize: 13 }}>{c.title || c.id.slice(0, 8)}</div>
-              <div className="muted" style={{ fontSize: 11 }}>{c.session_mode} · {c.model_tier}</div>
+            <div key={c.id} className="chat-item-row">
               <button
                 type="button"
-                className="secondary"
-                style={{ marginTop: 6, fontSize: 11 }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void deleteChat(c.id);
-                }}
+                className={`chat-item${conversationId === c.id ? " active" : ""}`}
+                onClick={() => void selectChat(c.id)}
               >
-                delete
+                <div>{c.title || c.id.slice(0, 8)}</div>
+                <div className="muted" style={{ fontSize: 11 }}>{c.session_mode} · {c.model_tier}</div>
+              </button>
+              <button
+                type="button"
+                className="ghost"
+                onClick={() => void deleteChat(c.id)}
+              >
+                ×
               </button>
             </div>
           ))}
         </aside>
 
-        <section className="panel stack" style={{ minHeight: "70vh" }}>
-          <div className="row">
+        <section className="panel chat-thread">
+          <div className="chat-toolbar">
             <select
               value={mode}
               onChange={(e) => {
@@ -493,7 +471,6 @@ export default function ChatPage() {
                 setMode(v);
                 void savePrefs({ default_session_mode: v });
               }}
-              style={{ width: 130 }}
             >
               {MODES.map((m) => (
                 <option key={m} value={m}>{m}</option>
@@ -505,17 +482,15 @@ export default function ChatPage() {
                 setModelPref(e.target.value);
                 void savePrefs({ preferred_model_tier: e.target.value });
               }}
-              style={{ width: 120 }}
               title="Model tier pref"
             >
-              {TIERS.map((t) => (
-                <option key={t} value={t}>model:{t}</option>
+              {TIERS.map((tierName) => (
+                <option key={tierName} value={tierName}>model:{tierName}</option>
               ))}
             </select>
             <select
               value={localDeviceId}
               onChange={(e) => setLocalDeviceId(e.target.value)}
-              style={{ width: 160 }}
               title="Paired Local Runtime node"
             >
               <option value="">node: hub</option>
@@ -531,11 +506,10 @@ export default function ChatPage() {
                 setThinking(e.target.value);
                 void savePrefs({ thinking_level: e.target.value });
               }}
-              style={{ width: 120 }}
               title="Thinking level"
             >
-              {THINK.map((t) => (
-                <option key={t} value={t}>think:{t}</option>
+              {THINK.map((level) => (
+                <option key={level} value={level}>think:{level}</option>
               ))}
             </select>
             <select value={agentId} onChange={(e) => setAgentId(e.target.value)} style={{ flex: 1 }}>
@@ -546,43 +520,33 @@ export default function ChatPage() {
               ))}
             </select>
           </div>
-          <div className="stack" style={{ flex: 1, overflow: "auto", maxHeight: "50vh" }}>
+          <div className="chat-messages">
             {messages.length === 0 && (
-              <p className="muted">Диалог общий с Telegram/VS Code (continuum). Можно прикрепить файл.</p>
+              <p className="muted">{t("chat_empty", locale)}</p>
             )}
             {messages.map((m, i) => (
               <div
                 key={i}
-                className="panel"
-                style={{
-                  background:
-                    m.role === "user"
-                      ? "#0e1626"
-                      : m.role === "trace"
-                        ? "#101828"
-                        : m.role === "suggest"
-                          ? "#101828"
-                          : "#13231f",
-                  borderColor:
-                    m.role === "trace"
-                      ? "rgba(100,160,255,.35)"
+                className={`msg ${
+                  m.role === "user"
+                    ? "msg-user"
+                    : m.role === "trace"
+                      ? "msg-trace"
                       : m.role === "suggest"
-                        ? "rgba(100,200,120,.4)"
-                        : undefined,
-                }}
+                        ? "msg-suggest"
+                        : "msg-assistant"
+                }`}
               >
-                <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>
+                <div className="msg-role">
                   {m.role === "trace"
                     ? m.kind === "reasoning"
-                      ? "💭 reasoning"
-                      : "⚙️ tool"
+                      ? "reasoning"
+                      : "tool"
                     : m.role === "suggest"
                       ? "mode hint"
                       : m.role}
                 </div>
-                <div style={{ whiteSpace: "pre-wrap", fontFamily: "var(--mono)", fontSize: m.role === "trace" ? 12 : 14 }}>
-                  {m.content}
-                </div>
+                <div className="msg-body">{m.content}</div>
                 {m.role === "suggest" && m.suggestMode && (
                   <div className="row" style={{ marginTop: 8, gap: 8 }}>
                     <button
@@ -594,7 +558,7 @@ export default function ChatPage() {
                         if (m.resend) setInput(m.resend);
                       }}
                     >
-                      Переключить в {m.suggestMode}
+                      Switch to {m.suggestMode}
                     </button>
                   </div>
                 )}
@@ -607,9 +571,9 @@ export default function ChatPage() {
           {fileNote && (
             <pre className="muted" style={{ margin: 0, fontSize: 12, whiteSpace: "pre-wrap" }}>{fileNote}</pre>
           )}
-          <form className="row" onSubmit={sendChat}>
-            <label className="secondary" style={{ padding: "0.45rem 0.7rem", cursor: "pointer" }}>
-              📎
+          <form className="composer" onSubmit={sendChat}>
+            <label className="attach-btn" aria-label="Attach file">
+              +
               <input
                 type="file"
                 style={{ display: "none" }}
@@ -619,22 +583,21 @@ export default function ChatPage() {
             <input
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Message…"
-              style={{ flex: 1 }}
+              placeholder={t("message_placeholder", locale)}
             />
-            <button type="submit">Send</button>
+            <button type="submit">{t("send", locale)}</button>
           </form>
           {error && <p style={{ color: "var(--danger)" }}>{error}</p>}
         </section>
 
-        <aside className="stack">
+        <aside className="stack chat-side">
           <div className="panel stack">
-            <strong>Working Profile</strong>
+            <strong>{t("working_profile", locale)}</strong>
             <textarea rows={5} value={profileNotes} onChange={(e) => setProfileNotes(e.target.value)} placeholder="How I work…" />
-            <button type="button" onClick={() => void saveProfile()}>Save profile</button>
+            <button type="button" onClick={() => void saveProfile()}>{t("save_profile", locale)}</button>
           </div>
           <div className="panel stack">
-            <strong>Budget</strong>
+            <strong>{t("budget", locale)}</strong>
             {usage ? (
               <p className="muted" style={{ margin: 0, fontSize: 13 }}>
                 Day ${usage.daily_spend.toFixed(4)} / {usage.limits.daily_usd}
@@ -652,13 +615,13 @@ export default function ChatPage() {
             </div>
           </div>
           <div className="panel stack">
-            <strong>Workspace</strong>
+            <strong>{t("workspace", locale)}</strong>
             <p className="muted" style={{ margin: 0, fontSize: 13 }}>
               Modes: Ask (Q&A) · Plan (outline) · Agent (tools) · Debug · Multitask
             </p>
-            <Link href="/settings">Telegram, Operator, Users →</Link>
-            <Link href="/models">Models & providers →</Link>
-            <Link href="/tasks">Tasks →</Link>
+            <Link href="/settings">{t("settings_link", locale)} →</Link>
+            <Link href="/models">{t("models_providers", locale)} →</Link>
+            <Link href="/tasks">{t("tasks_link", locale)} →</Link>
           </div>
           {operatorOn && (
             <div className="panel stack">

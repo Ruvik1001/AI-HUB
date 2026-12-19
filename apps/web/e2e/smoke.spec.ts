@@ -9,7 +9,7 @@ test.describe("Hub web smoke", () => {
     const res = await page.goto("/");
     test.skip(!res || res.status() >= 500, "web not reachable — E2E NOT RUN");
     await expect(page.getByRole("heading", { name: /AI Hub/i })).toBeVisible();
-    await expect(page.getByRole("button", { name: /sign in/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /sign in|войти/i })).toBeVisible();
   });
 
   test("setup route requires auth empty-state", async ({ page }) => {
@@ -23,7 +23,7 @@ test.describe("Hub web smoke", () => {
     const res = await page.goto("/");
     test.skip(!res || res.status() >= 500, "web not reachable");
     await expect(page.locator(".app-shell")).toHaveCount(0); // login has no shell
-    await expect(page.getByRole("button", { name: /sign in/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /sign in|войти/i })).toBeVisible();
   });
 });
 
@@ -39,7 +39,7 @@ test.describe("Authenticated flows (optional credentials)", () => {
     await page.goto("/");
     await page.getByLabel(/email/i).fill(email);
     await page.locator('input[type="password"]').fill(password);
-    await page.getByRole("button", { name: /sign in/i }).click();
+    await page.getByRole("button", { name: /sign in|войти/i }).click();
     await page.goto("/setup");
     await expect(page.getByText(/first-run setup|первичная настройка/i)).toBeVisible();
     await expect(page.getByText(/provider setup|провайдер/i)).toBeVisible();
