@@ -144,9 +144,9 @@ Priority: P0 blocks safe use or commercial claim; P1 required for the master-con
 | Component | CI vs required levels |
 | Evidence | default pytest sqlite+mock; Playwright not in CI; bot E2E absent; installer smoke absent; live LLM skipped; chaos drills documented NOT RUN |
 | Risk | green CI overstates readiness |
-| Fix | add live Postgres auth test; ARQ integration without `AIHUB_SKIP_ARQ` for a subset; installer smoke job; keep skips visible |
-| Depends | Docker on runners (already on GH) |
-| Acceptance | new jobs fail closed; skipped ≠ passed in reports |
+| Fix | live Postgres auth (03a); ARQ enqueue without `AIHUB_SKIP_ARQ` (`test_arq_enqueue_live`, 03c); keep skips visible |
+| Remaining | installer smoke, Playwright/bot E2E, live LLM, compose chaos — still missing |
+| Status | PARTIAL — auth+ARQ CI steps; other levels still open |
 | Compat | n/a |
 
 ### G-P1-09 Worker has no HTTP health

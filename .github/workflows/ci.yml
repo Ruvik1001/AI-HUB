@@ -185,6 +185,38 @@ jobs:
           AIHUB_APPROVALS_MEMORY: "1"
           AIHUB_INTEGRATIONS_MOCK: "1"
           INTEGRATION_SECRET_KEY: "ci-integration-secret-key-please-change"
+      - name: Live ARQ enqueue (Redis, AIHUB_SKIP_ARQ=0)
+        run: |
+          # G-P1-08: subset without silent skip-as-pass. Exit 5 = nothing ran.
+          set +e
+          uv run pytest -q tests/test_arq_enqueue_live.py --tb=short -rs | tee /tmp/arq_live.txt
+          code=${PIPESTATUS[0]}
+          set -e
+          if [ "$code" -eq 5 ]; then
+            echo "FAIL: live ARQ suite collected nothing"
+            exit 1
+          fi
+          if grep -q "skipped" /tmp/arq_live.txt && ! grep -qE "[0-9]+ passed" /tmp/arq_live.txt; then
+            echo "FAIL: live ARQ entirely skipped — Redis/ARQ evidence missing"
+            exit 1
+          fi
+          exit "$code"
+        env:
+          LLM_MOCK: "1"
+          AIHUB_SKIP_ARQ: "0"
+          AIHUB_ALLOW_INLINE_TASKS: "0"
+          AIHUB_EXECUTION_PROFILE: "dev"
+          REDIS_URL: redis://localhost:6379/0
+          DATABASE_URL: postgresql+asyncpg://aihub:aihub@localhost:5432/aihub
+      - name: Postgres durable job lease (no silent skip)
+        run: |
+          uv run pytest -q tests/test_jobs_pg_lease.py --tb=short -rs
+        env:
+          AIHUB_PG_ADMIN_URL: postgresql+asyncpg://aihub:aihub@localhost:5432/aihub
+          DATABASE_URL: postgresql+asyncpg://aihub:aihub@localhost:5432/aihub
+          AIHUB_SKIP_ARQ: "0"
+          REDIS_URL: redis://localhost:6379/0
+          LLM_MOCK: "1"
       - name: Secret scan (gitleaks)
         run: |
           curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz" \
