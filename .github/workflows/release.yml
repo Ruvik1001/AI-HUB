@@ -1,5 +1,6 @@
-# Release: immutable digests, SBOM, container CRITICAL scan, metadata, optional cosign.
-# No GHCR publish if P0 steps fail or SBOM/tool gates are UNVERIFIED while publish=true.
+# Controlled Hub release. Arbitrary main pushes do not publish.
+# Publish uses immutable version + sha tags and records image digests.
+# Existing GitHub Releases and published tags are never overwritten or moved.
 name: Release
 
 on:
@@ -8,19 +9,24 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: "Push images to GHCR (requires permissions + green gates)"
+        description: "Push images to GHCR and create a GitHub Release"
         type: boolean
         default: false
+      channel:
+        description: "preview or stable"
+        type: choice
+        options: [preview, stable]
+        default: preview
 
 permissions:
-  contents: read
+  contents: write
   packages: write
   id-token: write
   attestations: write
+  actions: read
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_BASE: ghcr.io/${{ github.repository_owner }}/aihub-runtime
 
 jobs:
   preflight:
@@ -28,47 +34,97 @@ jobs:
     outputs:
       version: ${{ steps.ver.outputs.version }}
       publish: ${{ steps.flags.outputs.publish }}
+      sha: ${{ steps.ver.outputs.sha }}
+      channel: ${{ steps.flags.outputs.channel }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: astral-sh/setup-uv@v4
         with:
           version: "0.13.6"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Sync + version gate
+      - name: Version, matrix, and dirty-tree gates
         id: ver
         run: |
           uv sync --all-packages
           uv run python scripts/check_version.py
+          uv run python scripts/check_hub_ide_contract.py
+          uv run python scripts/check_release_matrix.py
           VER="$(tr -d '\r\n' < VERSION)"
+          SHA="$(git rev-parse HEAD)"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
-          TAG="${GITHUB_REF_NAME:-}"
-          if [[ "$TAG" == v* ]]; then
-            expect="v${VER}"
-            if [[ "$TAG" != "$expect" && "$TAG" != "v${VER}" ]]; then
-              echo "Tag $TAG must match VERSION file v$VER (or workflow_dispatch without tag)"
-              # Allow workflow_dispatch without tag match; enforce on tag pushes
-              if [[ "${{ github.event_name }}" == "push" ]]; then
-                [[ "$TAG" == "v${VER}" ]] || exit 1
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "Refusing release: working tree is dirty"
+            exit 1
+          fi
+          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+            TAG="${GITHUB_REF_NAME}"
+            if [ "$TAG" != "v${VER}" ]; then
+              echo "Tag $TAG must equal v$VER"
+              exit 1
+            fi
+            if git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null; then
+              REMOTE_SHA="$(git ls-remote origin "refs/tags/${TAG}^{}" | awk '{print $1}')"
+              if [ -z "$REMOTE_SHA" ]; then
+                REMOTE_SHA="$(git ls-remote origin "refs/tags/${TAG}" | awk '{print $1}')"
+              fi
+              if [ -n "$REMOTE_SHA" ] && [ "$REMOTE_SHA" != "$SHA" ]; then
+                echo "Refusing to move published tag $TAG ($REMOTE_SHA != $SHA)"
+                exit 1
               fi
             fi
           fi
-      - name: Publish flag
+      - name: Require green CI on exact SHA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SHA="${{ steps.ver.outputs.sha }}"
+          RUNS="$(gh run list --repo "${GITHUB_REPOSITORY}" --commit "$SHA" --workflow CI --json conclusion,status,databaseId,url)"
+          echo "$RUNS"
+          echo "$RUNS" | python3 -c '
+          import json,sys
+          rows=json.load(sys.stdin)
+          ok=[r for r in rows if r.get("status")=="completed" and r.get("conclusion")=="success"]
+          if not ok:
+              raise SystemExit("CI is not success on this SHA")
+          print("CI green", ok[0]["url"])
+          '
+      - name: Publish and channel flags
         id: flags
         run: |
           PUB=false
-          if [[ "${{ github.event_name }}" == "push" ]]; then PUB=true; fi
-          if [[ "${{ inputs.publish }}" == "true" ]]; then PUB=true; fi
+          CHANNEL="${{ inputs.channel || 'preview' }}"
+          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then PUB=true; CHANNEL=preview; fi
+          if [ "${{ inputs.publish }}" = "true" ]; then PUB=true; fi
+          if [ "$CHANNEL" = "stable" ]; then
+            echo "Stable Hub release is refused: backend remains dedicated pilot, signing/smoke evidence incomplete"
+            exit 1
+          fi
           echo "publish=$PUB" >> "$GITHUB_OUTPUT"
+          echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
+      - name: Refuse existing GitHub Release
+        if: steps.flags.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v${{ steps.ver.outputs.version }}"
+          if gh release view "$TAG" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            echo "Release $TAG already exists — refusing overwrite"
+            exit 1
+          fi
 
   release-images:
     needs: [preflight]
     runs-on: ubuntu-latest
     outputs:
-      api_digest: ${{ steps.meta.outputs.api_digest }}
-      worker_digest: ${{ steps.meta.outputs.worker_digest }}
-      migrate_digest: ${{ steps.meta.outputs.migrate_digest }}
+      api_digest: ${{ steps.api.outputs.digest }}
+      worker_digest: ${{ steps.worker.outputs.digest }}
+      migrate_digest: ${{ steps.migrate.outputs.digest }}
+      gateway_digest: ${{ steps.gateway.outputs.digest }}
       sbom_ok: ${{ steps.sbom.outputs.ok }}
     steps:
       - uses: actions/checkout@v4
@@ -80,27 +136,21 @@ jobs:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build migrate (local load)
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: deploy/docker/Dockerfile.runtime
-          target: migrate
-          load: true
-          tags: aihub-migrate:rc
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-      - name: Build worker (local load)
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: deploy/docker/Dockerfile.runtime
-          target: worker
-          load: true
-          tags: aihub-worker:rc
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-      - name: Build api (local load)
+      - name: Image coordinates
+        id: names
+        run: |
+          OWNER="$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')"
+          VER="${{ needs.preflight.outputs.version }}"
+          SHA="${{ needs.preflight.outputs.sha }}"
+          echo "owner=$OWNER" >> "$GITHUB_OUTPUT"
+          echo "api=ghcr.io/${OWNER}/aihub-api" >> "$GITHUB_OUTPUT"
+          echo "worker=ghcr.io/${OWNER}/aihub-worker" >> "$GITHUB_OUTPUT"
+          echo "migrate=ghcr.io/${OWNER}/aihub-migrate" >> "$GITHUB_OUTPUT"
+          echo "gateway=ghcr.io/${OWNER}/aihub-mcp-gateway" >> "$GITHUB_OUTPUT"
+          echo "ver=$VER" >> "$GITHUB_OUTPUT"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+      - name: Build api
+        id: api
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -108,19 +158,88 @@ jobs:
           target: api
           build-args: |
             AIHUB_WITH_VOICE=0
-          load: true
-          tags: aihub-api:rc
+          push: ${{ needs.preflight.outputs.publish == 'true' }}
+          load: ${{ needs.preflight.outputs.publish != 'true' }}
+          tags: |
+            aihub-api:rc
+            ${{ steps.names.outputs.api }}:${{ needs.preflight.outputs.version }}
+            ${{ steps.names.outputs.api }}:sha-${{ needs.preflight.outputs.sha }}
+          provenance: true
+          sbom: true
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Image digests
-        id: meta
-        run: |
-          echo "api_digest=$(docker images --no-trunc --quiet aihub-api:rc)" >> "$GITHUB_OUTPUT"
-          echo "worker_digest=$(docker images --no-trunc --quiet aihub-worker:rc)" >> "$GITHUB_OUTPUT"
-          echo "migrate_digest=$(docker images --no-trunc --quiet aihub-migrate:rc)" >> "$GITHUB_OUTPUT"
-          docker images
+      - name: Build worker
+        id: worker
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/Dockerfile.runtime
+          target: worker
+          push: ${{ needs.preflight.outputs.publish == 'true' }}
+          load: ${{ needs.preflight.outputs.publish != 'true' }}
+          tags: |
+            aihub-worker:rc
+            ${{ steps.names.outputs.worker }}:${{ needs.preflight.outputs.version }}
+            ${{ steps.names.outputs.worker }}:sha-${{ needs.preflight.outputs.sha }}
+          provenance: true
+          sbom: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Build migrate
+        id: migrate
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/Dockerfile.runtime
+          target: migrate
+          push: ${{ needs.preflight.outputs.publish == 'true' }}
+          load: ${{ needs.preflight.outputs.publish != 'true' }}
+          tags: |
+            aihub-migrate:rc
+            ${{ steps.names.outputs.migrate }}:${{ needs.preflight.outputs.version }}
+            ${{ steps.names.outputs.migrate }}:sha-${{ needs.preflight.outputs.sha }}
+          provenance: true
+          sbom: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Build mcp-gateway
+        id: gateway
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/Dockerfile.runtime
+          target: mcp-gateway
+          push: ${{ needs.preflight.outputs.publish == 'true' }}
+          load: ${{ needs.preflight.outputs.publish != 'true' }}
+          tags: |
+            aihub-mcp-gateway:rc
+            ${{ steps.names.outputs.gateway }}:${{ needs.preflight.outputs.version }}
+            ${{ steps.names.outputs.gateway }}:sha-${{ needs.preflight.outputs.sha }}
+          provenance: true
+          sbom: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
       - name: Non-root smoke
+        if: needs.preflight.outputs.publish != 'true'
         run: |
+          docker run --rm --entrypoint id aihub-api:rc | grep -E 'uid=10001'
+          docker run --rm --entrypoint id aihub-worker:rc | grep 10001
+          docker run --rm --entrypoint id aihub-migrate:rc | grep 10001
+      - name: Pull published images by digest
+        if: needs.preflight.outputs.publish == 'true'
+        run: |
+          API="${{ steps.names.outputs.api }}@${{ steps.api.outputs.digest }}"
+          WORKER="${{ steps.names.outputs.worker }}@${{ steps.worker.outputs.digest }}"
+          MIGRATE="${{ steps.names.outputs.migrate }}@${{ steps.migrate.outputs.digest }}"
+          GATEWAY="${{ steps.names.outputs.gateway }}@${{ steps.gateway.outputs.digest }}"
+          test -n "${{ steps.api.outputs.digest }}"
+          docker pull "$API"
+          docker pull "$WORKER"
+          docker pull "$MIGRATE"
+          docker pull "$GATEWAY"
+          docker tag "$API" aihub-api:rc
+          docker tag "$WORKER" aihub-worker:rc
+          docker tag "$MIGRATE" aihub-migrate:rc
           docker run --rm --entrypoint id aihub-api:rc | grep -E 'uid=10001'
           docker run --rm --entrypoint id aihub-worker:rc | grep 10001
           docker run --rm --entrypoint id aihub-migrate:rc | grep 10001
@@ -144,27 +263,47 @@ jobs:
           else
             echo "ok=true" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-sbom
-          path: sbom-api.cdx.json
-      - name: Release notes + metadata
+      - name: Checksums and manifest
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          files = ["sbom-api.cdx.json"]
+          rows = []
+          for name in files:
+              data = Path(name).read_bytes()
+              digest = hashlib.sha256(data).hexdigest()
+              rows.append(f"{digest}  {name}")
+          Path("SHA256SUMS.txt").write_text("\n".join(rows) + "\n", encoding="utf-8")
+          manifest = {
+              "backend": os.environ.get("DEPLOYMENT_VERSION") or open("VERSION", encoding="utf-8").read().strip(),
+              "gitSha": os.environ.get("GITHUB_SHA"),
+              "channel": "preview",
+              "unsigned": True,
+              "signing": "unsigned — no cosign evidence in this run",
+              "images": {
+                  "api": os.environ.get("API_DIGEST"),
+                  "worker": os.environ.get("WORKER_DIGEST"),
+                  "migrate": os.environ.get("MIGRATE_DIGEST"),
+                  "mcpGateway": os.environ.get("GATEWAY_DIGEST"),
+              },
+              "internalPackagesPublished": False,
+          }
+          Path("release-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+          PY
         env:
           DEPLOYMENT_VERSION: ${{ needs.preflight.outputs.version }}
-          AIHUB_IMAGE_API: aihub-api:rc
-          AIHUB_IMAGE_WORKER: aihub-worker:rc
-          AIHUB_IMAGE_MIGRATE: aihub-migrate:rc
-        run: |
-          python3 scripts/gen_release_notes.py || true
-          bash deploy/scripts/release_metadata.sh release-metadata.json
+          API_DIGEST: ${{ steps.api.outputs.digest }}
+          WORKER_DIGEST: ${{ steps.worker.outputs.digest }}
+          MIGRATE_DIGEST: ${{ steps.migrate.outputs.digest }}
+          GATEWAY_DIGEST: ${{ steps.gateway.outputs.digest }}
       - uses: actions/upload-artifact@v4
         with:
-          name: release-metadata
+          name: release-bundle
           path: |
-            release-metadata.json
-            release-metadata.json.sha256
-            docs/releases/RELEASE_NOTES_GENERATED.md
-          if-no-files-found: ignore
+            sbom-api.cdx.json
+            SHA256SUMS.txt
+            release-manifest.json
       - name: Block publish if SBOM UNVERIFIED
         if: needs.preflight.outputs.publish == 'true'
         run: |
@@ -172,12 +311,10 @@ jobs:
             echo "Refusing publish: SBOM UNVERIFIED"
             exit 1
           fi
-      - name: Cosign (optional)
-        continue-on-error: true
+      - name: Cosign status
         run: |
-          echo "Cosign keyless signing requires registry push + OIDC."
-          echo "GATE_COSIGN=UNVERIFIED" >> "$GITHUB_STEP_SUMMARY"
-          echo "Do not claim signed releases until this gate is PASS."
+          echo "Cosign keyless signing is not claimed without a verified signature on published digests."
+          echo "GATE_COSIGN=UNVERIFIED"
 
   restore-drill:
     runs-on: ubuntu-latest
@@ -193,6 +330,10 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-bundle
       - name: Require release jobs
         run: |
           echo "preflight=${{ needs.preflight.result }}"
@@ -204,4 +345,31 @@ jobs:
               exit 1
             fi
           done
-          echo "Release P0 green. Fill RELEASE_REPORT_TEMPLATE.md with digests from artifacts."
+      - name: Create preview GitHub Release
+        if: needs.preflight.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v${{ needs.preflight.outputs.version }}"
+          if gh release view "$TAG" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            echo "Release $TAG already exists — refusing overwrite"
+            exit 1
+          fi
+          gh release create "$TAG" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --target "${{ needs.preflight.outputs.sha }}" \
+            --title "AI-HUB ${{ needs.preflight.outputs.version }} (preview)" \
+            --notes-file docs/releases/RELEASE_NOTES.md \
+            --prerelease \
+            SHA256SUMS.txt \
+            release-manifest.json \
+            sbom-api.cdx.json
+      - name: Re-download release assets and verify checksums
+        if: needs.preflight.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v${{ needs.preflight.outputs.version }}"
+          mkdir -p /tmp/release-redownload
+          gh release download "$TAG" --repo "${GITHUB_REPOSITORY}" --dir /tmp/release-redownload
+          (cd /tmp/release-redownload && sha256sum -c SHA256SUMS.txt)

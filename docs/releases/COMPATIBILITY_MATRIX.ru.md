@@ -4,6 +4,18 @@
 
 **Единый SoT для пинов Hub ↔ IDE:** [contracts/HUB_IDE_CONTRACT.json](../contracts/HUB_IDE_CONTRACT.json) (зеркало в AI-HUB-IDE). Матрица должна отражать **проверенное** поведение, не намерение.
 
+## Независимые версии
+
+| Компонент | Authority | Текущая | Примечание |
+|-----------|-----------|---------|------------|
+| Backend / services | `VERSION` | `0.2.0-pilot` | Dedicated pilot, не production GA |
+| AI-HUB IDE | `IDE_VERSION` | `0.1.0-preview` | Независимо от Backend и от pin Code-OSS |
+| Extension `ai-hub.ai-hub` | `extensions/ai-hub/package.json` | `0.5.4` | Previous best-effort `0.5.3` |
+| Local Runtime | `RUNTIME_VERSION` | `0.1.0` | Loopback runtime API `1.0.0` |
+| Deployment bundle/config schema | `deploy/BUNDLE_SCHEMA` | `1` | Контракт Compose + scripts |
+| Code-OSS host pin | `UPSTREAM` | `1.151.0` | Pin движка, **не** версия продукта IDE |
+| Alembic head | `packages/core/alembic/versions` | `0010_job_envelope` | Проверяет `scripts/check_release_matrix.py` |
+
 ## Стек платформы
 
 | Релиз Hub | Min Postgres | Redis | Alembic | API auto-migrate | Примечания |

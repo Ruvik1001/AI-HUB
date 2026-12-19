@@ -6,6 +6,11 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Release engineering
+
+- Independent versions: Backend `0.2.0-pilot`, IDE `0.1.0-preview`, Extension `0.5.4`, Local Runtime `0.1.0`, bundle schema `1`; Code-OSS `1.151.0` is the host pin
+- Release workflow can push GHCR images by digest, refuses Stable/overwrite, and re-downloads release assets for checksum verification
+
 ### Added
 
 - Community / OSS readiness (Prompt 22): `docs/community/*`, `MAINTAINERS.md`, CoC RU, good-first-issue template, `.devcontainer/`, `scripts/dev_check.*`, ADR index

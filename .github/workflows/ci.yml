@@ -46,6 +46,10 @@ jobs:
         run: uv sync --all-packages
       - name: Authoritative VERSION
         run: uv run python scripts/check_version.py
+      - name: Hub/IDE contract
+        run: uv run python scripts/check_hub_ide_contract.py
+      - name: Independent release matrix
+        run: uv run python scripts/check_release_matrix.py
       - name: Ruff
         run: uv run ruff check .
       - name: Architecture boundaries

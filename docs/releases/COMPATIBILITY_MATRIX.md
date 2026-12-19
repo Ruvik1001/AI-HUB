@@ -4,6 +4,18 @@ Authoritative for this release candidate. Ops copy also at [operations/COMPATIBI
 
 **Single source of truth for Hub ↔ IDE pins:** [contracts/HUB_IDE_CONTRACT.json](../contracts/HUB_IDE_CONTRACT.json) (mirrored in AI-HUB-IDE). This matrix must match **tested** pins, not intention.
 
+## Independent versions
+
+| Component | Authority | Current | Notes |
+|-----------|-----------|---------|-------|
+| Backend / services | `VERSION` | `0.2.0-pilot` | Dedicated pilot, not production GA |
+| AI-HUB IDE | `IDE_VERSION` | `0.1.0-preview` | Independent of Backend and of the Code-OSS pin |
+| Extension `ai-hub.ai-hub` | `extensions/ai-hub/package.json` | `0.5.4` | Previous best-effort `0.5.3` |
+| Local Runtime | `RUNTIME_VERSION` | `0.1.0` | Loopback runtime API `1.0.0` |
+| Deployment bundle/config schema | `deploy/BUNDLE_SCHEMA` | `1` | Compose + scripts contract |
+| Code-OSS host pin | `UPSTREAM` | `1.151.0` | Engine pin, **not** the IDE product version |
+| Alembic head | `packages/core/alembic/versions` | `0010_job_envelope` | Checked by `scripts/check_release_matrix.py` |
+
 ## Platform stack
 
 | Hub release | Min Postgres | Redis | Alembic | API auto-migrate | Upgrade from (N=1) | Notes |

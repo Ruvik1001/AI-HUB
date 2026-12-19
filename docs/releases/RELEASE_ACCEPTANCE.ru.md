@@ -1,0 +1,22 @@
+# Приёмка релиза
+
+**Русский** | [English](RELEASE_ACCEPTANCE.md)
+
+Дата (UTC): 2026-12-19
+
+| Пункт | Состояние |
+|------|-----------|
+| Независимые версии + матрица контракта | IMPLEMENTED; локальный `check_release_matrix.py` обязателен в CI |
+| Alembic head | `0010_job_envelope` (из дерева versions) |
+| Hub release workflow: GHCR push + pull-back по digest | IMPLEMENTED; живой GHCR publish в этой итерации **NOT RUN** |
+| Overwrite / `--clobber` / перемещение tag | Workflow отказывает |
+| GitHub Releases | **не опубликованы** (`gh release list` пуст) |
+| Подпись | **unsigned**; secrets = 0; environments = 0 |
+| Stable | **отказ** |
+| Open VSX | **не опубликован** (нет подтверждённой publisher authorization) |
+| Desktop installers | **не заявлены** |
+| Поза Backend | dedicated pilot, **не** production GA |
+
+URL Stable нет. Preview publish — отдельный контролируемый dispatch после зелёного CI на SHA этого workflow.
+
+Блокеры: пустые signing secrets; installer smoke не заявлен; права GHCR packages не подтверждены до publish run.

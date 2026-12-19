@@ -54,6 +54,20 @@ def main() -> int:
             print(f"FAIL: UPSTREAM tag missing {tag}")
             return 1
 
+    versions = data.get("versions") or {}
+    if versions.get("backend") != product:
+        print(f"FAIL: versions.backend={versions.get('backend')!r} != VERSION={product!r}")
+        return 1
+    if versions.get("extension") != data["ide"]["extensionVersion"]:
+        print("FAIL: versions.extension diverges from ide.extensionVersion")
+        return 1
+    if versions.get("ide") != data["ide"].get("productVersion"):
+        print("FAIL: versions.ide diverges from ide.productVersion")
+        return 1
+    if versions.get("codeOssPin") == versions.get("ide"):
+        print("FAIL: Code-OSS pin must not be the IDE product version")
+        return 1
+
     print(f"OK: contract product={product} extension={data['ide']['extensionVersion']}")
     return 0
 

@@ -26,6 +26,13 @@ def test_contract_file_loads():
     assert c["hub"]["apiMajor"] == "v1"
     assert c["ide"]["extensionVersion"] == "0.5.4"
     assert c["ide"]["recommendedHost"]["upstreamTag"] == "1.151.0"
+    assert c["ide"]["productVersion"] == "0.1.0-preview"
+    assert c["versions"]["backend"] == "0.2.0-pilot"
+    assert c["versions"]["ide"] == "0.1.0-preview"
+    assert c["versions"]["localRuntime"] == "0.1.0"
+    assert c["versions"]["deploymentBundleSchema"] == "1"
+    assert c["versions"]["alembicHead"] == "0010_job_envelope"
+    assert c["versions"]["codeOssPin"] != c["versions"]["ide"]
 
 
 def test_product_version_in_supported_range():
