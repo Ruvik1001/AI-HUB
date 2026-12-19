@@ -85,7 +85,7 @@ Acceptance verdict: **NOT READY FOR PRODUCTION** — see acceptance doc.
 | Required tests and CI gates green | PARTIAL (Prompt 03 CI green; chaos/load/E2E still missing) |
 | IDE branded, installable, updatable, uninstallable | PARTIAL (unsigned Windows installer built; isolated install/launch/upgrade/uninstall PASS; platform unclaimed; Copilot copy remains) |
 | Extension VSIX installs and works with IDE/Backend | PARTIAL (VS Code host smoke PASS; CLI VSIX into rebuilt IDE FAIL because bundled extension is treated as built-in) |
-| Releases published or blockers named | PARTIAL (Hub `v0.3.0-pilot` and IDE `ide-v0.2.1-preview+oss.1.151.0` published; Stable refused; server deploy BLOCKED) |
+| Releases published or blockers named | PARTIAL (Hub `v0.3.1-pilot` and IDE `ide-v0.2.2-preview+oss.1.151.0` published; Stable refused; server deploy BLOCKED) |
 | `.vsix` and IDE installer in `AI-HUB-COMPONENTS/artifacts/` | DONE (files present, checksums recorded; installer unclaimed) |
 | Deployment kit verified on staging | PARTIAL (kit committed; CI compose `/readyz` PASS; staging and local Compose smoke NOT RUN) |
 | Full EN/RU documentation set | PARTIAL |
@@ -161,6 +161,24 @@ This docs commit records those IDs and must be verified on its own SHA.
 | IDE tag / release | `ide-v0.2.1-preview+oss.1.151.0` on `c2e78995fcce6be2fdd0743e3f75df26f18a410f`; [Release 50507295213](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50507295213) **success**; signed `release.json`; checksum re-download OK |
 | Preserved IDE tags | `ide-v0.1.0-preview+oss.1.151.0` and `ide-v0.2.0-preview+oss.1.151.0` were not moved. The 0.2.0 GitHub Release exists; its workflow failed post-publish checksum verify because signing ran after `SHA256SUMS.txt`. It was not overwritten. |
 | Signing | self-signed update key signed the 0.2.1 preview manifest; Stable still refused; Cosign UNVERIFIED; desktop installers unclaimed |
+| Dedicated server | BLOCKED until password rotation, password login disabled, and non-root deploy key; leaked password unused; no server session |
+
+This docs commit records those IDs and must be verified on its own SHA.
+
+## Preview 0.3.1-pilot / 0.2.2-preview
+
+Independent versions: Backend `0.3.1-pilot`, IDE `0.2.2-preview`, Extension `0.6.0`, Local Runtime `0.1.0`, bundle schema `1`, Code-OSS pin `1.151.0`, Alembic head `0011_user_providers`.
+
+| Item | Value |
+|------|-------|
+| Hub tag / release | `v0.3.1-pilot` on `1243de74d692b1f1709bf2de11e95d7b3553b5fa`; [Release 50520006041](https://github.com/Ruvik1001/AI-HUB/actions/runs/50520006041) **success**; https://github.com/Ruvik1001/AI-HUB/releases/tag/v0.3.1-pilot |
+| Hub CI on release SHA | [50519543273](https://github.com/Ruvik1001/AI-HUB/actions/runs/50519543273) **success** |
+| GHCR digests | api `sha256:bed4886ea70fc99b2ce61f732e27b18e21df4686b59755c41c81212f1e430523`; worker `sha256:8d255ff2a54c3b39d2bfbf7359bbc189d141454a0119a1e95ae77c9ffcc63786`; migrate `sha256:f5c47fde01b88e634f78c954c7e50751bb8c7ce04e6247bc56c030c86ef5ac52`; mcp-gateway `sha256:588b700214809e76e9b8b73b33f630a9cf5c8521afa038f93e5a892a7008e15d` |
+| Trivy | fail-closed CRITICAL scan after digest pull-back; gate not weakened |
+| IDE tag / release | `ide-v0.2.2-preview+oss.1.151.0` on `0cce89e5e5dda5a820c7e60f407430a4b3f95546`; [Release 50520007928](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50520007928) **success**; signed `release.json`; checksum re-download OK |
+| IDE CI / Overlay | [50519541969](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50519541969) / [50519541952](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50519541952) **success** |
+| Preserved tags | `v0.3.0-pilot`, `ide-v0.1.0-preview+oss.1.151.0`, `ide-v0.2.0-preview+oss.1.151.0`, and `ide-v0.2.1-preview+oss.1.151.0` were not moved |
+| Signing | self-signed update key signed the 0.2.2 preview manifest; Stable still refused; Cosign UNVERIFIED; desktop installers unclaimed |
 | Dedicated server | BLOCKED until password rotation, password login disabled, and non-root deploy key; leaked password unused; no server session |
 
 This docs commit records those IDs and must be verified on its own SHA.

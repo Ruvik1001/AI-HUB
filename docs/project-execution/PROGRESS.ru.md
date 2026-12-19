@@ -74,7 +74,7 @@ Feature `5804f58` (MCP gateway, fail-closed packages, inbox/heartbeat, LINK_CODE
 | Обязательные тесты и CI | PARTIAL (Prompt 03 CI зелёный; chaos/load/E2E ещё отсутствуют) |
 | IDE ставится/обновляется/удаляется | PARTIAL (unsigned Windows installer собран; isolated install/launch/upgrade/uninstall PASS; platform unclaimed; Copilot copy remains) |
 | VSIX | PARTIAL (VS Code host smoke PASS; CLI VSIX в собранную IDE FAIL: bundled extension считается built-in) |
-| Releases | PARTIAL (Hub `v0.3.0-pilot` и IDE `ide-v0.2.1-preview+oss.1.151.0` опубликованы; Stable отказ; деплой сервера BLOCKED) |
+| Releases | PARTIAL (Hub `v0.3.1-pilot` и IDE `ide-v0.2.2-preview+oss.1.151.0` опубликованы; Stable отказ; деплой сервера BLOCKED) |
 | artifacts на этом ПК | DONE (файлы есть, checksums записаны; installer unclaimed) |
 | Deployment kit на staging | PARTIAL (kit committed; CI compose `/readyz` PASS; staging и local Compose smoke NOT RUN) |
 | Полный EN/RU набор | PARTIAL |
@@ -150,6 +150,24 @@ Hub SHA `9b51956ef66ec43764e267f67cb78ae099245254`, CI [50479683689](https://git
 | IDE tag / release | `ide-v0.2.1-preview+oss.1.151.0` на `c2e78995fcce6be2fdd0743e3f75df26f18a410f`; [Release 50507295213](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50507295213) **success**; подписанный `release.json`; checksum re-download OK |
 | Сохранённые IDE tags | `ide-v0.1.0-preview+oss.1.151.0` и `ide-v0.2.0-preview+oss.1.151.0` не перемещались. GitHub Release 0.2.0 существует; workflow упал на post-publish checksum, потому что подпись шла после `SHA256SUMS.txt`. Релиз не перезаписывался. |
 | Подпись | самоподписанный update key подписал preview 0.2.1; Stable отказ; Cosign UNVERIFIED; desktop installers unclaimed |
+| Dedicated server | BLOCKED до ротации пароля, отключения password login и non-root deploy key; утёкший пароль не использовался; серверной сессии не было |
+
+Этот docs commit фиксирует ID и проверяется на своём SHA.
+
+## Preview 0.3.1-pilot / 0.2.2-preview
+
+Независимые версии: Backend `0.3.1-pilot`, IDE `0.2.2-preview`, Extension `0.6.0`, Local Runtime `0.1.0`, схема bundle `1`, pin Code-OSS `1.151.0`, Alembic head `0011_user_providers`.
+
+| Поле | Значение |
+|------|----------|
+| Hub tag / release | `v0.3.1-pilot` на `1243de74d692b1f1709bf2de11e95d7b3553b5fa`; [Release 50520006041](https://github.com/Ruvik1001/AI-HUB/actions/runs/50520006041) **success**; https://github.com/Ruvik1001/AI-HUB/releases/tag/v0.3.1-pilot |
+| Hub CI на SHA релиза | [50519543273](https://github.com/Ruvik1001/AI-HUB/actions/runs/50519543273) **success** |
+| GHCR digests | api `sha256:bed4886ea70fc99b2ce61f732e27b18e21df4686b59755c41c81212f1e430523`; worker `sha256:8d255ff2a54c3b39d2bfbf7359bbc189d141454a0119a1e95ae77c9ffcc63786`; migrate `sha256:f5c47fde01b88e634f78c954c7e50751bb8c7ce04e6247bc56c030c86ef5ac52`; mcp-gateway `sha256:588b700214809e76e9b8b73b33f630a9cf5c8521afa038f93e5a892a7008e15d` |
+| Trivy | fail-closed CRITICAL scan после pull-back по digest; gate не ослаблялся |
+| IDE tag / release | `ide-v0.2.2-preview+oss.1.151.0` на `0cce89e5e5dda5a820c7e60f407430a4b3f95546`; [Release 50520007928](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50520007928) **success**; подписанный `release.json`; checksum re-download OK |
+| IDE CI / Overlay | [50519541969](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50519541969) / [50519541952](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50519541952) **success** |
+| Сохранённые tags | `v0.3.0-pilot`, `ide-v0.1.0-preview+oss.1.151.0`, `ide-v0.2.0-preview+oss.1.151.0` и `ide-v0.2.1-preview+oss.1.151.0` не перемещались |
+| Подпись | самоподписанный update key подписал preview 0.2.2; Stable отказ; Cosign UNVERIFIED; desktop installers unclaimed |
 | Dedicated server | BLOCKED до ротации пароля, отключения password login и non-root deploy key; утёкший пароль не использовался; серверной сессии не было |
 
 Этот docs commit фиксирует ID и проверяется на своём SHA.
