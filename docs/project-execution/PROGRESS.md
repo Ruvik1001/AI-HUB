@@ -20,10 +20,10 @@ Audited product HEADs before this documentation iteration:
 | 02_MONOREPO_SERVICE_ARCHITECTURE | DONE | `a0e82a4d499e7832aff87edf0d11dc8832d5267f` (feature `5804f58`) | https://github.com/Ruvik1001/AI-HUB/commit/a0e82a4d499e7832aff87edf0d11dc8832d5267f | CI [50423669993](https://github.com/Ruvik1001/AI-HUB/actions/runs/50423669993) success | `test_service_isolation_prompt02` + Hub CI green | Live MCP kill / two-replica LINK_CODES drills NOT RUN (Docker engine) |
 | 03_BACKEND_PRODUCTION_HARDENING | DONE | `57478e2` (03a–03c) | https://github.com/Ruvik1001/AI-HUB/commit/57478e2c9f190e334e45f01e05ac549555ae6347 | 03c [50426030115](https://github.com/Ruvik1001/AI-HUB/actions/runs/50426030115) success | auth RLS, readyz, ARQ live, acceptance | NOT READY FOR PRODUCTION; full restore/load/chaos open |
 | 04_IDE_BRANDING_PRODUCTIZATION | NOT STARTED | | | | | |
-| 05_VSCODE_EXTENSION_PRODUCTIZATION | IN PROGRESS | IDE `5c6f791a1c7887f3595a142df62c80893a5750b9` | https://github.com/Ruvik1001/AI-HUB-IDE/commit/5c6f791a1c7887f3595a142df62c80893a5750b9 | IDE CI [50471095923](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50471095923) success; Overlay [50471095927](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50471095927) success | typecheck; 52 tests; VSIX verify | install/activation smoke still Prompt 07; npm audit 7 moderate | |
-| 06_RELEASE_AUTOMATION_AND_PUBLISHING | NOT STARTED | | | | | |
-| 07_LOCAL_ARTIFACTS_PACKAGE | NOT STARTED | | | | | |
-| 08_DEPLOYMENT_KIT_AND_SERVER_READINESS | NOT STARTED | | | | | |
+| 05_VSCODE_EXTENSION_PRODUCTIZATION | DONE | IDE `5c6f791a1c7887f3595a142df62c80893a5750b9` | https://github.com/Ruvik1001/AI-HUB-IDE/commit/5c6f791a1c7887f3595a142df62c80893a5750b9 | IDE CI [50471095923](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50471095923) success; Overlay [50471095927](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50471095927) success | typecheck; 52 tests; VSIX verify; isolated VS Code install/activation | npm audit 7 moderate; CLI VSIX into rebuilt IDE FAIL |
+| 06_RELEASE_AUTOMATION_AND_PUBLISHING | BLOCKED | Hub `55ce7c3a2e7d8b0985dbb649e854344f3c26dd42`; IDE `6b0313e788c31709270826b683cfc6559f3cf8ff` | https://github.com/Ruvik1001/AI-HUB/commit/55ce7c3a2e7d8b0985dbb649e854344f3c26dd42 | Hub CI [50475468158](https://github.com/Ruvik1001/AI-HUB/actions/runs/50475468158) success; Hub Release [50475024069](https://github.com/Ruvik1001/AI-HUB/actions/runs/50475024069) failure | matrix/docs; IDE preview published | Hub preview unpublished: fail-closed Trivy CRITICAL; signing secrets 0; Open VSX unpublished |
+| 07_LOCAL_ARTIFACTS_PACKAGE | DONE | IDE installer `8de682d955c9590262d0ce6347137c5b6495c72f` | https://github.com/Ruvik1001/AI-HUB-IDE/commit/8de682d955c9590262d0ce6347137c5b6495c72f | IDE CI [50491762838](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50491762838); installer [50491897645](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50491897645) success | VSIX + unsigned Setup EXE in `artifacts/`; isolated install/launch/upgrade/uninstall | platform unclaimed; clean VM NOT RUN; Copilot copy remains |
+| 08_DEPLOYMENT_KIT_AND_SERVER_READINESS | DONE | Hub `9b51956ef66ec43764e267f67cb78ae099245254` | https://github.com/Ruvik1001/AI-HUB/commit/9b51956ef66ec43764e267f67cb78ae099245254 | CI [50479683689](https://github.com/Ruvik1001/AI-HUB/actions/runs/50479683689) success | compose `/readyz` smoke PASS in CI; secret-free kit copied | local Compose smoke NOT RUN (Docker Hub pull hang); no server session |
 | 09_PC_HANDOFF_DEPLOY_AND_TEST | NOT STARTED | | | | | user must install IDE/extension and grant server access |
 
 ## Prompt 01 evidence (pre-commit)
@@ -83,10 +83,48 @@ Acceptance verdict: **NOT READY FOR PRODUCTION** — see acceptance doc.
 | Critical failure isolation | PARTIAL (remote MCP + worker fail-closed + production readyz VERIFIED; live kill/OOM drills NOT RUN) |
 | API contracts and data ownership documented | PARTIAL |
 | Required tests and CI gates green | PARTIAL (Prompt 03 CI green; chaos/load/E2E still missing) |
-| IDE branded, installable, updatable, uninstallable | NOT_IMPLEMENTED |
-| Extension VSIX installs and works with IDE/Backend | IMPLEMENTED_NOT_VERIFIED |
-| Releases published or blockers named | NOT_IMPLEMENTED (no releases; signing credentials not evidenced) |
-| `.vsix` and IDE installer in `AI-HUB-COMPONENTS/artifacts/` | NOT_IMPLEMENTED |
-| Deployment kit verified on staging | NOT_IMPLEMENTED |
+| IDE branded, installable, updatable, uninstallable | PARTIAL (unsigned Windows installer built; isolated install/launch/upgrade/uninstall PASS; platform unclaimed; Copilot copy remains) |
+| Extension VSIX installs and works with IDE/Backend | PARTIAL (VS Code host smoke PASS; CLI VSIX into rebuilt IDE FAIL because bundled extension is treated as built-in) |
+| Releases published or blockers named | PARTIAL (IDE preview published; Hub preview BLOCKED by fail-closed Trivy CRITICAL; Stable refused) |
+| `.vsix` and IDE installer in `AI-HUB-COMPONENTS/artifacts/` | DONE (files present, checksums recorded; installer unclaimed) |
+| Deployment kit verified on staging | PARTIAL (kit committed; CI compose `/readyz` PASS; staging and local Compose smoke NOT RUN) |
 | Full EN/RU documentation set | PARTIAL |
-| Final report with SHA, run IDs, evidence, limitations | NOT_IMPLEMENTED |
+| Final report with SHA, run IDs, evidence, limitations | PARTIAL (06–08 evidence recorded; Prompt 09 not started) |
+
+## Prompt 06 evidence
+
+Independent versions: Backend `0.2.0-pilot`, IDE `0.1.0-preview`, Extension `0.5.4`, Local Runtime `0.1.0`, bundle schema `1`, Code-OSS pin `1.151.0`, Alembic head `0010_job_envelope`. Contract: `docs/contracts/HUB_IDE_CONTRACT.json`.
+
+| Item | Value |
+|------|-------|
+| Hub docs SHA | `55ce7c3a2e7d8b0985dbb649e854344f3c26dd42` |
+| Hub CI | [50475468158](https://github.com/Ruvik1001/AI-HUB/actions/runs/50475468158) **success** |
+| Hub Release | [50475024069](https://github.com/Ruvik1001/AI-HUB/actions/runs/50475024069) **failure** — fail-closed Trivy CRITICAL on Debian 12 (`zlib1g` CVE-2023-45853 `will_not_fix`, plus ffmpeg/mbedtls/sqlite/libxml2/glib) |
+| Hub GitHub Releases | empty |
+| IDE preview SHA | `6b0313e788c31709270826b683cfc6559f3cf8ff` |
+| IDE preview | https://github.com/Ruvik1001/AI-HUB-IDE/releases/tag/ide-v0.1.0-preview+oss.1.151.0 (do not overwrite) |
+| Signing / environments | secrets `0` / environments `0` on both repos |
+| Stable / Open VSX | refused / unpublished |
+
+Next Hub image step is a base-distro rebase. The scan gate was not weakened.
+
+## Prompt 07 evidence
+
+Local path: `D:\Project\AI-HUB-COMPONENTS\artifacts`. Binaries are not in Git.
+
+| Artifact | Bytes | SHA-256 |
+|----------|-------|---------|
+| `VSCode-Extension/0.5.4/ai-hub-0.5.4.vsix` | 93273 | `a2c4a3a1c00996b0054151525f92a0744ef1e8b97f3b2002d6f65a1998d76e12` |
+| `AI-HUB-IDE/0.1.0-preview/windows-x64/VSCodeSetup.exe` | 238346903 | `dcbda1a246f423ace6b680429bec269d6daf715b076d5c43e73abdb00fd5eef7` |
+
+Installer source: IDE `8de682d955c9590262d0ce6347137c5b6495c72f`, CI [50491762838](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50491762838) success, Overlay [50491762855](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50491762855) success, Electron installer [50491897645](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50491897645) success. Unsigned. `desktop_installers.claimed=[]`.
+
+Isolated smoke on this PC, install dir `%TEMP%\aihub-ide-smoke-7\install`: silent install PASS; CLI `1.151.0` / `b0a88f1ae0e77a6c2f8c67a67ff4f514ab307a97` / `x64`; GUI branded `AI-HUB IDE`; bundled `ai-hub.ai-hub` `0.5.4` activated; silent upgrade PASS; uninstall PASS; user-data marker kept. Clean VM NOT RUN. CLI VSIX install into the rebuilt IDE FAIL. Copilot/VS Code onboarding copy remains. Upgrade inside the Cursor workspace failed because `Cursor.exe` locked `node_modules.asar`.
+
+## Prompt 08 evidence
+
+Hub SHA `9b51956ef66ec43764e267f67cb78ae099245254`, CI [50479683689](https://github.com/Ruvik1001/AI-HUB/actions/runs/50479683689) **success**, including disposable production `/readyz` smoke. Production `/readyz` still requires worker heartbeat. Secret-free kit copied to `artifacts/deployment-kit`. Local Compose smoke on this PC NOT RUN after a hung Docker Hub pull. No server connection, no credentials requested, Prompt 09 not started.
+
+Later credentials/permissions: target host access, deploy account, registry pull, DNS/TLS, backup escrow. Not requested in this iteration.
+
+A follow-up docs commit that records these IDs must be verified on its own SHA.

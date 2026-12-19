@@ -17,7 +17,7 @@
 | Notifications | документированные каналы | unit | только sandbox | позже | без массовой рассылки | нет реальной рассылки | NOT RUN |
 | Local Runtime | loopback manager | local-ai CI | Local AI Manager | нет | скачивание моделей не требуется | UI открывается; runtime может отсутствовать | smoke Prompt 07 |
 | IDE extension | установка/активация VSIX | packaging CI | изолированный профиль VS Code | локальный test Hub | sqlite/dev API | diagnostics ok | Prompt 07 |
-| Install / update | `/readyz` после compose | install script + smoke | staging позже | учётка деплоя позже | disposable | `/readyz` ok | local smoke |
+| Install / update | `/readyz` после compose | install script + smoke | staging позже | учётка деплоя позже | disposable | `/readyz` ok | CI compose smoke PASS на `9b51956`; local Compose smoke NOT RUN |
 | Backup / restore | dump + drill | CI restore drill | staging restore позже | escrow ключа backup | disposable | drill PASS; полный schema restore не заявлен | CI marker drill |
 | Failure recovery | стоп Redis → `/readyz` 503; `/livez` 200 | readyz tests | стоп Redis на staging | нет | staging | fail closed | unit |
 

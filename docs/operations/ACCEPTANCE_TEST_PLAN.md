@@ -17,7 +17,7 @@ Only claimed pilot surfaces are listed. Live provider calls, payments, and outbo
 | Notifications | documented channels | unit | sandbox only | later | no mass send | no real blast | NOT RUN |
 | Local Runtime | loopback manager | local-ai CI | Local AI Manager | none | no model download required | UI opens; runtime may be absent | Prompt 07 smoke |
 | IDE extension | VSIX install/activate | packaging CI | isolated VS Code profile | local test Hub | sqlite/dev API | diagnostics ok | Prompt 07 |
-| Install / update | `/readyz` after compose | install script + smoke | staging later | deploy account later | disposable | `/readyz` ok | local smoke |
+| Install / update | `/readyz` after compose | install script + smoke | staging later | deploy account later | disposable | `/readyz` ok | CI compose smoke PASS on `9b51956`; local Compose smoke NOT RUN |
 | Backup / restore | dump + drill | CI restore drill | staging restore later | backup key escrow | disposable | drill PASS; full schema restore not claimed | CI marker drill |
 | Failure recovery | Redis stop → `/readyz` 503; `/livez` 200 | readyz tests | stop Redis on staging | none | staging | fail closed | unit |
 
