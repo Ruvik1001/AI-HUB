@@ -7,11 +7,11 @@
 | Пункт | Состояние |
 |------|-----------|
 | Независимые версии + матрица контракта | IMPLEMENTED; локальный `check_release_matrix.py` обязателен в CI |
-| Alembic head | `0010_job_envelope` (из дерева versions) |
-| Hub release workflow: GHCR push + pull-back по digest | Push/pull-back GHCR сработали на [50473189385](https://github.com/Ruvik1001/AI-HUB/actions/runs/50473189385) и [50474101788](https://github.com/Ruvik1001/AI-HUB/actions/runs/50474101788). Publish остановился на fail-closed Trivy CRITICAL для `aihub-api:rc` (пакеты Debian 12, включая ffmpeg/mbedtls/zlib). Сделан OS upgrade образа; gate не ослаблялся. |
+| Alembic head | `0011_user_providers` (из дерева versions) |
+| Hub release workflow: GHCR push + pull-back по digest | [50506496586](https://github.com/Ruvik1001/AI-HUB/actions/runs/50506496586) запушил Trixie images, pull по digest, Trivy CRITICAL 0, опубликовал `v0.3.0-pilot`. Gate не ослаблялся. |
 | Overwrite / `--clobber` / перемещение tag | Workflow отказывает |
-| GitHub Releases | Hub preview **не опубликован** (ошибка scope тега GHCR). IDE preview: https://github.com/Ruvik1001/AI-HUB-IDE/releases/tag/ide-v0.1.0-preview%2Boss.1.151.0 |
-| Подпись | **unsigned**; secrets = 0; environments = 0 |
+| GitHub Releases | Hub preview: https://github.com/Ruvik1001/AI-HUB/releases/tag/v0.3.0-pilot . IDE preview: https://github.com/Ruvik1001/AI-HUB-IDE/releases/tag/ide-v0.2.1-preview%2Boss.1.151.0 . Старые IDE tags не перемещались. |
+| Подпись | Образы Hub unsigned (Cosign UNVERIFIED). Preview-манифест IDE подписан самоподписанным update key. Stable отказ. |
 | Stable | **отказ** |
 | Open VSX | **не опубликован** (нет подтверждённой publisher authorization) |
 | Desktop installers | **не заявлены** |

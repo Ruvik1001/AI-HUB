@@ -21,7 +21,7 @@ Audited product HEADs before this documentation iteration:
 | 03_BACKEND_PRODUCTION_HARDENING | DONE | `57478e2` (03a–03c) | https://github.com/Ruvik1001/AI-HUB/commit/57478e2c9f190e334e45f01e05ac549555ae6347 | 03c [50426030115](https://github.com/Ruvik1001/AI-HUB/actions/runs/50426030115) success | auth RLS, readyz, ARQ live, acceptance | NOT READY FOR PRODUCTION; full restore/load/chaos open |
 | 04_IDE_BRANDING_PRODUCTIZATION | DONE | IDE `088602d37b1b2a7949ff01270c9f60eca201f4a0` | https://github.com/Ruvik1001/AI-HUB-IDE/commit/088602d37b1b2a7949ff01270c9f60eca201f4a0 | IDE CI [50504223679](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50504223679) success; Overlay [50504223731](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50504223731) success | overlay grep clean; Chat/onboarding → `aihub.openChat` | Stable unclaimed; clean VM NOT RUN |
 | 05_VSCODE_EXTENSION_PRODUCTIZATION | DONE | IDE `5c6f791a1c7887f3595a142df62c80893a5750b9` | https://github.com/Ruvik1001/AI-HUB-IDE/commit/5c6f791a1c7887f3595a142df62c80893a5750b9 | IDE CI [50471095923](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50471095923) success; Overlay [50471095927](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50471095927) success | typecheck; 52 tests; VSIX verify; isolated VS Code install/activation | npm audit 7 moderate; CLI VSIX into rebuilt IDE FAIL |
-| 06_RELEASE_AUTOMATION_AND_PUBLISHING | BLOCKED | Hub `55ce7c3a2e7d8b0985dbb649e854344f3c26dd42`; IDE `6b0313e788c31709270826b683cfc6559f3cf8ff` | https://github.com/Ruvik1001/AI-HUB/commit/55ce7c3a2e7d8b0985dbb649e854344f3c26dd42 | Hub CI [50475468158](https://github.com/Ruvik1001/AI-HUB/actions/runs/50475468158) success; Hub Release [50475024069](https://github.com/Ruvik1001/AI-HUB/actions/runs/50475024069) failure | matrix/docs; IDE preview published | Hub preview unpublished: fail-closed Trivy CRITICAL; signing secrets 0; Open VSX unpublished |
+| 06_RELEASE_AUTOMATION_AND_PUBLISHING | DONE | Hub `93c59bd85643b37846be5a38676b8fb687e816f3`; IDE `c2e78995fcce6be2fdd0743e3f75df26f18a410f` | https://github.com/Ruvik1001/AI-HUB/commit/93c59bd85643b37846be5a38676b8fb687e816f3 | Hub Release [50506496586](https://github.com/Ruvik1001/AI-HUB/actions/runs/50506496586) success; IDE Release [50507295213](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50507295213) success | Trivy CRITICAL 0; GHCR digest pull-back; IDE signed preview | Stable refused; Open VSX unpublished; Cosign UNVERIFIED |
 | 07_LOCAL_ARTIFACTS_PACKAGE | DONE | IDE installer `8de682d955c9590262d0ce6347137c5b6495c72f` | https://github.com/Ruvik1001/AI-HUB-IDE/commit/8de682d955c9590262d0ce6347137c5b6495c72f | IDE CI [50491762838](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50491762838); installer [50491897645](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50491897645) success | VSIX + unsigned Setup EXE in `artifacts/`; isolated install/launch/upgrade/uninstall | platform unclaimed; clean VM NOT RUN; Copilot copy remains |
 | 08_DEPLOYMENT_KIT_AND_SERVER_READINESS | DONE | Hub `9b51956ef66ec43764e267f67cb78ae099245254` | https://github.com/Ruvik1001/AI-HUB/commit/9b51956ef66ec43764e267f67cb78ae099245254 | CI [50479683689](https://github.com/Ruvik1001/AI-HUB/actions/runs/50479683689) success | compose `/readyz` smoke PASS in CI; secret-free kit copied | local Compose smoke NOT RUN (Docker Hub pull hang); no server session |
 | 09_PC_HANDOFF_DEPLOY_AND_TEST | BLOCKED | | | | | access rotation and non-root SSH required; leaked root password unused |
@@ -85,7 +85,7 @@ Acceptance verdict: **NOT READY FOR PRODUCTION** — see acceptance doc.
 | Required tests and CI gates green | PARTIAL (Prompt 03 CI green; chaos/load/E2E still missing) |
 | IDE branded, installable, updatable, uninstallable | PARTIAL (unsigned Windows installer built; isolated install/launch/upgrade/uninstall PASS; platform unclaimed; Copilot copy remains) |
 | Extension VSIX installs and works with IDE/Backend | PARTIAL (VS Code host smoke PASS; CLI VSIX into rebuilt IDE FAIL because bundled extension is treated as built-in) |
-| Releases published or blockers named | PARTIAL (IDE preview published; Hub preview BLOCKED by fail-closed Trivy CRITICAL; Stable refused) |
+| Releases published or blockers named | PARTIAL (Hub `v0.3.0-pilot` and IDE `ide-v0.2.1-preview+oss.1.151.0` published; Stable refused; server deploy BLOCKED) |
 | `.vsix` and IDE installer in `AI-HUB-COMPONENTS/artifacts/` | DONE (files present, checksums recorded; installer unclaimed) |
 | Deployment kit verified on staging | PARTIAL (kit committed; CI compose `/readyz` PASS; staging and local Compose smoke NOT RUN) |
 | Full EN/RU documentation set | PARTIAL |
@@ -146,5 +146,21 @@ Independent versions: Backend `0.3.0-pilot`, IDE `0.2.0-preview`, Extension `0.6
 | Signing | self-signed secrets stored in GitHub; Stable still refused without claimed installers and clean VM smoke |
 | Dedicated server | BLOCKED until password rotation, password login disabled, and non-root deploy key; leaked password unused |
 | Published IDE preview | `ide-v0.1.0-preview+oss.1.151.0` must not be overwritten |
+
+This docs commit records those IDs and must be verified on its own SHA.
+
+## Preview release close-out
+
+| Item | Value |
+|------|-------|
+| Hub tag / release | `v0.3.0-pilot` on `93c59bd85643b37846be5a38676b8fb687e816f3`; [Release 50506496586](https://github.com/Ruvik1001/AI-HUB/actions/runs/50506496586) **success**; https://github.com/Ruvik1001/AI-HUB/releases/tag/v0.3.0-pilot |
+| Hub CI on release SHA | [50505997779](https://github.com/Ruvik1001/AI-HUB/actions/runs/50505997779) **success** |
+| GHCR digests | api `sha256:e8181009e82218c1880d7dab6ef33cadd53d6836bea75cec360366dfa621c731`; worker `sha256:67d3ff7fdcf32932c4470e1175b4e49350d4f2c25a2730835c8b771c08dd49a5`; migrate `sha256:5f47c3bd3e284352825b674a1b460e21eebde9feb8900e07a8e04ca8ce980a79`; mcp-gateway `sha256:370e1300673256a5d9cefd88972feb1bd53f1cfc66feaad5d31fa903d64de37d` |
+| Trivy | fail-closed CRITICAL scan on pulled `aihub-api:rc` and `aihub-worker:rc` (Debian 13.8) reported 0; gate not weakened |
+| Catalog load/chat | live loopback: `catalog/fixture-tiny` load/chat/unload PASS; pytest 607 passed, 21 skipped |
+| IDE tag / release | `ide-v0.2.1-preview+oss.1.151.0` on `c2e78995fcce6be2fdd0743e3f75df26f18a410f`; [Release 50507295213](https://github.com/Ruvik1001/AI-HUB-IDE/actions/runs/50507295213) **success**; signed `release.json`; checksum re-download OK |
+| Preserved IDE tags | `ide-v0.1.0-preview+oss.1.151.0` and `ide-v0.2.0-preview+oss.1.151.0` were not moved. The 0.2.0 GitHub Release exists; its workflow failed post-publish checksum verify because signing ran after `SHA256SUMS.txt`. It was not overwritten. |
+| Signing | self-signed update key signed the 0.2.1 preview manifest; Stable still refused; Cosign UNVERIFIED; desktop installers unclaimed |
+| Dedicated server | BLOCKED until password rotation, password login disabled, and non-root deploy key; leaked password unused; no server session |
 
 This docs commit records those IDs and must be verified on its own SHA.
